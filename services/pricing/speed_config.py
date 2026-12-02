@@ -86,7 +86,10 @@ DESIGN_STANDARD_TURNAROUND_HOURS = int(getattr(settings, "PRINTY_DESIGN_STANDARD
 def multiplier_for_tier(tier_key: str) -> Decimal:
     """The price multiplier implied by the configured surcharge percentage."""
     percent = Decimal(str(SURCHARGE_PERCENT_BY_TIER.get(tier_key, 0)))
-    return (Decimal("100") + percent) / Decimal("100")
+    multiplier = (Decimal("100") + percent) / Decimal("100")
+    if multiplier == multiplier.quantize(Decimal("0.01")):
+        return multiplier.quantize(Decimal("0.01"))
+    return multiplier.quantize(Decimal("0.001"))
 
 
 def surcharge_percent_for_tier(tier_key: str) -> float:

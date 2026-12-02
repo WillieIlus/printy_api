@@ -23,6 +23,7 @@ from quotes.models import (
     QuoteAttachment,
 )
 from quotes.request_brief import build_quote_request_whatsapp_handoff
+from quotes.speed_offer import buyer_speed_from_snapshot
 from quotes.status_normalization import (
     normalize_quote_request_status,
     normalize_quote_response_status,
@@ -221,19 +222,7 @@ class QuoteSummarySerializer(serializers.ModelSerializer):
 
     def get_speed(self, obj):
         """Buyer-safe chosen speed: label/time only, never cost or uplift."""
-        snapshot = obj.response_snapshot or {}
-        raw = snapshot.get("speed")
-        if not isinstance(raw, dict):
-            return None
-        tier = raw.get("tier") if isinstance(raw.get("tier"), dict) else {}
-        return {
-            "key": tier.get("key"),
-            "label": tier.get("label"),
-            "turnaround_hours": raw.get("turnaround_hours"),
-            "ready_label": raw.get("ready_label"),
-            "surcharge_percent": raw.get("surcharge_percent"),
-            "is_estimate": True,
-        }
+        return buyer_speed_from_snapshot(obj.response_snapshot)
 
     def _viewer_role(self, obj):
         request = self.context.get("request")

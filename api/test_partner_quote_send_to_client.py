@@ -7,7 +7,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.models import User
-from pricing.models import QuantityPricingTier
+from pricing.models import QuantityPricingTier, ShopSpeedTierOptIn, SpeedTier
 from quotes.choices import QuoteOfferStatus, QuoteStatus
 from payments.models import Payment
 from quotes.artwork_review import mark_manager_holds
@@ -103,6 +103,74 @@ class PartnerQuoteSendToClientTestCase(TestCase):
         self.assertEqual(outbox.quote, quote)
         self.assertIn("quote", outbox.subject.lower())
 
+
+    def test_buyer_can_choose_any_speed_offered_on_the_sent_quote(self):
+        for key in ("faster", "fastest"):
+            ShopSpeedTierOptIn.objects.create(
+                shop=self.shop,
+                tier=SpeedTier.objects.get(key=key),
+                is_active=True,
+            )
+        quote_request = QuoteRequest.objects.create(
+            shop=self.shop,
+            created_by=self.partner,
+            on_behalf_of=self.end_client,
+            customer_name="Send Quote Client",
+            customer_email=self.end_client.email,
+            status=QuoteStatus.DRAFT,
+            request_snapshot={"source": "partner_quote_builder"},
+        )
+        quote = Quote.objects.create(
+            quote_request=quote_request,
+            shop=self.shop,
+            created_by=self.partner,
+            status=QuoteOfferStatus.PENDING,
+            total=Decimal("1000.00"),
+            response_snapshot={},
+        )
+        self.client.force_authenticate(user=self.partner)
+        with self.captureOnCommitCallbacks(execute=True):
+            sent = self.client.post(
+                f"/api/dashboard/partner/quotes/{quote_request.id}/send-to-client/",
+                {"broker_margin_value": "75", "speed_tier": "standard"},
+                format="json",
+            )
+        self.assertEqual(sent.status_code, 200, sent.data)
+        quote.refresh_from_db()
+        options = {
+            row["key"]: row
+            for row in quote.response_snapshot["customer_pricing"]["speed_options"]
+        }
+        self.assertEqual(list(options), ["standard", "faster", "fastest"])
+        self.assertEqual(options["standard"]["price"], "1750")
+        self.assertEqual(options["faster"]["price"], "3063")
+        self.assertEqual(options["fastest"]["price"], "4594")
+
+        self.client.force_authenticate(user=self.end_client)
+        detail = self.client.get(f"/api/client/requests/{quote_request.id}/")
+        self.assertEqual(detail.status_code, 200, detail.data)
+        self.assertEqual(
+            [row["key"] for row in detail.data["latest_response"]["speed_options"]],
+            ["standard", "faster", "fastest"],
+        )
+        self.assertEqual(detail.data["latest_response"]["speed"]["key"], "standard")
+
+        selected = self.client.post(
+            f"/api/client/responses/{quote.id}/speed/",
+            {"speed_tier": "fastest"},
+            format="json",
+        )
+        self.assertEqual(selected.status_code, 200, selected.data)
+        quote.refresh_from_db()
+        quote_request.refresh_from_db()
+        self.assertEqual(str(quote.total), "4594.00")
+        self.assertEqual(str(quote.financial_split.production_cost), "2625.00")
+        self.assertEqual(str(quote.financial_split.client_total), "4594.00")
+        self.assertEqual(quote.response_snapshot["speed"]["tier"]["key"], "fastest")
+        self.assertEqual(quote_request.speed_tier, "fastest")
+        self.assertEqual(quote_request.speed_multiplier, Decimal("2.625"))
+        self.assertEqual(selected.data["speed"]["key"], "fastest")
+        self.assertEqual(selected.data["price"], "4594")
 
     @patch("api.dashboard_views.initiate_stk_push")
     def test_offline_send_to_client_normalizes_mpesa_phone_before_payment_and_stk(self, mock_initiate_stk_push):

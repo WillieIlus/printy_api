@@ -27,6 +27,7 @@ from quotes.choices import CalculatorDraftContext, CalculatorDraftIntent, Calcul
 from quotes.guardrails import _money, resolve_partner_markup_amount, validate_partner_markup_amount
 from quotes.models import CalculatorDraft, ProductionOption, QuoteItem, QuoteRequest, QuoteRequestMessage, Quote
 from quotes.request_brief import build_quote_request_whatsapp_handoff
+from quotes.speed_offer import buyer_speed_from_snapshot, buyer_speed_options_from_snapshot
 from quotes.status_normalization import (
     denormalize_quote_response_status,
     normalize_calculator_draft_status,
@@ -347,7 +348,7 @@ class CalculatorConfigPreviewSerializer(serializers.Serializer):
         choices=["standard", "faster", "fastest"],
         required=False,
         allow_null=True,
-        help_text="Design buyer speed tier: standard (x1), faster (+50%), fastest (+100%). Omit to use urgency_type.",
+        help_text="Design buyer speed tier: standard (x1), faster (x1.75), fastest (x2.625). Omit to use urgency_type.",
     )
     requested_deadline = serializers.DateTimeField(required=False, allow_null=True)
     requested_delivery_time = serializers.DateTimeField(required=False, allow_null=True)
@@ -1275,6 +1276,8 @@ class QuoteRequestReadSerializer(serializers.ModelSerializer):
             "estimated_ready_at": latest.estimated_ready_at,
             "human_ready_text": latest.human_ready_text,
             "turnaround_label": latest.turnaround_label,
+            "speed": buyer_speed_from_snapshot(latest.response_snapshot),
+            "speed_options": buyer_speed_options_from_snapshot(latest.response_snapshot),
             "created_at": latest.created_at,
             "sent_at": latest.sent_at,
         }
@@ -1357,6 +1360,8 @@ class DashboardQuoteRequestSummarySerializer(serializers.ModelSerializer):
             "raw_status": raw_status,
             "status_label": quote_response_status_label(normalized_status),
             "total": _client_visible_quote_total(getattr(obj, "latest_response_total", None), raw_snapshot),
+            "speed": buyer_speed_from_snapshot(raw_snapshot),
+            "speed_options": buyer_speed_options_from_snapshot(raw_snapshot),
             "created_at": getattr(obj, "latest_response_created_at", None),
             "sent_at": getattr(obj, "latest_response_sent_at", None),
         }
@@ -1440,6 +1445,8 @@ class QuoteResponseReadSerializer(serializers.ModelSerializer):
     total = serializers.SerializerMethodField()
     expires_at = serializers.DateTimeField(read_only=True)
     is_expired = serializers.SerializerMethodField()
+    speed = serializers.SerializerMethodField()
+    speed_options = serializers.SerializerMethodField()
 
     class Meta:
         model = Quote
@@ -1463,6 +1470,8 @@ class QuoteResponseReadSerializer(serializers.ModelSerializer):
             "estimated_ready_at",
             "human_ready_text",
             "turnaround_label",
+            "speed",
+            "speed_options",
             "response_snapshot",
             "revised_pricing_snapshot",
             "accepted_at",
@@ -1512,6 +1521,12 @@ class QuoteResponseReadSerializer(serializers.ModelSerializer):
             or customer_pricing.get("estimated_total")
             or obj.total
         )
+
+    def get_speed(self, obj):
+        return buyer_speed_from_snapshot(obj.response_snapshot)
+
+    def get_speed_options(self, obj):
+        return buyer_speed_options_from_snapshot(obj.response_snapshot)
 
     def get_shop_name(self, obj):
         actor = self._visibility_actor(obj)
@@ -1705,6 +1720,8 @@ class ClientResponseListItemSerializer(serializers.ModelSerializer):
     date_updated_new = serializers.SerializerMethodField()
     date_acknowledged_at = serializers.SerializerMethodField()
     due_date = serializers.SerializerMethodField()
+    speed = serializers.SerializerMethodField()
+    speed_options = serializers.SerializerMethodField()
 
     class Meta:
         model = Quote
@@ -1733,6 +1750,8 @@ class ClientResponseListItemSerializer(serializers.ModelSerializer):
             "date_updated_new",
             "date_acknowledged_at",
             "due_date",
+            "speed",
+            "speed_options",
             "created_at",
             "updated_at",
         ]
@@ -1785,6 +1804,12 @@ class ClientResponseListItemSerializer(serializers.ModelSerializer):
 
     def get_due_date(self, obj):
         return getattr(obj.quote_request, "due_date", None)
+
+    def get_speed(self, obj):
+        return buyer_speed_from_snapshot(obj.response_snapshot)
+
+    def get_speed_options(self, obj):
+        return buyer_speed_options_from_snapshot(obj.response_snapshot)
 
     def get_payment(self, obj):
         payment = obj.payments.order_by("-created_at", "-id").first()
@@ -1902,6 +1927,9 @@ class ClientQuoteRequestDetailSerializer(serializers.ModelSerializer):
     assigned_manager = serializers.SerializerMethodField()
     manager_selection_mode = serializers.CharField(read_only=True)
     delivery_location = serializers.SerializerMethodField()
+    latest_response = serializers.SerializerMethodField()
+    spec_summary = serializers.SerializerMethodField()
+    delivery = serializers.SerializerMethodField()
     raw_status = serializers.CharField(source="status", read_only=True)
     status = serializers.SerializerMethodField()
     status_label = serializers.SerializerMethodField()
@@ -1927,6 +1955,9 @@ class ClientQuoteRequestDetailSerializer(serializers.ModelSerializer):
             "delivery_preference",
             "delivery_address",
             "delivery_location",
+            "latest_response",
+            "spec_summary",
+            "delivery",
             "request_snapshot",
             "items",
             "attachments",
@@ -1973,6 +2004,41 @@ class ClientQuoteRequestDetailSerializer(serializers.ModelSerializer):
         if isinstance(location, dict):
             return location.get("name") or location.get("label") or location
         return location
+
+    def get_spec_summary(self, obj):
+        return _buyer_spec_summary(obj)
+
+    def get_delivery(self, obj):
+        return _buyer_delivery(obj)
+
+    def get_latest_response(self, obj):
+        latest = obj.quotes.exclude(status=QuoteOfferStatus.PENDING).order_by("-created_at", "-id").first()
+        if latest is None:
+            return None
+        snapshot = latest.response_snapshot
+        client_total = _client_visible_quote_total(
+            latest.total,
+            snapshot,
+            client_total=_quote_financial_split_client_total(latest),
+        )
+        return {
+            "id": latest.id,
+            "quote_reference": latest.quote_reference,
+            "status": normalize_quote_response_status(latest.status),
+            "raw_status": latest.status,
+            "status_label": quote_response_status_label(normalize_quote_response_status(latest.status)),
+            "total": client_total,
+            "per_piece": _buyer_per_piece(obj, client_total),
+            "turnaround_days": latest.turnaround_days,
+            "turnaround_hours": latest.turnaround_hours,
+            "estimated_ready_at": latest.estimated_ready_at,
+            "human_ready_text": latest.human_ready_text,
+            "turnaround_label": latest.turnaround_label,
+            "speed": buyer_speed_from_snapshot(snapshot),
+            "speed_options": buyer_speed_options_from_snapshot(snapshot),
+            "created_at": latest.created_at,
+            "sent_at": latest.sent_at,
+        }
 
     def get_shop_name(self, obj):
         topology_mode = resolve_topology_mode_for_quote_request(obj)

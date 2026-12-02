@@ -222,9 +222,9 @@ class QuoteRequest(TimeStampedModel):
         help_text=_("Odd-hours rule applied to the selected speed option."),
     )
     speed_multiplier = models.DecimalField(
-        max_digits=5,
-        decimal_places=2,
-        default=Decimal("1.00"),
+        max_digits=6,
+        decimal_places=3,
+        default=Decimal("1.000"),
         verbose_name=_("speed multiplier"),
         help_text=_("The single higher-of multiplier applied to production cost."),
     )

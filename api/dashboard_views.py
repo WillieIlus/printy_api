@@ -51,6 +51,7 @@ from quotes.choices import QuoteStatus
 from quotes.guardrails import calculate_quote_expiry, validate_partner_markup_amount
 from quotes.models import QuoteRequest, Quote
 from quotes.partner_services import respond_to_assigned_quote_request
+from quotes.speed_offer import build_speed_offer_rows, buyer_speed_options_from_snapshot
 from services.pricing.speed_tiers import (
     apply_speed_selection,
     build_speed_options,
@@ -1373,25 +1374,27 @@ def _partner_quote_send_key(*, production_cost_inputs, financial_split, gross_ma
 
 
 def _resolve_partner_speed_option(*, quote_request, base_price, request):
-    """The requested speed option, or (None, None) when no speed was chosen."""
+    """Resolve the requested tier and every timeline that can be offered."""
     tier_key = str(request.data.get("speed_tier") or "").strip().lower()
-    if not tier_key:
-        return None, None
     if quote_request.shop is None:
-        return None, Response(
-            {"detail": "This request has no production shop yet."}, status=400
-        )
+        if tier_key:
+            return None, [], Response(
+                {"detail": "This request has no production shop yet."}, status=400
+            )
+        return None, [], None
     options = build_speed_options(
         shop=quote_request.shop,
         product_category=str(request.data.get("product_category") or "").strip().lower(),
         base_production_cost=base_price,
     )
+    if not tier_key:
+        return None, options, None
     option = select_speed_option(options=options, tier_key=tier_key)
     if option is None:
-        return None, Response(
+        return None, options, Response(
             {"detail": "That speed option is not available for this printer."}, status=400
         )
-    return option, None
+    return option, options, None
 
 
 class PartnerQuoteDeclineView(ManagerCapablePartnerQuoteView):
@@ -1583,6 +1586,9 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
             previous_client_total = previous_sent_quote.total if previous_sent_quote is not None else None
 
         chosen_speed = None
+        speed_options = []
+        speed_options_markup_ratio = None
+        speed_options_fixed_margin = Decimal("0")
         production_cost_inputs = (
             request.data.get("production_cost_inputs")
             or request_snapshot.get("production_cost_inputs")
@@ -1599,13 +1605,14 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
             broker_client_price = Decimal(str(canonical_pricing["final_client_price"]))
             # LAW 18/22: the chosen speed enlarges the production amount before the
             # split runs, so the surcharge passes through fee logic and the waiver.
-            speed_option, speed_error = _resolve_partner_speed_option(
+            speed_option, speed_options, speed_error = _resolve_partner_speed_option(
                 quote_request=quote_request, base_price=base_price, request=request
             )
             if speed_error is not None:
                 return speed_error
+            speed_options_markup_ratio = (broker_client_price / base_price) if base_price > 0 else Decimal("1")
             if speed_option is not None:
-                markup_ratio = (broker_client_price / base_price) if base_price > 0 else Decimal("1")
+                markup_ratio = speed_options_markup_ratio
                 base_price = Decimal(str(speed_option["production_total"]))
                 broker_client_price = (base_price * markup_ratio).quantize(Decimal("0.01"))
                 chosen_speed = apply_speed_selection(quote_request=quote_request, option=speed_option)
@@ -1669,14 +1676,20 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
                     return Response({"detail": str(exc)}, status=400)
                 gross_margin_amount = (base_price * rate / Decimal("100")).quantize(Decimal("0.01"))
 
-            speed_option, speed_error = _resolve_partner_speed_option(
+            speed_option, speed_options, speed_error = _resolve_partner_speed_option(
                 quote_request=quote_request, base_price=base_price, request=request
             )
             if speed_error is not None:
                 return speed_error
+            if gross_margin_type == "fixed":
+                speed_options_fixed_margin = gross_margin_amount
+            else:
+                speed_options_markup_ratio = (
+                    gross_margin_amount / base_price if base_price > 0 else Decimal("0")
+                )
             if speed_option is not None:
                 if gross_margin_type != "fixed":
-                    margin_ratio = (gross_margin_amount / base_price) if base_price > 0 else Decimal("0")
+                    margin_ratio = speed_options_markup_ratio or Decimal("0")
                     base_price = Decimal(str(speed_option["production_total"]))
                     gross_margin_amount = (base_price * margin_ratio).quantize(Decimal("0.01"))
                 else:
@@ -1691,6 +1704,14 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
             except ValidationError as exc:
                 # Audit #6: policy cap / margin floor is a client error, not a 500.
                 return Response({"detail": exc.messages[0] if exc.messages else str(exc)}, status=400)
+        speed_offer_rows = build_speed_offer_rows(
+            options=speed_options,
+            gross_margin_type=gross_margin_type,
+            gross_margin_amount=speed_options_fixed_margin,
+            markup_ratio=speed_options_markup_ratio,
+            fee_waived=fee_waived,
+            policy=financial_split.policy,
+        )
         client_send_key = _partner_quote_send_key(
             production_cost_inputs=production_cost_inputs,
             financial_split=financial_split,
@@ -1742,6 +1763,11 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
             internal_pricing_snapshot["speed_tier"] = chosen_speed["tier"]["key"]
             internal_pricing_snapshot["speed_multiplier"] = chosen_speed["multiplier"]
             internal_pricing_snapshot["production_uplift"] = chosen_speed["uplift"]
+        if speed_offer_rows:
+            response_snapshot["speed_options"] = speed_offer_rows
+        buyer_speed_options = buyer_speed_options_from_snapshot(
+            {"speed_options": speed_offer_rows}
+        ) if speed_offer_rows else []
         customer_pricing = {
             "currency": response_snapshot.get("currency") or "KES",
             "final_client_price": str(financial_split["client_total"]),
@@ -1760,6 +1786,8 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
                     "is_estimate": True,
                 }
             )
+        if buyer_speed_options:
+            customer_pricing["speed_options"] = buyer_speed_options
         response_snapshot["customer_pricing"] = customer_pricing
         if quantity_pricing_snapshot:
             response_snapshot["quantity_pricing_snapshot"] = quantity_pricing_snapshot

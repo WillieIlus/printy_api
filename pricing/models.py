@@ -885,7 +885,7 @@ class SpeedTier(models.Model):
 
     key = models.SlugField(max_length=40, unique=True)
     label = models.CharField(max_length=80)
-    multiplier = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("1.00"))
+    multiplier = models.DecimalField(max_digits=6, decimal_places=3, default=Decimal("1.000"))
     # {"business_card": 24, "flyer": 12, "default": 24} — target hours.
     target_turnaround_hours = models.JSONField(default=dict, blank=True)
     sort_order = models.PositiveIntegerField(default=0)

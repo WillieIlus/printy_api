@@ -75,13 +75,13 @@ class SpeedTierTests(TestCase):
 
         self.assertEqual(standard["multiplier"], "1.00")
         self.assertEqual(standard["production_total"], "1000.00")
-        # LAW 18: the configured surcharge is +50% / +100%, never stacked with a
-        # second multiplier.
-        self.assertEqual(faster["multiplier"], "1.50")
-        self.assertEqual(faster["production_total"], "1500.00")
+        # LAW 18: the configured surcharge is +75% / +162.5%, never stacked
+        # with a second multiplier.
+        self.assertEqual(faster["multiplier"], "1.75")
+        self.assertEqual(faster["production_total"], "1750.00")
         self.assertEqual(faster["applied_rule"], "speed_tier")
-        self.assertEqual(fastest["multiplier"], "2.00")
-        self.assertEqual(fastest["production_total"], "2000.00")
+        self.assertEqual(fastest["multiplier"], "2.625")
+        self.assertEqual(fastest["production_total"], "2625.00")
 
     def test_sunday_start_rolls_into_the_next_business_day(self):
         # LAW 20: ready-by is always computed inside business hours, so a Sunday
@@ -94,8 +94,8 @@ class SpeedTierTests(TestCase):
         self.assertGreaterEqual(ready.hour, 8)
         self.assertLess(ready.hour, 18)
         self.assertIsNone(option["time_window"])
-        self.assertEqual(option["multiplier"], "1.50")
-        self.assertEqual(option["production_total"], "1500.00")
+        self.assertEqual(option["multiplier"], "1.75")
+        self.assertEqual(option["production_total"], "1750.00")
 
     def test_public_holiday_rolls_past_the_configured_holiday_table(self):
         # 2026-12-25 is Christmas Day in the platform working calendar.
@@ -106,8 +106,8 @@ class SpeedTierTests(TestCase):
         self.assertNotEqual(ready.date(), christmas)
         self.assertLess(ready.weekday(), 5)
         self.assertIsNone(option["time_window"])
-        self.assertEqual(option["multiplier"], "2.00")
-        self.assertEqual(option["production_total"], "2000.00")
+        self.assertEqual(option["multiplier"], "2.625")
+        self.assertEqual(option["production_total"], "2625.00")
 
     def test_tier_is_hidden_when_the_printer_has_not_opted_in(self):
         other = Shop.objects.create(owner=self.owner, name="No Rush Press", slug="no-rush", is_active=True)
@@ -133,10 +133,10 @@ class SpeedTierTests(TestCase):
 
         faster = self._option("faster", start=monday(9))
         fastest = self._option("fastest", start=monday(9))
-        self.assertEqual(faster["tier"]["label"], "Faster +50%")
-        self.assertEqual(fastest["tier"]["label"], "Fastest +100%")
-        self.assertEqual(faster["surcharge_percent"], 50)
-        self.assertEqual(fastest["surcharge_percent"], 100)
+        self.assertEqual(faster["tier"]["label"], "Faster +75%")
+        self.assertEqual(fastest["tier"]["label"], "Fastest +162.5%")
+        self.assertEqual(faster["surcharge_percent"], 75)
+        self.assertEqual(fastest["surcharge_percent"], 162.5)
 
         config_tiers = get_calculator_config()["speed_tiers"]
         self.assertEqual([tier["key"] for tier in config_tiers], list(DESIGN_SPEED_TIER_KEYS))
@@ -166,9 +166,9 @@ class SpeedTierTests(TestCase):
             manager_markup=Decimal("500.00"),
         )
 
-        self.assertEqual(Decimal(option["production_total"]), Decimal("2000.00"))
-        self.assertGreaterEqual(split.shop_payout, Decimal("2000.00"))
-        self.assertEqual(split.client_total, Decimal("2500.00"))
+        self.assertEqual(Decimal(option["production_total"]), Decimal("2625.00"))
+        self.assertGreaterEqual(split.shop_payout, Decimal("2625.00"))
+        self.assertEqual(split.client_total, Decimal("3125.00"))
         self.assertGreaterEqual(split.printy_fee, Decimal("0.00"))
 
     def test_manager_margin_and_fee_are_computed_on_the_uplifted_base(self):
@@ -176,13 +176,13 @@ class SpeedTierTests(TestCase):
             production_cost=Decimal("1000.00"), manager_markup=Decimal("500.00")
         )
         rush_split = calculate_financial_split(
-            production_cost=Decimal("2000.00"), manager_markup=Decimal("500.00")
+            production_cost=Decimal("2625.00"), manager_markup=Decimal("500.00")
         )
 
         self.assertEqual(base_split.client_total, Decimal("1500.00"))
-        self.assertEqual(rush_split.client_total, Decimal("2500.00"))
+        self.assertEqual(rush_split.client_total, Decimal("3125.00"))
         self.assertNotEqual(base_split.printy_fee, rush_split.printy_fee)
-        self.assertGreaterEqual(rush_split.shop_payout, Decimal("2000.00"))
+        self.assertGreaterEqual(rush_split.shop_payout, Decimal("2625.00"))
 
     def test_buyer_payload_has_no_printer_identity_or_breakdown(self):
         options = build_speed_options(
@@ -214,9 +214,9 @@ class SpeedTierTests(TestCase):
         request.refresh_from_db()
 
         self.assertEqual(request.speed_tier, "fastest")
-        self.assertEqual(request.speed_multiplier, Decimal("2.00"))
-        self.assertEqual(request.production_uplift, Decimal("1000.00"))
-        self.assertEqual(request.rush_premium, Decimal("1000.00"))
+        self.assertEqual(request.speed_multiplier, Decimal("2.625"))
+        self.assertEqual(request.production_uplift, Decimal("1625.00"))
+        self.assertEqual(request.rush_premium, Decimal("1625.00"))
         self.assertEqual(request.speed_snapshot["ready_by"], option["ready_by"])
         self.assertTrue(snapshot["locked"] is False)
 
@@ -352,7 +352,7 @@ class SpeedTierTests(TestCase):
         option = self._option("fastest", start=monday(9))
         apply_speed_selection(quote_request=request, option=option)
         production = ProductionOption.objects.create(
-            quote_request=request, shop=self.shop, production_cost=Decimal("2000.00")
+            quote_request=request, shop=self.shop, production_cost=Decimal("2625.00")
         )
         quote = Quote.objects.create(
             quote_request=request,
@@ -360,7 +360,7 @@ class SpeedTierTests(TestCase):
             production_option=production,
             status=QuoteOfferStatus.SENT,
             sent_at=timezone.now(),
-            total=Decimal("2500.00"),
+            total=Decimal("3125.00"),
         )
 
         with mock.patch("quotes.acceptance.create_payment_for_quote", return_value=object()):

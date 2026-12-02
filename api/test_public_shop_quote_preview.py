@@ -365,11 +365,11 @@ class PublicCalculatorMarketRangeTestCase(TestCase):
         self._set_up_market_range("design-speed")
         payload = self._market_range_payload()
         # Median shop client total is 4320.00. Design speed tiers reuse the
-        # backend speed ramp: standard x1, faster +50%, fastest +100%.
+        # backend speed ramp: standard x1, faster x1.75, fastest x2.625.
         expected_medians = {
             "standard": "4320.00",
-            "faster": "6480.00",
-            "fastest": "8640.00",
+            "faster": "7560.00",
+            "fastest": "11340.00",
         }
 
         for tier, expected_median in expected_medians.items():
@@ -389,15 +389,15 @@ class PublicCalculatorMarketRangeTestCase(TestCase):
             {**payload, "speed_tier": "faster"},
             format="json",
         ).json()
-        self.assertEqual(faster["market_range"]["min"], "5760.00")
-        self.assertEqual(faster["market_range"]["max"], "7680.00")
+        self.assertEqual(faster["market_range"]["min"], "6720.00")
+        self.assertEqual(faster["market_range"]["max"], "8960.00")
 
         get_response = APIClient().get(
             "/api/calculator/public-preview/",
             {**payload, "speed_tier": "faster"},
         )
         self.assertEqual(get_response.status_code, 200)
-        self.assertEqual(get_response.json()["estimate_median"], "6480.00")
+        self.assertEqual(get_response.json()["estimate_median"], "7560.00")
 
     def test_public_calculator_urgency_ramp_survives_without_speed_tier_and_yields_to_it(self):
         self._set_up_market_range("design-speed-urgency")
@@ -420,7 +420,7 @@ class PublicCalculatorMarketRangeTestCase(TestCase):
         self.assertEqual(design_override.status_code, 200)
         # A design speed tier is the buyer's chosen price ramp; it wins over the
         # urgency fallback instead of stacking on top of it.
-        self.assertEqual(design_override.json()["estimate_median"], "6480.00")
+        self.assertEqual(design_override.json()["estimate_median"], "7560.00")
 
         rejected = APIClient().post(
             "/api/calculator/public-preview/",
@@ -443,16 +443,16 @@ class PublicCalculatorMarketRangeTestCase(TestCase):
         tiers = result["turnaround_tiers"]
         self.assertEqual(list(tiers), ["standard", "faster", "fastest"])
         self.assertEqual(tiers["standard"]["label"], "Standard")
-        self.assertEqual(tiers["faster"]["label"], "Faster +50%")
-        self.assertEqual(tiers["fastest"]["label"], "Fastest +100%")
+        self.assertEqual(tiers["faster"]["label"], "Faster +75%")
+        self.assertEqual(tiers["fastest"]["label"], "Fastest +162.5%")
         self.assertEqual(tiers["standard"]["total"], "4320.00")
-        self.assertEqual(tiers["faster"]["total"], "6480.00")
-        self.assertEqual(tiers["fastest"]["total"], "8640.00")
+        self.assertEqual(tiers["faster"]["total"], "7560.00")
+        self.assertEqual(tiers["fastest"]["total"], "11340.00")
         self.assertEqual(tiers["standard"]["turnaround_hours"], 8)
         self.assertEqual(tiers["faster"]["turnaround_hours"], 4)
         self.assertEqual(tiers["fastest"]["turnaround_hours"], 2)
         self.assertEqual(result["public_pricing"]["selected_turnaround"], "faster")
-        self.assertEqual(result["estimate_median"], "6480.00")
+        self.assertEqual(result["estimate_median"], "7560.00")
 
     def test_public_calculator_exposes_all_three_server_priced_speed_options(self):
         self._set_up_market_range("design-speed-options")
@@ -466,10 +466,10 @@ class PublicCalculatorMarketRangeTestCase(TestCase):
         self.assertEqual([option["key"] for option in options], ["standard", "faster", "fastest"])
         self.assertEqual(
             [option["label"] for option in options],
-            ["Standard", "Faster +50%", "Fastest +100%"],
+            ["Standard", "Faster +75%", "Fastest +162.5%"],
         )
-        self.assertEqual([option["total"] for option in options], ["4320.00", "6480.00", "8640.00"])
-        self.assertEqual([option["multiplier"] for option in options], ["1.00", "1.50", "2.00"])
+        self.assertEqual([option["total"] for option in options], ["4320.00", "7560.00", "11340.00"])
+        self.assertEqual([option["multiplier"] for option in options], ["1.00", "1.75", "2.625"])
         self.assertEqual([option["turnaround_hours"] for option in options], [None, None, None])
 
         faster = APIClient().post(
@@ -479,7 +479,7 @@ class PublicCalculatorMarketRangeTestCase(TestCase):
         ).json()
         self.assertEqual(
             [option["total"] for option in faster["speed_options"]],
-            ["4320.00", "6480.00", "8640.00"],
+            ["4320.00", "7560.00", "11340.00"],
         )
         self.assertEqual([option["turnaround_hours"] for option in faster["speed_options"]], [8, 4, 2])
 

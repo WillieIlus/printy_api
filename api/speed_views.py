@@ -10,6 +10,9 @@ from __future__ import annotations
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
@@ -19,7 +22,10 @@ from rest_framework.views import APIView
 
 from api.visibility import projection_role_for_request
 from catalog.models import Product
-from quotes.models import QuoteRequest
+from pricing.services.platform_fee_policy import create_quote_financial_split
+from quotes.choices import QuoteOfferStatus
+from quotes.models import Quote, QuoteFinancialSplit, QuoteRequest
+from quotes.speed_offer import buyer_speed_from_snapshot
 from pricing.models import ShopSpeedTierOptIn, SpeedTier
 from services.pricing.role_projection import ROLE_MANAGER, ROLE_PRINTER
 from services.pricing.speed_config import (
@@ -170,6 +176,190 @@ class QuoteSpeedSelectionView(APIView):
             )
         snapshot = apply_speed_selection(quote_request=quote_request, option=option)
         return Response({"quote_request": quote_request.id, "speed": snapshot})
+
+
+class ClientResponseSpeedView(APIView):
+    """POST /api/client/responses/<id>/speed/ {speed_tier}.
+
+    The manager sends every timeline the printer can meet, each priced with the
+    manager's margin. The buyer picks one before paying; this reprices the same
+    offer and keeps the production/payout split in lockstep with the new total.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, response_id):
+        tier_key = str(request.data.get("speed_tier") or "").strip().lower()
+        if not tier_key:
+            return Response(
+                {"detail": "speed_tier is required."}, status=status.HTTP_400_BAD_REQUEST
+            )
+        with transaction.atomic():
+            quote = get_object_or_404(
+                Quote.objects.select_for_update()
+                .select_related("quote_request", "shop")
+                .filter(
+                    Q(quote_request__created_by=request.user)
+                    | Q(quote_request__on_behalf_of=request.user)
+                ),
+                pk=response_id,
+            )
+            if quote.client_quote_status == "superseded":
+                return Response(
+                    {
+                        "detail": (
+                            "This offer was replaced by a newer revision. Refresh and "
+                            "review the latest offer."
+                        )
+                    },
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if quote.is_expired:
+                return Response(
+                    {"detail": "This quote has expired."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if quote.status not in {
+                QuoteOfferStatus.SENT,
+                QuoteOfferStatus.REVISED,
+                QuoteOfferStatus.MODIFIED,
+            }:
+                return Response(
+                    {"detail": "Only sent or revised quotes can change speed."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            snapshot = dict(quote.response_snapshot or {})
+            rows = snapshot.get("speed_options")
+            option = next(
+                (
+                    row
+                    for row in rows or []
+                    if isinstance(row, dict)
+                    and str(
+                        row.get("key")
+                        or (row.get("tier") or {}).get("key")
+                        or ""
+                    ).strip().lower() == tier_key
+                ),
+                None,
+            )
+            if option is None:
+                return Response(
+                    {"detail": "That speed option is not part of this quote."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            try:
+                production = Decimal(str(option.get("production_total") or ""))
+                price = Decimal(str(option.get("price") or ""))
+            except (InvalidOperation, TypeError, ValueError):
+                return Response(
+                    {"detail": "This speed option has no usable price."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if production <= 0 or price <= 0:
+                return Response(
+                    {"detail": "This speed option has no usable price."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            existing_split = QuoteFinancialSplit.objects.select_for_update().filter(quote=quote).first()
+            if existing_split is not None and existing_split.locked:
+                return Response(
+                    {"detail": "This quote is already locked and cannot change speed."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            try:
+                split = create_quote_financial_split(
+                    quote=quote,
+                    production_cost=production,
+                    broker_client_price=price,
+                    production_option=(
+                        existing_split.production_option
+                        if existing_split is not None
+                        else quote.production_option
+                    ),
+                    policy=existing_split.policy_used if existing_split is not None else None,
+                    fee_waived=(
+                        existing_split.fee_waived if existing_split is not None else None
+                    ),
+                )
+            except ValidationError as exc:
+                return Response(
+                    {"detail": exc.messages[0] if exc.messages else str(exc)},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            apply_speed_selection(quote_request=quote.quote_request, option=option)
+            customer_pricing = dict(snapshot.get("customer_pricing") or {})
+            customer_pricing.update(
+                {
+                    "final_client_price": str(split.client_total),
+                    "estimated_total": str(split.client_total),
+                    "speed_tier": (option.get("tier") or {}).get("key") or option.get("key"),
+                    "speed_label": (option.get("tier") or {}).get("label") or option.get("label"),
+                    "surcharge_percent": option.get("surcharge_percent"),
+                    "production_uplift": option.get("uplift"),
+                    "ready_by": option.get("ready_by"),
+                    "ready_label": option.get("ready_label"),
+                    "is_estimate": True,
+                }
+            )
+            snapshot["speed"] = option
+            snapshot["customer_pricing"] = customer_pricing
+            pricing = dict(snapshot.get("pricing") or {})
+            pricing["grand_total"] = str(split.client_total)
+            snapshot["pricing"] = pricing
+            totals = dict(snapshot.get("totals") or {})
+            totals["grand_total"] = str(split.client_total)
+            snapshot["totals"] = totals
+            internal = dict(snapshot.get("internal_pricing_snapshot") or {})
+            internal.update(
+                {
+                    "production_cost": str(split.production_cost),
+                    "gross_margin": str(split.gross_margin),
+                    "broker_margin_amount": str(split.gross_margin),
+                    "printer_side_fee": str(split.printer_side_fee),
+                    "broker_margin_fee": str(split.broker_margin_fee),
+                    "printy_fee": str(split.printy_fee),
+                    "shop_payout": str(split.shop_payout),
+                    "broker_payout": str(split.broker_payout),
+                    "final_client_price": str(split.client_total),
+                    "speed_tier": (option.get("tier") or {}).get("key") or option.get("key"),
+                    "speed_multiplier": option.get("multiplier"),
+                    "production_uplift": option.get("uplift"),
+                }
+            )
+            snapshot["internal_pricing_snapshot"] = internal
+
+            ready_at = None
+            if option.get("ready_by"):
+                try:
+                    ready_at = datetime.fromisoformat(str(option["ready_by"]))
+                except ValueError:
+                    ready_at = None
+            quote.total = split.client_total
+            quote.response_snapshot = snapshot
+            quote.turnaround_hours = option.get("turnaround_hours") or quote.turnaround_hours
+            quote.estimated_ready_at = ready_at or quote.estimated_ready_at
+            quote.human_ready_text = str(option.get("ready_label") or quote.human_ready_text or "")
+            quote.save(
+                update_fields=[
+                    "total",
+                    "response_snapshot",
+                    "turnaround_hours",
+                    "estimated_ready_at",
+                    "human_ready_text",
+                    "updated_at",
+                ]
+            )
+        return Response(
+            {
+                "status": "selected",
+                "quote_id": quote.id,
+                "request_id": quote.quote_request_id,
+                "price": str(quote.total),
+                "speed": buyer_speed_from_snapshot(snapshot),
+            }
+        )
 
 
 class ShopSpeedSettingsView(APIView):

@@ -146,6 +146,7 @@ urlpatterns = [
     path("client/responses/<int:response_id>/acknowledge/", workflow_views.ClientResponseAcknowledgeView.as_view(), name="client-response-acknowledge"),
     path("client/responses/<int:response_id>/acknowledge-date/", workflow_views.ClientResponseDateAcknowledgeView.as_view(), name="client-response-acknowledge-date"),
     path("client/responses/<int:response_id>/accept/", workflow_views.ClientResponseAcceptView.as_view(), name="client-response-accept"),
+    path("client/responses/<int:response_id>/speed/", speed_views.ClientResponseSpeedView.as_view(), name="client-response-speed"),
     path("quotes/offline-claim/", dashboard_views.OfflineQuoteClaimView.as_view(), name="offline-quote-claim"),
     path("quotes/<int:quote_id>/accept/", payment_views.QuoteAcceptView.as_view(), name="quote-accept-payment"),
     path("payments/stk-push/", payment_views.PaymentInitiateSTKView.as_view(), name="payment-stk-push"),

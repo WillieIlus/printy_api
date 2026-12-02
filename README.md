@@ -116,7 +116,7 @@ The speed engine lives in `services/pricing/speed_tiers.py`; the admin-editable 
 `pricing/models.py`.
 
 - **Tiers:** `SpeedTier` stores key, label, multiplier, per-product target turnaround, sort order and
-  active flag. Defaults are Standard (100%), Faster (150%) and Fastest (200%).
+  active flag. Defaults are Standard (1.00x), Faster (1.75x) and Fastest (2.625x).
 - **Odd-hours windows:** `TimeWindowRule` stores normal/overtime/overnight windows, weekdays, start/end
   times, holiday coverage and multiplier. Public holidays come from the admin-editable `PublicHoliday`
   table, never hardcoded.
