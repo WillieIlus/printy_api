@@ -2,7 +2,7 @@
 
 Every test here asserts a law line directly:
  17 shop completeness requires a standard turnaround
- 18 Faster = +50%, Fastest = +100%, from config constants
+ 18 Faster = +75%, Fastest = +162.5%, from config constants
  19 rush hours derive from standard, overridable and switchable
  20 ready-by is business hours and always an estimate
  21 the chosen ready-by becomes the job due date
@@ -161,7 +161,7 @@ class StandardTurnaroundLawTests(TestCase):
         markup = (Decimal(str(canonical["final_client_price"])) - base).quantize(Decimal("0.01"))
         self.assertGreater(markup, Decimal("0.00"))
 
-        # 1) preview: base, +50% and +100%, all marked as estimates.
+        # 1) preview: base, +75% and +162.5%, all marked as estimates.
         preview = build_partner_quote_preview(
             pricing_snapshot={"production_cost_inputs": productions_inputs},
             shop=self.shop,
@@ -170,8 +170,8 @@ class StandardTurnaroundLawTests(TestCase):
         self.assertEqual(Decimal(preview["production_estimate"]), base)
         preview_prices = {item["key"]: Decimal(item["price"]) for item in preview["speed_options"]}
         self.assertEqual(preview_prices["standard"], base)
-        self.assertEqual(preview_prices["faster"], (base * Decimal("1.5")).quantize(Decimal("0.01")))
-        self.assertEqual(preview_prices["fastest"], (base * Decimal("2")).quantize(Decimal("0.01")))
+        self.assertEqual(preview_prices["faster"], (base * Decimal("1.75")).quantize(Decimal("0.01")))
+        self.assertEqual(preview_prices["fastest"], (base * Decimal("2.625")).quantize(Decimal("0.01")))
         self.assertTrue(all(item["is_estimate"] for item in preview["speed_options"]))
         faster_option = next(item for item in preview["speed_options"] if item["key"] == "faster")
         self.assertEqual(faster_option["surcharge_percent"], FASTER_SURCHARGE_PERCENT)
@@ -221,7 +221,9 @@ class StandardTurnaroundLawTests(TestCase):
         quote.refresh_from_db()
         # 2b) the sent quote agrees with the preview. The quote is charged in
         #     whole KES by existing platform policy, so compare at KES level.
-        preview_total = preview_prices["faster"] + markup
+        # The chosen speed multiplier applies to production, then the same
+        # client/production ratio (quantity markup) applies on top.
+        preview_total = (preview_prices["faster"] * (base + markup) / base).quantize(Decimal("0.01"))
         self.assertEqual(
             Decimal(response.data["pricing"]["final_client_price"]).quantize(
                 Decimal("1"), rounding=ROUND_HALF_UP
@@ -246,23 +248,23 @@ class StandardTurnaroundLawTests(TestCase):
         )
         quote_request.refresh_from_db()
         self.assertEqual(quote_request.speed_tier, "faster")
-        self.assertEqual(quote_request.speed_multiplier, Decimal("1.50"))
+        self.assertEqual(quote_request.speed_multiplier, Decimal("1.75"))
         self.assertEqual(
             quote_request.production_uplift.quantize(Decimal("1"), rounding=ROUND_HALF_UP),
-            (base * Decimal("0.5")).quantize(Decimal("1"), rounding=ROUND_HALF_UP),
+            (base * Decimal("0.75")).quantize(Decimal("1"), rounding=ROUND_HALF_UP),
         )
 
     def test_configured_percentages_drive_the_multiplier(self):
-        self.assertEqual(FASTER_SURCHARGE_PERCENT, 50)
-        self.assertEqual(FASTEST_SURCHARGE_PERCENT, 100)
+        self.assertEqual(FASTER_SURCHARGE_PERCENT, 75)
+        self.assertEqual(FASTEST_SURCHARGE_PERCENT, 162.5)
         self._priced_shop(standard_hours=40)
         self._opt_in("faster", "fastest")
         options = {item["tier"]["key"]: item for item in self._options()}
 
-        self.assertEqual(options["faster"]["surcharge_percent"], 50)
-        self.assertEqual(options["fastest"]["surcharge_percent"], 100)
-        self.assertEqual(options["faster"]["multiplier"], "1.50")
-        self.assertEqual(options["fastest"]["multiplier"], "2.00")
+        self.assertEqual(options["faster"]["surcharge_percent"], 75)
+        self.assertEqual(options["fastest"]["surcharge_percent"], 162.5)
+        self.assertEqual(options["faster"]["multiplier"], "1.75")
+        self.assertEqual(options["fastest"]["multiplier"], "2.625")
 
     # LAW 19 ----------------------------------------------------------------
     def test_rush_hours_derive_from_standard_and_can_be_overridden_or_switched_off(self):
@@ -356,7 +358,7 @@ class StandardTurnaroundLawTests(TestCase):
         self.assertEqual(quote_request.due_date, due)
         self.assertEqual(job.due_date, due)
         self.assertEqual(job.speed_tier, "fastest")
-        self.assertEqual(str(job.rush_premium), "1000.00")
+        self.assertEqual(str(job.rush_premium), "1625.00")
         self.assertTrue(quote_request.speed_snapshot["locked"])
 
     # LAW 22 ----------------------------------------------------------------

@@ -1584,9 +1584,9 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
             if speed_error is not None:
                 return speed_error
             if speed_option is not None:
-                markup_amount = broker_client_price - base_price
+                markup_ratio = (broker_client_price / base_price) if base_price > 0 else Decimal("1")
                 base_price = Decimal(str(speed_option["production_total"]))
-                broker_client_price = base_price + markup_amount
+                broker_client_price = (base_price * markup_ratio).quantize(Decimal("0.01"))
                 chosen_speed = apply_speed_selection(quote_request=quote_request, option=speed_option)
             financial_split = calculate_financial_split(
                 production_cost=base_price,
@@ -1650,7 +1650,12 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
             if speed_error is not None:
                 return speed_error
             if speed_option is not None:
-                base_price = Decimal(str(speed_option["production_total"]))
+                if gross_margin_type != "fixed":
+                    margin_ratio = (gross_margin_amount / base_price) if base_price > 0 else Decimal("0")
+                    base_price = Decimal(str(speed_option["production_total"]))
+                    gross_margin_amount = (base_price * margin_ratio).quantize(Decimal("0.01"))
+                else:
+                    base_price = Decimal(str(speed_option["production_total"]))
                 chosen_speed = apply_speed_selection(quote_request=quote_request, option=speed_option)
             financial_split = calculate_financial_split(
                 production_cost=base_price,

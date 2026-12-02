@@ -1,9 +1,10 @@
 """Configuration constants for paid speed options (law 18-19).
 
-Faster is +50% and Fastest is +100% of the job total. Both percentages and the
-turnaround factors used to derive rush times from the shop's standard turnaround
-live here and can be overridden from Django settings — never hardcoded in views,
-templates or the pricing engine.
+Faster is +75% and Fastest is +162.5% of the job total (the owner-approved
+1.00 / 1.75 / 2.625 ratio). Both percentages and the turnaround factors used to
+derive rush times from the shop's standard turnaround live here and can be
+overridden from Django settings — never hardcoded in views, templates or the
+pricing engine.
 """
 
 from __future__ import annotations
@@ -18,8 +19,8 @@ FASTER_TIER = "faster"
 FASTEST_TIER = "fastest"
 
 #: Buyer-facing surcharge percentages (law 18).
-FASTER_SURCHARGE_PERCENT = int(getattr(settings, "PRINTY_FASTER_SURCHARGE_PERCENT", 50))
-FASTEST_SURCHARGE_PERCENT = int(getattr(settings, "PRINTY_FASTEST_SURCHARGE_PERCENT", 100))
+FASTER_SURCHARGE_PERCENT = float(getattr(settings, "PRINTY_FASTER_SURCHARGE_PERCENT", 75))
+FASTEST_SURCHARGE_PERCENT = float(getattr(settings, "PRINTY_FASTEST_SURCHARGE_PERCENT", 162.5))
 
 #: Rush turnaround defaults, expressed as a fraction of the shop's standard
 #: turnaround (law 19): Faster takes half the standard time, Fastest a quarter.
@@ -29,7 +30,7 @@ FASTEST_TURNAROUND_FACTOR = Decimal(str(getattr(settings, "PRINTY_FASTEST_TURNAR
 #: Hard floor for any derived rush turnaround, in business hours.
 MIN_TURNAROUND_HOURS = int(getattr(settings, "PRINTY_MIN_TURNAROUND_HOURS", 1))
 
-SURCHARGE_PERCENT_BY_TIER: dict[str, int] = {
+SURCHARGE_PERCENT_BY_TIER: dict[str, float] = {
     STANDARD_TIER: 0,
     FASTER_TIER: FASTER_SURCHARGE_PERCENT,
     FASTEST_TIER: FASTEST_SURCHARGE_PERCENT,
@@ -63,7 +64,7 @@ def buyer_speed_label(tier_key: str, base_label: str | None = None) -> str:
     percent = SURCHARGE_PERCENT_BY_TIER.get(tier_key, 0)
     if percent <= 0:
         return label
-    suffix = f"+{percent}%"
+    suffix = f"+{percent:g}%"
     return label if label.endswith(suffix) else f"{label} {suffix}"
 
 
@@ -84,12 +85,11 @@ DESIGN_STANDARD_TURNAROUND_HOURS = int(getattr(settings, "PRINTY_DESIGN_STANDARD
 
 def multiplier_for_tier(tier_key: str) -> Decimal:
     """The price multiplier implied by the configured surcharge percentage."""
-    percent = SURCHARGE_PERCENT_BY_TIER.get(tier_key, 0)
-    multiplier = (Decimal("100") + Decimal(percent)) / Decimal("100")
-    return multiplier.quantize(Decimal("0.01"))
+    percent = Decimal(str(SURCHARGE_PERCENT_BY_TIER.get(tier_key, 0)))
+    return (Decimal("100") + percent) / Decimal("100")
 
 
-def surcharge_percent_for_tier(tier_key: str) -> int:
+def surcharge_percent_for_tier(tier_key: str) -> float:
     return SURCHARGE_PERCENT_BY_TIER.get(tier_key, 0)
 
 

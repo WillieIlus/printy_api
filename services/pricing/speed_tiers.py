@@ -350,10 +350,10 @@ def build_speed_options(
                 "ready_label": estimate["label"] or _minutes_label(target),
                 "estimate": estimate,
                 "surcharge_line": (
-                    f"{window.label}: +{int((window_multiplier - 1) * 100)}%"
+                    f"{window.label}: +{(window_multiplier - 1) * 100:g}%"
                     if window is not None and window_multiplier > speed_multiplier
                     else (
-                        f"{tier.label}: +{int((speed_multiplier - 1) * 100)}%"
+                        f"{tier.label}: +{(speed_multiplier - 1) * 100:g}%"
                         if speed_multiplier > 1
                         else ""
                     )
@@ -432,8 +432,8 @@ def buyer_speed_payload(*, options: list[dict[str, Any]]) -> dict[str, Any]:
                 "key": option["tier"]["key"],
                 "label": option["tier"]["label"],
                 "price": option["production_total"],
-                "price_change_percent": int((Decimal(option["multiplier"]) - 1) * 100),
-                "surcharge_percent": int(option.get("surcharge_percent") or 0),
+                "price_change_percent": float((Decimal(option["multiplier"]) - 1) * 100),
+                "surcharge_percent": float(option.get("surcharge_percent") or 0),
                 "turnaround_hours": option.get("turnaround_hours"),
                 "ready_by": option["ready_by"],
                 "ready_label": option["ready_label"],

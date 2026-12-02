@@ -187,6 +187,7 @@ class QuoteSummarySerializer(serializers.ModelSerializer):
     whatsapp_available = serializers.SerializerMethodField()
     whatsapp_url = serializers.SerializerMethodField()
     whatsapp_label = serializers.SerializerMethodField()
+    speed = serializers.SerializerMethodField()
 
     class Meta:
         model = Quote
@@ -203,6 +204,7 @@ class QuoteSummarySerializer(serializers.ModelSerializer):
             "human_ready_text",
             "turnaround_label",
             "note",
+            "speed",
             "revision_number",
             "sent_at",
             "created_at",
@@ -216,6 +218,22 @@ class QuoteSummarySerializer(serializers.ModelSerializer):
 
     def get_status_label(self, obj):
         return quote_response_status_label(self.get_status(obj))
+
+    def get_speed(self, obj):
+        """Buyer-safe chosen speed: label/time only, never cost or uplift."""
+        snapshot = obj.response_snapshot or {}
+        raw = snapshot.get("speed")
+        if not isinstance(raw, dict):
+            return None
+        tier = raw.get("tier") if isinstance(raw.get("tier"), dict) else {}
+        return {
+            "key": tier.get("key"),
+            "label": tier.get("label"),
+            "turnaround_hours": raw.get("turnaround_hours"),
+            "ready_label": raw.get("ready_label"),
+            "surcharge_percent": raw.get("surcharge_percent"),
+            "is_estimate": True,
+        }
 
     def _viewer_role(self, obj):
         request = self.context.get("request")
