@@ -3153,3 +3153,213 @@ working tree survived intact. They could not be re-split reproducibly (the
 three steps touch the same files: results.txt, jobs/models.py,
 api/admin_ops_views.py, ...), so everything was recommitted as ONE commit
 before merging. Content is identical to the three commits described above.
+
+==============================================================================
+BACKEND QA FIXES - 2026-12-04
+Branch: fix/backend-qa-bugs (created from main e38d2a0)
+Scope: printy_api only. No design tokens or frontend files changed.
+Source note: qa/results.txt and qa/logs/ were not present in the workspace on
+2026-12-04. The entries below are based on the user's bug summaries plus the
+actual code path and reproduction tests.
+
+BUG-020 - manager can learn the email behind a phone
+Cause: the partner client lookup returned a different status/existence signal
+(existing_client vs new_client) and previously carried account details.
+Files: api/dashboard_views.py PartnerClientLookupView.
+Fix: every valid Kenyan phone now returns exactly
+  {"phone": "<254...>", "status": "new_client", "is_client": false}
+No email, name, account id, history, or existence flag is returned. Client
+creation remains idempotent: an existing phone is reused, never duplicated or
+re-originated.
+Tests: api/test_backend_qa_fixes.py::PartnerClientPrivacyTests
+  - existing and unknown phones return the same non-identifying shape
+  - +254 722 000 111 normalizes to 254722000111
+
+BUG-005 / payment+artwork gates
+Cause: a manager who created a request via created_by_manager could not approve
+the uploaded artwork because QuoteRequestArtworkView._is_manager only checked
+assigned_manager and shop owner.
+Files: api/workflow_views.py.
+Fix: created_by_manager is now an authorized manager path. Manager approval of
+the current request artwork clears the payment gate; the printer's artwork
+confirmation remains a production/dispatch precondition only, never a payment
+gate.
+Tests: quotes/test_artwork_review_gate.py
+  - test_manager_who_created_the_request_can_approve_artwork
+  - existing manager approval and replacement-reset tests remain green
+
+BUG-004 - payment must start for a quote with no managed job
+Cause: no backend regression test covered the quote-only payment path. The
+canonical flow already accepts quote_id, accepts the quote, creates the payment,
+and creates the ManagedJob only when the payment becomes paid.
+Files: api/payment_views.py (verified), payments/services.py,
+jobs/services/managed_job_creation.py.
+Fix: no code change beyond verification; added a regression proving payment can
+start with no ManagedJob and that mark_payment_paid creates the job from the
+quote split.
+Tests: quotes/test_artwork_review_gate.py
+  - test_quote_payment_starts_without_a_managed_job_and_creates_it_on_paid
+
+BUG-006/026 - handover code contract
+Cause: dispatch required a handover code the UI never supplied; the code was
+also hidden from every API response, so the buyer could not learn it.
+Files: jobs/handover.py, jobs/delivery_services.py, jobs/action_resolver.py,
+jobs/views.py, jobs/card_projection.py, jobs/buyer_tracking.py.
+Fix: the server generates a 6-character code at dispatch when the caller does
+not provide one. Dispatch no longer advertises requires_handover_code. The
+dispatcher's response, the job card delivery block, and signed-out buyer
+tracking expose the code after delivery. The buyer still must enter it to
+confirm receipt; the printer's artwork confirmation is not a payment gate.
+Tests: jobs/test_handover_code.py
+  - dispatch without a code generates one
+  - supplied codes are normalized and visible to buyer/manager/printer on the
+    card, not in read-only lists
+  - printer next action no longer requires a handover code
+  - buyer confirmation still requires the matching code
+
+BUG-002 backend - submitted request reported as sent
+Cause: quotes/status_normalization.py maps SUBMITTED to "sent"; the manager
+quote board treated that request label as a sent quote.
+Files: api/dashboard_views.py (_quote_row); quotes/status_normalization.py is
+unchanged for buyer-facing request labels.
+Fix: partner quote rows now expose explicit has_response and quote_sent_at.
+When no response exists the partner status is "pending"/"Pending"; when a
+response exists the status comes from the actual quote. Buyer request labels
+stay unchanged.
+Tests: api/test_backend_qa_fixes.py::PartnerQuoteResponseFlagTests
+  - submitted request => has_response false, quote_sent_at null, status pending
+
+BUG-013 - delivery address discarded
+Cause: the request field existed and the send service already accepted
+request_details_snapshot.delivery_address, but the job had no persisted field
+and the card/tracking payloads did not expose it.
+Files: jobs/models.py, jobs/migrations/0010_managedjob_delivery_address.py,
+jobs/services/managed_job_creation.py, jobs/managed_services.py,
+api/canonical_jobs.py, jobs/card_projection.py, jobs/buyer_tracking.py.
+Fix: delivery_address is copied from the request (or request_details snapshot)
+onto ManagedJob at creation and exposed as:
+  - canonical delivery.address
+  - job card delivery.address
+  - buyer tracking delivery_address
+  - existing manager/printer request payload delivery.address
+Tests: api/test_backend_qa_fixes.py::DeliveryAddressTests
+  - paid job copies the request delivery address
+
+BUG-016 - second rate-card save 409 and public calculator throttle
+Cause: a repeated identical save with the pre-save expected_version was
+rejected as a lost update even when the content was identical. The public
+recommended-managers throttle was 120/hour; each calculator change legitimately
+issues a request, so a normal comparison session could lock the buyer out for
+~24 minutes.
+Files: services/pricing/mvp_rate_card.py; config/settings.py.
+Fix: identical-content replays with a stale expected_version are idempotent;
+different content still returns 409. recommended_managers now defaults to
+1200/hour and can be overridden with THROTTLE_RATE_RECOMMENDED_MANAGERS.
+Tests: api/test_rate_card_table_editor.py
+  - test_same_content_replay_with_stale_version_is_idempotent
+  - existing stale-different-content test still expects 409
+
+BUG-009 - Kenyan phone normalization
+Cause: backend sign-up already accepted +254 with spaces, but the dashboard
+client row helper was an identity strip and several callers used different
+helpers. The frontend sign-up regex also rejects the 16-character formatted
+string.
+Files: api/dashboard_views.py (_normalize_phone); shared authority remains
+accounts/services/phone.normalize_phone -> payments.services.normalize_mpesa_phone.
+Fix: dashboard rows now use the shared normalizer. Backend sign-up tests cover
++254 733 123 456 and 0711 222 333.
+Tests: api/test_backend_qa_fixes.py::PartnerClientPrivacyTests (normalizes
++254 722 000 111); accounts/test_registration_phone_persistence.py already
+covers signup with +254 and spaces.
+NEEDS UI: frontend sign-up regex ^[0-9+\s-]{7,15}$ rejects the valid
+"+254 722 000 111" (16 chars). Accept 7-16 characters and normalize/display the
+shared 2547XXXXXXXX form.
+
+BUG-019 - manager gross margin vs actual payout
+Cause: serializers exposed gross_margin/manager_margin (client markup) but not
+the actual manager payout (broker_payout), so the UI labelled gross margin as
+"Margin" while settlement paid broker_payout + Printy fee.
+Files: api/canonical_jobs.py, jobs/settlement_compat.py,
+services/pricing/role_projection.py, api/dashboard_views.py.
+Fix: all money serializers now copy the frozen QuoteFinancialSplit. Added:
+  gross_margin = split.gross_margin
+  manager_margin = split.gross_margin (unchanged meaning)
+  manager_payout = split.broker_payout
+  broker_payout = split.broker_payout
+  printy_fee = split.printy_fee
+No payout is re-derived.
+Tests: api/test_partner_quote_list_payload.py asserts manager_payout,
+broker_payout, gross_margin and printy_fee equal the split.
+NEEDS UI: manager job card currently renders manager_margin as "Margin".
+It must render manager_payout as "Margin paid" and printy_fee separately; use
+gross_margin only as "Gross margin".
+
+BUG-021 - duplicate email on phone-first invite claim
+Cause: a ClientInvite could carry an email already owned by another account;
+claiming it attempted to create a second user with that unique email.
+Files: accounts/services/client_invites.py.
+Fix: claim clears the duplicate email on the new phone-first account and only
+creates an EmailAddress when the address is free. No second user/email row is
+created.
+Tests: api/test_backend_qa_fixes.py::DuplicateEmailInviteTests
+  - invite email already taken => claim succeeds, new user has no duplicate
+    email, existing address count remains 1.
+
+BUG-010 - large format shows KES 0.00 when no printer rates
+Cause: public projection fell back to "KES 0.00" when both min and max price
+were null.
+Files: api/visibility.py.
+Fix: when no price exists, display_price_text and market_range.label are
+"No price available". total remains null.
+Tests: api/test_backend_qa_fixes.py::LargeFormatNoPriceTests
+  - missing large-format material returns "No price available", never 0.00.
+
+TEST EVIDENCE
+- Targeted/fix suite: qa-targeted-tests.log -> 93 tests, OK.
+  (api.test_backend_qa_fixes, api.test_rate_card_table_editor,
+   api.test_partner_quote_list_payload, quotes.test_artwork_review_gate,
+   jobs.test_handover_code, jobs.test_buyer_tracked_jobs,
+   jobs.test_signed_out_payment_tracking, api.test_partner_quote_send_to_client,
+   api.test_public_shop_quote_preview)
+- App suite: qa-apps-tests-final.log -> 1055 tests, 1052 OK, 3 Windows-only
+  subprocess boot failures (WinError 10106) in
+  jobs.test_auto_payouts.ProductionConfigTests. Those same tests pass after the
+  subprocess env carries SYSTEMROOT/WINDIR (qa-apps-tests-final.log run was
+  before that test-harness portability fix; env tests now pass 12/12).
+- Full suite: qa-backend-full-tests-fresh.log -> 2001 tests. Remaining
+  failures are environment-only: subprocess boot on Windows, a local .env that
+  the production-settings audit intentionally refuses, and stale empty
+  gallery/locations __pycache__ directories. These are not caused by this
+  branch. Product app suites (accounts/api/quotes/jobs/pricing) are green
+  apart from the Windows boot-subprocess issue.
+
+MIGRATIONS
+- jobs/0010_managedjob_delivery_address.py
+
+NEEDS UI (exact contracts)
+1. Partner client lookup: GET /api/dashboard/partner/clients/lookup/?phone=...
+   Every valid number returns {"phone":"254...","status":"new_client",
+   "is_client":false}. Do not show an "existing client" state or infer
+   existence. Use the create/attach endpoint, which reuses an existing client.
+2. Quote board: use latest row fields has_response (bool) and quote_sent_at
+   (ISO datetime or null). For no response: status "pending", status_label
+   "Pending". Do not treat the request's normalized "sent" label as a quote.
+3. Delivery: POST /api/calculator/drafts/<id>/send/ may include
+   request_details_snapshot.delivery_address (and delivery_preference).
+   Render job card item.delivery.address and buyer tracking delivery_address.
+4. Handover: dispatch may omit handover_code; response includes generated
+   handover_code. Job card item.delivery.handover_code and buyer tracking
+   handover_code appear after dispatch. The buyer confirmation still posts
+   handover_code and gets 400 handover_code_required/mismatch on failure.
+5. Money: manager quote rows expose manager_payout, broker_payout, printy_fee,
+   gross_margin. Label manager_payout as the manager's payout and show
+   printy_fee separately; gross_margin is the client markup.
+6. Large format: when total is null, render display_price_text
+   ("No price available"), not KES 0.00.
+7. Sign-up phone: accept +254/07xx/01xx with spaces and normalize to
+   2547XXXXXXXX/2541XXXXXXXX before submit.
+8. Rate card: adopt the `version` returned by each successful save as the next
+   expected_version. Identical replays are now accepted; different stale
+   content still returns 409 rate_card_version_conflict.
+
+==============================================================================

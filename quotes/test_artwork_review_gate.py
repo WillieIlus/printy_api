@@ -1,5 +1,7 @@
 from datetime import timedelta
 from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
@@ -12,6 +14,8 @@ from pricing.services.platform_fee_policy import create_quote_financial_split
 from quotes.choices import QuoteOfferStatus
 from quotes.models import ProductionOption, Quote
 from payments.models import Payment
+from jobs.models import ManagedJob
+from payments.services import mark_payment_paid
 from shops.models import Shop
 from quotes.artwork_review import (
     PAYMENT_BLOCK_AWAITING_MANAGER,
@@ -102,6 +106,31 @@ class QuoteArtworkReviewGateTests(TestCase):
         self.assertEqual(allowed.status_code, 200, allowed.content)
         self.assertTrue(allowed.json()["approved"])
         self.assertIsNone(allowed.json()["payment_block_reason"])
+
+    def test_manager_who_created_the_request_can_approve_artwork(self):
+        request = QuoteRequest.objects.create(
+            created_by=self.buyer,
+            created_by_manager=self.manager,
+            customer_name="Created By Manager",
+            status=QuoteStatus.SUBMITTED,
+            request_snapshot={},
+        )
+        attachment = QuoteRequestAttachment.objects.create(
+            quote_request=request,
+            file=SimpleUploadedFile("manager-created.pdf", b"pdf", content_type="application/pdf"),
+            name="manager-created.pdf",
+        )
+        mark_pending(request, attachment)
+        self.api.force_authenticate(self.manager)
+        response = self.api.post(
+            f"/api/quote-requests/{request.id}/artwork/",
+            {"action": "approve", "attachment_id": attachment.id},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        request.refresh_from_db()
+        self.assertTrue(is_approved(request))
+        self.assertIsNone(payment_block_reason(request))
 
     def test_manager_can_confirm_they_hold_artwork_for_a_phone_client(self):
         url = f"/api/quote-requests/{self.request.id}/artwork/"
@@ -230,6 +259,22 @@ class QuotePaymentArtworkGateTests(TestCase):
         )
         self.assertEqual(retry.status_code, 400, retry.content)
         self.assertEqual(retry.json()["detail"], PAYMENT_BLOCK_AWAITING_MANAGER)
+
+    def test_quote_payment_starts_without_a_managed_job_and_creates_it_on_paid(self):
+        self._upload_and_approve()
+        self.assertFalse(ManagedJob.objects.filter(source_quote=self.quote).exists())
+        stub = SimpleNamespace(checkout_request_id="QA-CHECKOUT", merchant_request_id="QA-MERCHANT")
+        with patch("api.payment_views.initiate_stk_push", return_value=stub):
+            response = self._pay()
+        self.assertEqual(response.status_code, 201, response.content)
+        payment = Payment.objects.filter(quote=self.quote).order_by("-id").first()
+        self.assertIsNotNone(payment)
+        self.assertFalse(ManagedJob.objects.filter(source_quote=self.quote).exists())
+        mark_payment_paid(payment=payment, receipt_number="QA-PAY-1")
+        job = ManagedJob.objects.get(source_quote=self.quote)
+        self.assertEqual(job.client_id, self.buyer.id)
+        self.assertEqual(job.broker_id, self.manager.id)
+        self.assertEqual(job.assigned_shop_id, self.shop.id)
 
     def test_quote_payment_passes_the_artwork_gate_after_approval(self):
         self._upload_and_approve()

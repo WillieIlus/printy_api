@@ -278,6 +278,12 @@ def create_managed_job_from_accepted_quote(
     topology_mode = resolve_topology_mode_for_quote_request(quote_request)
     urgency_payload = _resolve_urgency_payload(quote_request=quote_request, quote=quote)
     request_snapshot = _as_dict(getattr(quote_request, "request_snapshot", None))
+    request_details = _as_dict(request_snapshot.get("request_details"))
+    delivery_address = (
+        getattr(quote_request, "delivery_address", "")
+        or request_details.get("delivery_address", "")
+        or ""
+    )
     customer_pricing = _as_dict(request_snapshot.get("customer_pricing"))
     financials = getattr(quote, "financial_split", None)
     client_total = financials.client_total if financials is not None else customer_pricing.get("final_client_price") or quote.total
@@ -325,6 +331,7 @@ def create_managed_job_from_accepted_quote(
         broker_payout=broker_payout,
         printy_fee=printy_fee,
         fee_waived=fee_waived,
+        delivery_address=delivery_address,
         operational_snapshot=_build_operational_snapshot(
             quote_request=quote_request,
             quote=quote,

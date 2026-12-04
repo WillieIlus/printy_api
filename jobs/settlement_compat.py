@@ -16,7 +16,10 @@ def get_financial_split_for_job(managed_job):
             return {
                 "production_cost": split.production_cost,
                 "shop_payout": split.shop_payout,
+                "printer_payout": split.shop_payout,
                 "broker_payout": split.broker_payout,
+                "manager_payout": split.broker_payout,
+                "gross_margin": split.gross_margin,
                 "printy_fee": split.printy_fee,
                 "client_total": split.client_total,
                 "source": "quote_financial_split",

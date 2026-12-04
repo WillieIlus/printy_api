@@ -1785,6 +1785,8 @@ class QuoteRequestArtworkView(APIView):
             return True
         if quote_request.assigned_manager_id == user.id:
             return True
+        if getattr(quote_request, "created_by_manager_id", None) == user.id:
+            return True
         return bool(quote_request.shop_id and quote_request.shop.owner_id == user.id)
 
     def get(self, request, quote_request_pk):

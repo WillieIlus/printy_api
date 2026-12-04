@@ -76,6 +76,11 @@ class PartnerQuoteListPayloadTestCase(TestCase):
         self.assertEqual(row["gross_margin"], "500.00")
         self.assertEqual(row["manager_margin"], "500.00")
         self.assertEqual(row["margin_percent"], "50.00")
+        split = quote.financial_split
+        self.assertEqual(row["gross_margin"], str(split.gross_margin.quantize(Decimal("0.01"))))
+        self.assertEqual(row["manager_payout"], str(split.broker_payout.quantize(Decimal("0.01"))))
+        self.assertEqual(row["broker_payout"], str(split.broker_payout.quantize(Decimal("0.01"))))
+        self.assertEqual(row["printy_fee"], str(split.printy_fee.quantize(Decimal("0.01"))))
 
 
 

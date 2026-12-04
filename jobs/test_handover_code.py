@@ -41,14 +41,16 @@ class HandoverBase(Stage1BActionBase):
 
 
 class MarkDispatchedNeedsHandoverCodeTests(HandoverBase):
-    def test_mark_dispatched_without_code_is_refused(self):
+    def test_mark_dispatched_without_code_generates_one(self):
         job, _ = self.ready_job()
         response = self.mark_delivered(job, note="Rider collected")
-        self.assertEqual(response.status_code, 400, response.content)
-        self.assertEqual(response.json()["code"], "handover_code_required")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["status"], ManagedJobStatus.DELIVERED)
+        self.assertTrue(response.json().get("handover_code"))
         job.refresh_from_db()
-        self.assertEqual(job.status, ManagedJobStatus.READY)
-        self.assertIsNone(job.delivered_at)
+        self.assertEqual(job.status, ManagedJobStatus.DELIVERED)
+        self.assertIsNotNone(job.delivered_at)
+        self.assertEqual(len(job.handover_code), 6)
 
     def test_too_short_code_is_refused(self):
         job, _ = self.ready_job()
@@ -58,23 +60,24 @@ class MarkDispatchedNeedsHandoverCodeTests(HandoverBase):
         job.refresh_from_db()
         self.assertEqual(job.status, ManagedJobStatus.READY)
 
-    def test_code_is_stored_normalised_and_never_returned(self):
+    def test_code_is_stored_normalised_and_visible_to_participants(self):
         job, _ = self.ready_job()
         response = self.mark_delivered(job, handover_code=" k7-4q ")
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(response.json()["status"], ManagedJobStatus.DELIVERED)
-        self.assertNotIn("K74Q", response.content.decode())
-        self.assertNotIn("handover_code", response.json())
+        self.assertIn("handover_code", response.json())
+        self.assertEqual(response.json()["handover_code"], "K74Q")
         job.refresh_from_db()
         self.assertEqual(job.handover_code, "K74Q")
         self.assertEqual(job.handover_code_set_by, self.printer)
         self.assertIsNotNone(job.delivered_at)
-        # Nobody else reads the code back through the job API either.
+        # The dispatcher, buyer, manager and printer can read the code from the
+        # job card after dispatch; read-only lists still do not carry it.
         for user, role in ((self.buyer, "client"), (self.manager, "partner"), (self.printer, "production")):
             self.api.force_authenticate(user)
             card = self.api.get(f"/api/managed-jobs/{job.id}/card/", HTTP_X_PRINTY_ACTIVE_ROLE=role)
             self.assertEqual(card.status_code, 200, card.content)
-            self.assertNotIn("K74Q", card.content.decode())
+            self.assertIn("K74Q", card.content.decode())
             listing = self.api.get("/api/managed-jobs/", HTTP_X_PRINTY_ACTIVE_ROLE=role)
             self.assertNotIn("K74Q", listing.content.decode())
 
@@ -93,21 +96,13 @@ class MarkDispatchedNeedsHandoverCodeTests(HandoverBase):
             self.complete_printer_stage(job, stage, action)
         step = resolve_next_step(job, "printer")
         self.assertEqual(step["next_action"]["key"], "mark_dispatched")
-        self.assertTrue(step["next_action"]["params"].get("requires_handover_code"))
+        self.assertFalse(step["next_action"]["params"].get("requires_handover_code"))
 
-        refused = self.post_action(user=self.printer, role="production", job=job, code="mark_dispatched")
-        self.assertEqual(refused.status_code, 400, refused.content)
-        self.assertEqual(refused.json()["code"], "handover_code_required")
-        job.refresh_from_db()
-        self.assertNotEqual(job.status, ManagedJobStatus.DELIVERED)
-
-        ok = self.post_action(
-            user=self.printer, role="production", job=job, code="mark_dispatched", handover_code="K7-4Q"
-        )
+        ok = self.post_action(user=self.printer, role="production", job=job, code="mark_dispatched")
         self.assertEqual(ok.status_code, 200, ok.content)
         job.refresh_from_db()
         self.assertEqual(job.status, ManagedJobStatus.DELIVERED)
-        self.assertEqual(job.handover_code, "K74Q")
+        self.assertTrue(job.handover_code)
         assignment.refresh_from_db()
 
 

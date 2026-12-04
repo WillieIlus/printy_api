@@ -50,6 +50,7 @@ from payments.services import create_payment_for_quote, initiate_stk_push, norma
 from quotes.choices import QuoteStatus
 from quotes.guardrails import calculate_quote_expiry, validate_partner_markup_amount
 from quotes.models import QuoteRequest, Quote
+from quotes.status_normalization import normalize_quote_response_status, quote_response_status_label
 from quotes.partner_services import respond_to_assigned_quote_request
 from quotes.speed_offer import build_speed_offer_rows, buyer_speed_options_from_snapshot
 from services.pricing.speed_tiers import (
@@ -188,7 +189,16 @@ def _partner_client_payload(
     return payload
 
 def _normalize_phone(value: str) -> str:
-    return str(value or "").strip()
+    """One shared Kenyan normalizer for every dashboard/client row."""
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    try:
+        from accounts.services.phone import normalize_phone
+
+        return normalize_phone(raw)
+    except Exception:
+        return raw
 
 
 def _fallback_partner_client_email(*, partner_id: int, phone: str) -> str:
@@ -728,6 +738,8 @@ def _job_pricing_snapshot(job: ManagedJob, role: str) -> dict[str, str | None]:
             "shop_payout": shop_payout,
             "client_total": client_total,
             "broker_payout": broker_payout,
+            "manager_payout": broker_payout,
+            "gross_margin": str(split.gross_margin) if split is not None else None,
             "printy_fee": printy_fee,
         }
     return {
@@ -872,6 +884,21 @@ def _quote_partner_pricing_payload(
         "production_cost": str(production_cost) if production_cost is not None else None,
         "gross_margin": str(gross_margin) if gross_margin is not None else None,
         "manager_margin": str(gross_margin) if gross_margin is not None else None,
+        "manager_payout": (
+            str(getattr(split, "broker_payout", None))
+            if split is not None and getattr(split, "broker_payout", None) is not None
+            else None
+        ),
+        "broker_payout": (
+            str(getattr(split, "broker_payout", None))
+            if split is not None and getattr(split, "broker_payout", None) is not None
+            else None
+        ),
+        "printy_fee": (
+            str(getattr(split, "printy_fee", None))
+            if split is not None and getattr(split, "printy_fee", None) is not None
+            else None
+        ),
         "margin_percent": str(margin_percent) if margin_percent is not None else None,
         "fee_waived": fee_waived,
     }
@@ -1031,9 +1058,26 @@ class BaseRoleDetailView(BaseDashboardHomeView):
             "quote_request_reference": _quote_request_reference(quote_request),
             "quote_reference": _quote_reference(latest_response),
             "product": _quote_product_label(quote_request, latest_response),
-            "status": serialized.get("status") or quote_request.status,
-            "raw_status": serialized.get("raw_status") or quote_request.status,
-            "status_label": serialized.get("status_label") or quote_request.status,
+            # BUG-002/BUG-009: a submitted request is not a sent quote. The
+            # manager quote board must key off whether a response exists, not
+            # the request status label ("submitted" normalizes to "sent").
+            "status": (
+                (getattr(latest_response, "status", "") or "pending")
+                if (latest_response is not None and not client_view)
+                else ("pending" if not client_view else (serialized.get("status") or quote_request.status))
+            ),
+            "raw_status": (
+                (getattr(latest_response, "status", "") or "")
+                if (latest_response is not None and not client_view)
+                else (serialized.get("raw_status") or quote_request.status)
+            ),
+            "status_label": (
+                quote_response_status_label(normalize_quote_response_status(getattr(latest_response, "status", "")))
+                if (latest_response is not None and not client_view)
+                else ("Pending" if not client_view else (serialized.get("status_label") or quote_request.status))
+            ),
+            "has_response": latest_response is not None,
+            "quote_sent_at": getattr(latest_response, "sent_at", None) if latest_response is not None else None,
             "customer_name": quote_request.customer_name or "Client",
             "shop_name": (
                 (getattr(quote_request.shop, "name", "") or "Awaiting production match")
@@ -2459,21 +2503,19 @@ class OfflineQuoteClaimView(BaseRoleDetailView):
 
 
 class PartnerClientLookupView(ManagerCapablePartnerQuoteView):
-    """LAW 8: is this phone already a Printy client?
+    """LAW 8/10 privacy: validate a phone without disclosing account existence.
 
-    GET /api/dashboard/partner/clients/lookup/?phone=07... — the send-to-client step
-    asks before offering to claim the client. The answer is deliberately thin: the
-    step only needs enough to decide whether to show "Existing Printy client" and
-    hide the claim flow. No name, email, account id or history is returned, so a
-    manager cannot use it to read anyone's account.
+    GET /api/dashboard/partner/clients/lookup/?phone=07... — the response is
+    identical for every valid Kenyan number. It never carries email, name,
+    account id, history, or an existence boolean. Creating/attaching a client
+    stays idempotent: an existing client is reused, never duplicated or
+    re-originated.
     """
 
     dashboard_role = "partner"
     allowed_roles = (CANONICAL_PARTNER_ROLE,)
 
     def get(self, request):
-        from accounts.models import User
-        from accounts.services.client_invites import find_account_by_phone
         from accounts.services.phone import normalize_phone
 
         raw_phone = str(request.query_params.get("phone") or "").strip()
@@ -2490,22 +2532,11 @@ class PartnerClientLookupView(ManagerCapablePartnerQuoteView):
                 status=400,
             )
 
-        owner = find_account_by_phone(normalized)
-        if owner is None:
-            # A phone we have never seen, or one only ever captured on a pending
-            # invite: either way the manager may still create/claim the client.
-            return Response({"phone": normalized, "status": "new_client", "is_client": False})
-        if getattr(owner, "role", "") == User.Role.CLIENT:
-            return Response({"phone": normalized, "status": "existing_client", "is_client": True})
-        # A manager, printer or staff number is never offered as a client to claim.
-        return Response(
-            {
-                "phone": normalized,
-                "status": "not_a_client",
-                "is_client": False,
-                "detail": "That number belongs to a Printy partner account, not a client.",
-            }
-        )
+        # LAW 8/10 privacy: identical for existing and unknown numbers. Never
+        # return email, name, account id, history, or an existence boolean.
+        # Creating/attaching a client is idempotent server-side: an existing
+        # client is reused, never duplicated or re-originated.
+        return Response({"phone": normalized, "status": "new_client", "is_client": False})
 
 
 class PartnerClientListView(BaseRoleDetailView):

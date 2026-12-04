@@ -79,6 +79,8 @@ def _boot_test_settings(extra):
     env = {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
         "HOME": "/tmp",
+        "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
+        "WINDIR": os.environ.get("WINDIR", ""),
         "DJANGO_SETTINGS_MODULE": "config.test_settings",
         **extra,
     }

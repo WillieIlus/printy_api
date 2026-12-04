@@ -798,7 +798,12 @@ class ManagedJobDeliverView(APIView):
             return Response({"detail": str(exc), "code": exc.code}, status=status.HTTP_400_BAD_REQUEST)
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        return Response(ManagedJobSerializer(managed_job, context={"request": request}).data)
+        data = ManagedJobSerializer(managed_job, context={"request": request}).data
+        # Handover contract: the dispatcher gets the code immediately so it can
+        # travel with the parcel; the buyer/printer/manager also see it on the
+        # job card after dispatch.
+        data["handover_code"] = managed_job.handover_code
+        return Response(data)
 
 
 class ManagedJobConfirmCompletionView(APIView):

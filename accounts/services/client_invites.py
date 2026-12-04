@@ -208,8 +208,15 @@ def claim_client_invite(*, token: str, password: str, name: str = ""):
             )
 
         display_name = str(name or "").strip() or invite.name or ""
+        # BUG-021: an email already owned by another account must never be
+        # duplicated into a second user. A client invite is phone-first, so the
+        # account is still created; the later email can be attached from
+        # Settings once the owner signs in with the phone.
+        claim_email = invite.email or None
+        if claim_email and User.objects.filter(email__iexact=claim_email).exists():
+            claim_email = None
         user = User.objects.create_user(
-            email=invite.email or None,
+            email=claim_email,
             password=password,
             name=display_name,
             role=User.Role.CLIENT,
@@ -222,12 +229,12 @@ def claim_client_invite(*, token: str, password: str, name: str = ""):
         # never reach this branch (checked above), so nothing is ever re-originated.
         set_origin_manager(user, invite.created_by)
 
-        if invite.email:
+        if claim_email:
             from allauth.account.models import EmailAddress
 
             EmailAddress.objects.update_or_create(
                 user=user,
-                email=invite.email,
+                email=claim_email,
                 defaults={"primary": True, "verified": False},
             )
 

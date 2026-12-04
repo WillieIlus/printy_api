@@ -220,6 +220,27 @@ class RateCardTableEditorTests(TestCase):
         preview_row = self._row_preview(response.json()["table_preview"])
         self.assertEqual(preview_row["double"]["per_sheet"], "65.00")
 
+    def test_same_content_replay_with_stale_version_is_idempotent(self):
+        current = self._setup()
+        payload = self._payload(paper_base_price="26.00")
+        first = self.client.patch(
+            "/api/shops/rate-card/setup/",
+            {**payload, "expected_version": current["version"]},
+            format="json",
+        )
+        self.assertEqual(first.status_code, 200, first.content)
+        version_after_first = first.json()["version"]
+
+        # A double submit that still carries the pre-save version but exactly
+        # the same content must not be treated as a lost update.
+        replay = self.client.patch(
+            "/api/shops/rate-card/setup/",
+            {**payload, "expected_version": current["version"]},
+            format="json",
+        )
+        self.assertEqual(replay.status_code, 200, replay.content)
+        self.assertEqual(replay.json()["version"], str(int(version_after_first) + 1))
+
     def test_stale_version_cannot_overwrite_newer_saved_prices(self):
         current = self._setup()
         first = self.client.patch(
