@@ -3321,17 +3321,21 @@ TEST EVIDENCE
    jobs.test_handover_code, jobs.test_buyer_tracked_jobs,
    jobs.test_signed_out_payment_tracking, api.test_partner_quote_send_to_client,
    api.test_public_shop_quote_preview)
-- App suite: qa-apps-tests-final.log -> 1055 tests, 1052 OK, 3 Windows-only
-  subprocess boot failures (WinError 10106) in
-  jobs.test_auto_payouts.ProductionConfigTests. Those same tests pass after the
-  subprocess env carries SYSTEMROOT/WINDIR (qa-apps-tests-final.log run was
-  before that test-harness portability fix; env tests now pass 12/12).
-- Full suite: qa-backend-full-tests-fresh.log -> 2001 tests. Remaining
-  failures are environment-only: subprocess boot on Windows, a local .env that
-  the production-settings audit intentionally refuses, and stale empty
-  gallery/locations __pycache__ directories. These are not caused by this
-  branch. Product app suites (accounts/api/quotes/jobs/pricing) are green
-  apart from the Windows boot-subprocess issue.
+- App suite: qa-apps-tests-final2.log -> 1055 tests, OK (1 skipped in the
+  full suite only). The Windows subprocess boot helpers now carry
+  SYSTEMROOT/WINDIR, so jobs.test_auto_payouts and the audit boot tests pass
+  12/12 instead of failing with WinError 10106.
+- FULL SUITE: qa-full-suite-green.log -> 2009 tests, OK (skipped=1), run with
+  DJANGO_SETTINGS_MODULE=config.test_settings and the local .env temporarily
+  moved aside because the production-settings audit intentionally refuses a
+  real .env. .env was restored immediately after the run. The stale empty
+  gallery/locations __pycache__ directories were removed.
+  Command:
+    $env:DJANGO_SETTINGS_MODULE='config.test_settings'
+    Move-Item .env .env.qa-backup
+    .\env\Scripts\python.exe manage.py test --noinput
+    Move-Item .env.qa-backup .env
+  Result: Ran 2009 tests in 156.580s -- OK (skipped=1).
 
 MIGRATIONS
 - jobs/0010_managedjob_delivery_address.py

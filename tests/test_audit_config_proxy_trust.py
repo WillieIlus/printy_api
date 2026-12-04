@@ -105,7 +105,7 @@ class ClientIpResolutionTests(SimpleTestCase):
         offenders = []
         for path in REPO_ROOT.rglob("*.py"):
             rel = path.relative_to(REPO_ROOT).as_posix()
-            if rel.startswith((".venv/", "node_modules/")) or "/test" in f"/{rel}" or rel.startswith("tests/"):
+            if rel.startswith((".venv/", "env/", "venv/", "node_modules/")) or "/test" in f"/{rel}" or rel.startswith("tests/"):
                 continue
             if rel in {"common/client_ip.py", "conftest.py"}:
                 continue
