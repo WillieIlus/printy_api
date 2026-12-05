@@ -16,11 +16,21 @@ from __future__ import annotations
 
 import hmac
 import re
+import secrets
 
 HANDOVER_CODE_MIN_LENGTH = 4
 HANDOVER_CODE_MAX_LENGTH = 12
+HANDOVER_GENERATED_LENGTH = 6
+# Ambiguous characters (0/O, 1/I/L) are omitted because this code is read from
+# a parcel label or relayed over the phone.
+_HANDOVER_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 MAX_FAILED_ATTEMPTS = 5
 HANDOVER_COMPLETE_MESSAGE = "Your job is complete."
+
+
+def generate_handover_code(length: int = HANDOVER_GENERATED_LENGTH) -> str:
+    """Server-generated parcel code when the UI does not provide one."""
+    return "".join(secrets.choice(_HANDOVER_ALPHABET) for _ in range(length))
 
 
 class HandoverCodeError(ValueError):

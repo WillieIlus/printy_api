@@ -204,6 +204,12 @@ class ManagedJob(TimeStampedModel):
     dispute_open = models.BooleanField(default=False)
     production_issue_flag = models.BooleanField(default=False)
     delivery_issue_flag = models.BooleanField(default=False)
+    delivery_address = models.TextField(
+        blank=True,
+        default="",
+        verbose_name=_("delivery address"),
+        help_text=_("Buyer's delivery address copied from the accepted quote request."),
+    )
     ops_review_required = models.BooleanField(default=False)
     operational_snapshot = models.JSONField(default=dict, blank=True)
     workflow_metadata = models.JSONField(default=dict, blank=True)
@@ -226,9 +232,11 @@ class ManagedJob(TimeStampedModel):
     completed_at = models.DateTimeField(null=True, blank=True)
     disputed_at = models.DateTimeField(null=True, blank=True)
     # --- delivery handover (Prompt 7) -------------------------------------
-    # The printer (or whoever dispatches) records a handover code when marking
-    # the job dispatched; it travels with the parcel. The buyer completes the
-    # job by typing the same code ("I received it"). Never exposed by the API.
+    # The server records a handover code when marking a job dispatched (it
+    # generates one when the caller does not supply it). The code travels with
+    # the parcel and is shown to the buyer, manager and printer on the job card
+    # and to the buyer in signed-out tracking. The buyer completes the job by
+    # entering the same code ("I received it").
     COMPLETION_BUYER_HANDOVER = "buyer_handover"
     COMPLETION_BUYER_NO_CODE = "buyer_no_code"
     COMPLETION_ADMIN_DISPUTE = "admin_dispute"

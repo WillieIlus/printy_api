@@ -105,7 +105,7 @@ class ClientIpResolutionTests(SimpleTestCase):
         offenders = []
         for path in REPO_ROOT.rglob("*.py"):
             rel = path.relative_to(REPO_ROOT).as_posix()
-            if rel.startswith((".venv/", "node_modules/")) or "/test" in f"/{rel}" or rel.startswith("tests/"):
+            if rel.startswith((".venv/", "env/", "venv/", "node_modules/")) or "/test" in f"/{rel}" or rel.startswith("tests/"):
                 continue
             if rel in {"common/client_ip.py", "conftest.py"}:
                 continue
@@ -266,7 +266,15 @@ PRODUCTION_ENV = {
 
 def _boot(env: dict[str, str]) -> str:
     """Import config.settings in a clean process (no inherited env, no .env)."""
-    clean = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": "/tmp", **env}
+    clean = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "HOME": "/tmp",
+        # Windows socket providers need these inherited variables; without them
+        # a subprocess boots with WinError 10106 on Windows CI/dev machines.
+        "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
+        "WINDIR": os.environ.get("WINDIR", ""),
+        **env,
+    }
     result = subprocess.run(
         [sys.executable, "-c", _BOOT_SCRIPT],
         capture_output=True,

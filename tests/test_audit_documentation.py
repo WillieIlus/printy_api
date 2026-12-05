@@ -66,7 +66,14 @@ _BOOT = textwrap.dedent(
 
 
 def _boot(extra: dict) -> str:
-    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": "/tmp", "DJANGO_SETTINGS_MODULE": "config.test_settings", **extra}
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "HOME": "/tmp",
+        "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
+        "WINDIR": os.environ.get("WINDIR", ""),
+        "DJANGO_SETTINGS_MODULE": "config.test_settings",
+        **extra,
+    }
     result = subprocess.run([sys.executable, "-c", _BOOT], capture_output=True, text=True, timeout=180, env=env, cwd=str(REPO_ROOT))
     return (result.stdout or "") + (result.stderr or "")
 

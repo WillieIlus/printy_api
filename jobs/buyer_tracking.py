@@ -153,6 +153,12 @@ def build_tracked_job(job: ManagedJob, *, now: datetime | None = None) -> dict[s
         ),
         "stage_number": _stage_number(current_key),
         "stage_count": len(BUYER_STAGES),
+        "delivery_address": getattr(job, "delivery_address", "") or "",
+        "handover_code": (
+            str(job.handover_code)
+            if str(getattr(job, "status", "") or "") in {"delivered", "completed"} and getattr(job, "handover_code", "")
+            else ""
+        ),
         "state": _buyer_state(is_late=is_late, delivered=milestones["delivered"]),
         "stages": stages,
         "finishing_steps": finishing_steps,

@@ -1894,7 +1894,19 @@ def save_shop_rate_card_setup(
         stored_setup = ShopRateCardSetup.objects.select_for_update().filter(shop=shop).first()
         current_version = _rate_card_version(stored_setup)
         if expected_version is not None and str(expected_version) != current_version:
-            raise StaleRateCardVersion(current_version)
+            # A replayed save with the exact same content (double-click, retry
+            # after a timeout, or a second form submit before the client has
+            # adopted the new version) is idempotent, not a lost update. Only
+            # reject when the caller is actually trying to overwrite different
+            # content that was loaded from an older version.
+            same_content = bool(
+                stored_setup is not None
+                and stored_setup.paper_rows == normalized_papers
+                and stored_setup.finishing_rows == normalized_finishings
+                and (stored_setup.shop_details or {}) == (normalized_details or {})
+            )
+            if not same_content:
+                raise StaleRateCardVersion(current_version)
         payload["version"] = _next_rate_card_version(stored_setup)
 
         _persist_paper_rows(shop, normalized_papers)

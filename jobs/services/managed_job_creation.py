@@ -220,6 +220,17 @@ def create_managed_job_from_payment(*, payment: Payment) -> ManagedJob:
         quote_request = quote.quote_request
         production_option = quote.production_option
         assigned_shop = getattr(production_option, "shop", None) or getattr(quote, "shop", None)
+        request_snapshot = getattr(quote_request, "request_snapshot", None) or {}
+        request_details = (
+            request_snapshot.get("request_details")
+            if isinstance(request_snapshot, dict) and isinstance(request_snapshot.get("request_details"), dict)
+            else {}
+        )
+        delivery_address = (
+            getattr(quote_request, "delivery_address", "")
+            or request_details.get("delivery_address", "")
+            or ""
+        )
         managed_job = ManagedJob.objects.create(
             title=quote.note[:255] if quote.note else f"Managed job from quote {quote.quote_reference or quote.id}",
             source_quote_request=quote_request,
@@ -240,6 +251,7 @@ def create_managed_job_from_payment(*, payment: Payment) -> ManagedJob:
             # split by ensure_job_assignment_for_paid_job/dispatch_job_to_shop.
             broker_payout=split.broker_payout,
             printy_fee=split.printy_fee,
+            delivery_address=delivery_address,
             # LAW 5: take the fee decision the split froze at quote time.
             fee_waived=bool(getattr(split, "fee_waived", False)),
             operational_snapshot={

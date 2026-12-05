@@ -350,7 +350,7 @@ def _phase_for_status(status: str | None) -> str:
     return "production"
 
 
-HANDOVER_CODE_ACTIONS = frozenset({"confirm_delivery", "coordinate_delivery", "mark_dispatched"})
+HANDOVER_CODE_ACTIONS = frozenset({"confirm_delivery"})
 
 
 def _action_params(key: str, job: ManagedJob, owner_role: str) -> dict[str, Any]:

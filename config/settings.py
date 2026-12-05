@@ -179,8 +179,13 @@ REST_FRAMEWORK = {
         "client_otp_request": "5/hour",
         "client_otp_verify": "20/hour",
         # Public recommendation preview: payload-keyed and cheap, but still
-        # capped so it cannot be used to scrape the manager roster.
-        "recommended_managers": "120/hour",
+        # capped so it cannot be used to scrape the manager roster. Each
+        # calculator change legitimately issues a request, so the old 120/hour
+        # cap locked ordinary browsing; 1200/hour still bounds scraping while
+        # allowing a real comparison session.
+        "recommended_managers": os.environ.get(
+            "THROTTLE_RATE_RECOMMENDED_MANAGERS", "1200/hour"
+        ),
         # Audit #4: credential and account-creation endpoints. Keyed per client
         # IP (trusted-proxy aware, accounts.throttling). Override per scope with
         # THROTTLE_RATE_<SCOPE> env vars, e.g. THROTTLE_RATE_AUTH_LOGIN=20/min.

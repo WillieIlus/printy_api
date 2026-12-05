@@ -21,6 +21,7 @@ from jobs.choices import (
 from jobs.handover import (
     MAX_FAILED_ATTEMPTS,
     HandoverCodeError,
+    generate_handover_code,
     handover_codes_match,
     validate_new_handover_code,
 )
@@ -70,8 +71,12 @@ def mark_managed_job_delivered(*, managed_job: ManagedJob, actor=None, note: str
 
     Allowed owners: OPS_ACTOR, SHOP_ACTOR, PARTNER_ACTOR. Precondition statuses:
     in_production, finishing, ready (delivered/completed are idempotent no-ops,
-    and never change the recorded handover code). A handover code is required
-    (Prompt 7): the buyer must enter it to complete the job.
+    and never change the recorded handover code).
+
+    Handover-code contract: the caller may provide a code, but if it does not
+    (the current UI does not), the server generates one at dispatch. The code
+    is stored on the job, shown to the buyer/printer/manager on the job card and
+    buyer tracking, and the buyer must enter it to confirm receipt.
     """
     if managed_job.status in {ManagedJobStatus.DELIVERED, ManagedJobStatus.COMPLETED, ManagedJobStatus.CANCELLED, ManagedJobStatus.DISPUTED}:
         return managed_job
@@ -83,7 +88,10 @@ def mark_managed_job_delivered(*, managed_job: ManagedJob, actor=None, note: str
         raise ValueError(
             f"Cannot mark delivery from '{managed_job.status}'. Allowed states: in_production, finishing, ready."
         )
-    code = validate_new_handover_code(handover_code)
+    if str(handover_code or "").strip():
+        code = validate_new_handover_code(handover_code)
+    else:
+        code = generate_handover_code()
 
     managed_job.status = ManagedJobStatus.DELIVERED
     managed_job.delivered_at = timezone.now()

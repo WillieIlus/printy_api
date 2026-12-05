@@ -772,14 +772,20 @@ def project_public_marketplace_response(payload: dict[str, Any] | None) -> dict[
         )
 
     # Public shape strictly returns market range and confidence
+    if min_price is None and max_price is None:
+        label = "No price available"
+    else:
+        label = (
+            f"{currency} {min_price} - {max_price}"
+            if min_price and max_price and min_price != max_price
+            else f"{currency} {min_price or max_price}"
+        )
     market_range = {
         "min": min_price,
         "max": max_price,
         "median": median_price,
         "currency": currency,
-        "label": display_price_text or (
-            f"{currency} {min_price} - {max_price}" if min_price and max_price and min_price != max_price else f"{currency} {min_price or max_price or '0.00'}"
-        ),
+        "label": display_price_text or label,
         "confidence": confidence_label or ("verified" if response.get("exact_or_estimated") else "estimated"),
         "display_mode": display_mode,
         "source_label": source_label,

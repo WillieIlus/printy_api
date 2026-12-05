@@ -96,7 +96,13 @@ def _financials_for_job(job: Any) -> dict[str, Any]:
 
         return _as_dict(get_financial_split_for_job(job))
     return {
+        # gross margin is the client markup; manager_payout is what the
+        # manager actually receives after the manager-side Printy fee. Both
+        # are copied from the frozen QuoteFinancialSplit, never re-derived.
         "manager_margin": getattr(split, "gross_margin", None),
+        "gross_margin": getattr(split, "gross_margin", None),
+        "manager_payout": getattr(split, "broker_payout", None),
+        "broker_payout": getattr(split, "broker_payout", None),
         "markup_amount": getattr(split, "manager_markup", None),
         "broker_margin_amount": getattr(split, "gross_margin", None),
         "fee_tier": getattr(split, "pricing_tier", None),
@@ -105,6 +111,8 @@ def _financials_for_job(job: Any) -> dict[str, Any]:
         "printer_payout": getattr(split, "shop_payout", None),
         "printer_side_fee": getattr(split, "printer_side_fee", None),
         "production_cost": getattr(split, "production_cost", None),
+        "client_total": getattr(split, "client_total", None),
+        "shop_payout": getattr(split, "shop_payout", None),
     }
 
 
@@ -236,7 +244,12 @@ def _delivery_for_job(job: Any) -> Any:
     request_snapshot = _as_dict(getattr(request, "request_snapshot", None))
     details = _as_dict(request_snapshot.get("request_details"))
     delivery = {
-        "address": _first(details.get("delivery_address"), details.get("address")),
+        "address": _first(
+            getattr(job, "delivery_address", None),
+            getattr(request, "delivery_address", None),
+            details.get("delivery_address"),
+            details.get("address"),
+        ),
         "city": details.get("city"),
         "method": _first(details.get("delivery_method"), details.get("delivery_option")),
     }

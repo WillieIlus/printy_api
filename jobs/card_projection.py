@@ -510,6 +510,29 @@ def _shop_payload(job) -> dict[str, Any] | None:
     return {"id": shop.id, "name": getattr(shop, "name", "") or "Production shop"}
 
 
+def _delivery_payload(job) -> dict[str, Any] | None:
+    request = getattr(job, "source_quote_request", None)
+    snapshot = getattr(request, "request_snapshot", None)
+    details = {}
+    if isinstance(snapshot, dict) and isinstance(snapshot.get("request_details"), dict):
+        details = snapshot["request_details"]
+    address = (
+        getattr(job, "delivery_address", "")
+        or getattr(request, "delivery_address", "")
+        or details.get("delivery_address", "")
+        or details.get("address", "")
+        or ""
+    )
+    payload = {
+        "address": str(address or "").strip(),
+        "city": str(details.get("city") or "").strip(),
+        "method": str(details.get("delivery_method") or details.get("delivery_option") or "").strip(),
+    }
+    if str(getattr(job, "status", "") or "") in {"delivered", "completed"} and getattr(job, "handover_code", ""):
+        payload["handover_code"] = str(job.handover_code)
+    return {key: value for key, value in payload.items() if value} or None
+
+
 def _intake_path(job) -> str:
     """Derive manager-sourced vs direct-shop from the existing intake marker."""
     quote = getattr(job, "source_quote", None)
@@ -568,6 +591,7 @@ def build_job_card(job, *, viewer_role: str, user) -> dict[str, Any]:
         "thread": build_thread(job, viewer_role=viewer_role, user=user),
         "secondary_actions": SECONDARY_ACTIONS[viewer_role],
         "intake_path": _intake_path(job),
+        "delivery": _delivery_payload(job),
     }
 
     if viewer_role in {"manager", "admin"}:
