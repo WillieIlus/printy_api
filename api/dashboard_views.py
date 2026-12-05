@@ -1149,6 +1149,14 @@ class BaseRoleDetailView(BaseDashboardHomeView):
             "tracking_reference": job.managed_reference or (str(job.tracking_token) if getattr(job, "tracking_token", None) else ""),
             "production_assignment_reference": _assignment_reference(assignment),
             "title": job.title or "Managed print job",
+            # The list card has no canonical spec, so publish the buyer-visible
+            # product label for the row title (QA N11a). It is a product name,
+            # never the quote note or client identity.
+            "product_label": (
+                _quote_product_label(job.source_quote_request, job.source_quote)
+                if getattr(job, "source_quote_request", None) is not None
+                else ""
+            ),
             "status": job.status,
             "payment_status": job.payment_status,
             "assignment_status": job.assignment_status,
@@ -1515,8 +1523,14 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
             Q(created_by=request.user) | Q(assigned_manager=request.user) | Q(managed_jobs__broker=request.user)
         ).select_related("shop", "on_behalf_of", "assigned_manager").distinct()
 
+    @transaction.atomic
     def post(self, request, pk):
         quote_request = get_object_or_404(self.get_queryset(request), pk=pk)
+        # Serialise two concurrent sends (double-click / retry). Without the
+        # lock both requests saw the old response and both sent an email.
+        quote_request = QuoteRequest.objects.select_for_update().select_related(
+            "shop", "on_behalf_of", "assigned_manager"
+        ).get(pk=quote_request.pk)
         # LAW 4-5: one decision for the whole send. The displayed pricing and the
         # persisted split below must both use it, or the sent quote would disagree
         # with what the client is charged.
@@ -1895,11 +1909,16 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
             new_total=financial_split["client_total"],
         )
         client_recipient = quote_request.on_behalf_of or quote_request.created_by
+        manager_name = (
+            getattr(getattr(quote_request, "assigned_manager", None), "name", "")
+            or getattr(request.user, "name", "")
+            or "Printy"
+        )
         if client_recipient and getattr(client_recipient, "id", None) != request.user.id:
             notify_quote_event(
                 recipient=client_recipient,
                 notification_type=Notification.SHOP_QUOTE_SENT,
-                message=f"Your quote request #{quote_request.id} has a new quote from Printy.",
+                message=f"Your quote request #{quote_request.id} has a new quote from {manager_name}.",
                 object_type="quote_request",
                 object_id=quote_request.id,
                 actor=request.user,
@@ -2251,6 +2270,14 @@ class ManagerQuoteRequestPricingPreviewView(PartnerAssignedRequestShopOptionsVie
                 "broker_client_price": str(split["broker_client_price"]),
                 "platform_fee": str(split["printy_fee"]),
                 "printy_fee": str(split["printy_fee"]),
+                # The frozen split is the authority for what each party is paid.
+                # The preview must publish the manager payout and the printer-side
+                # fee; subtracting only the Printy fee from gross margin overstates
+                # the manager's earnings (QA N10).
+                "broker_payout": str(split["broker_payout"]),
+                "manager_payout": str(split["broker_payout"]),
+                "printer_side_fee": str(split["printer_side_fee"]),
+                "printer_payout": str(split["shop_payout"]),
                 "client_total": str(split["client_total"]),
                 "manager_total_to_client": str(split["client_total"]),
                 "per_piece": str(per_piece) if per_piece is not None else None,

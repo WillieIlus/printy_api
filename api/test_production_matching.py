@@ -555,7 +555,13 @@ class ProductionMatchingPhaseD1TestCase(TestCase):
         payload = response.json()
         priced = [shop for shop in payload["eligible_shops"] if shop["eligible"]]
         self.assertGreaterEqual(len(priced), 1, "label specs must still match a priced shop")
-        self.assertIsNotNone(payload["breakdown"])
+        breakdown = payload["breakdown"]
+        self.assertIsNotNone(breakdown)
+        # QA N10: the manager's payout and the printer-side fee are published
+        # from the frozen split so the UI does not subtract only the Printy fee.
+        for key in ("broker_payout", "manager_payout", "printer_side_fee", "printer_payout"):
+            self.assertIn(key, breakdown)
+        self.assertEqual(breakdown["broker_payout"], breakdown["manager_payout"])
 
     def test_shop_options_still_reject_unknown_side_or_colour_codes(self):
         """Garbage codes must keep failing validation instead of silently no-op'ing."""
