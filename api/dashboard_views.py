@@ -1425,17 +1425,22 @@ def _partner_quote_send_key(*, production_cost_inputs, financial_split, gross_ma
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def _resolve_partner_speed_option(*, quote_request, base_price, request):
+def _resolve_partner_speed_option(*, quote_request, base_price, request, shop=None):
     """Resolve the requested tier and every timeline that can be offered."""
     tier_key = str(request.data.get("speed_tier") or "").strip().lower()
-    if quote_request.shop is None:
+    # A manager-prepared quote lives on the response, not on the request: the
+    # buyer request is assigned to a manager before any shop is chosen, so
+    # quote_request.shop stays NULL until much later. The prepared response is
+    # the shop this quote is for.
+    selected_shop = shop or quote_request.shop
+    if selected_shop is None:
         if tier_key:
             return None, [], Response(
                 {"detail": "This request has no production shop yet."}, status=400
             )
         return None, [], None
     options = build_speed_options(
-        shop=quote_request.shop,
+        shop=selected_shop,
         product_category=str(request.data.get("product_category") or "").strip().lower(),
         base_production_cost=base_price,
     )
@@ -1664,7 +1669,8 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
             # LAW 18/22: the chosen speed enlarges the production amount before the
             # split runs, so the surcharge passes through fee logic and the waiver.
             speed_option, speed_options, speed_error = _resolve_partner_speed_option(
-                quote_request=quote_request, base_price=base_price, request=request
+                quote_request=quote_request, base_price=base_price, request=request,
+                shop=latest_response.shop,
             )
             if speed_error is not None:
                 return speed_error
@@ -1735,7 +1741,8 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
                 gross_margin_amount = (base_price * rate / Decimal("100")).quantize(Decimal("0.01"))
 
             speed_option, speed_options, speed_error = _resolve_partner_speed_option(
-                quote_request=quote_request, base_price=base_price, request=request
+                quote_request=quote_request, base_price=base_price, request=request,
+                shop=latest_response.shop,
             )
             if speed_error is not None:
                 return speed_error
