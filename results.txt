@@ -3448,3 +3448,33 @@ End-to-end regression added:
 It starts from the real assignment fixture (QuoteRequest.shop = NULL), calls the
 real prepare endpoint, then send-to-client with speed_tier=standard, and asserts
 200 plus one sent quote. This is the exact manager flow that produced the error.
+
+==============================================================================
+FOLLOW-UP - buyer quote receipt, manager auto-assignment, session lifetime
+Branch: fix/remaining-backend-qa (from main f0aedbb)
+
+1. Buyer did not see quotes created on their behalf
+Cause: BuyerQuotesListView filtered created_by=user OR assigned_manager=user.
+A manager-created quote has created_by=manager and on_behalf_of=buyer.
+Fix: the feed now uses created_by=user OR on_behalf_of=user. The manager arm
+was removed so a hybrid account cannot read other clients' requests there.
+Tests: api/test_receiving_flow_regressions.py.
+
+2. "Let Printy assign" always routed to the Printy house account
+Cause: both send views replaced printy_auto with the system manager before the
+service ran, so real managers never received auto-routed requests.
+Fix: added auto_assign_manager() and call it first for printy_auto. It picks a
+real manager who is verified, active, accepting jobs, below capacity and able
+to handle the product, least recently assigned first. Printy remains the
+fallback only when no manager can take it.
+Files: accounts/services/manager_recommendation.py, quotes/services_workflow.py,
+api/workflow_views.py.
+Tests: api/test_receiving_flow_regressions.py.
+
+3. Session lifetime shorter than the browser promise
+Fix: REFRESH_TOKEN_DAYS is now 30, matching the 30-day remember-me cookie.
+File: config/settings.py.
+
+VERIFICATION
+- Full API suite: 2019 tests, OK (1 skipped). qa-full-suite-receiving.log.
+- No migrations.

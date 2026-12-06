@@ -5,6 +5,7 @@ import secrets
 
 from django.conf import settings
 from accounts.models import User
+from accounts.services.manager_recommendation import auto_assign_manager
 from accounts.services.roles import is_broker, user_can_manage_clients, user_can_source_jobs
 from accounts.services.system_accounts import ensure_printy_manager_user, get_printy_manager_user, is_system_account
 from django.db import transaction
@@ -716,6 +717,22 @@ def send_calculator_draft_to_shops(*, draft: CalculatorDraft, shops: list[Shop],
         or merged_request_details.get("assigned_manager_id")
         or merged_request_details.get("assigned_manager")
     )
+    manager_selection_mode = str(merged_request_details.get("manager_selection_mode") or "").strip()
+    if assigned_manager is None and manager_selection_mode == QuoteRequest.MANAGER_SELECTION_PRINTY_AUTO:
+        # "Let Printy assign" means an available verified manager first; the
+        # Printy house account is the fallback, never the default while real
+        # managers can take the work. The public copy promises exactly this.
+        calculator_inputs = merged_request_details.get("calculator_inputs")
+        calculator_inputs = calculator_inputs if isinstance(calculator_inputs, dict) else {}
+        product_type = str(
+            calculator_inputs.get("product_type")
+            or merged_request_details.get("product_type")
+            or getattr(getattr(draft, "selected_product", None), "slug", "")
+            or ""
+        ).strip().lower()
+        assigned_manager = auto_assign_manager(product_type=product_type)
+        if assigned_manager is not None:
+            merged_request_details["selected_manager_id"] = assigned_manager.id
     if _should_assign_printy_fallback(
         merged_request_details=merged_request_details,
         assigned_manager=assigned_manager,
