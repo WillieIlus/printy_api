@@ -3405,3 +3405,15 @@ VERIFICATION
 - Full backend suite: 2009 tests, OK (1 skipped). qa-full-suite-remaining.log.
 - Targeted preview/send tests: 80 tests, OK.
 - No migrations.
+
+BUG - manager could not send a quote with speed options before the request had a shop
+Cause: _resolve_partner_speed_option() checked quote_request.shop. In the
+brokered flow the request is assigned to a manager before production is chosen,
+so quote_request.shop is NULL; the priced shop lives on the prepared Quote.
+The manager UI always sends the selected speed tier, so Send to client returned
+400 "This request has no production shop yet."
+Files: api/dashboard_views.py.
+Fix: the resolver now uses the prepared Quote's shop (passed in) or
+quote_request.shop as fallback.
+Tests: api/test_partner_quote_send_to_client.py
+  test_send_with_speed_works_before_the_request_has_a_shop

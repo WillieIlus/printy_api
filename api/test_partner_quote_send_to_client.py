@@ -104,6 +104,37 @@ class PartnerQuoteSendToClientTestCase(TestCase):
         self.assertIn("quote", outbox.subject.lower())
 
 
+    def test_send_with_speed_works_before_the_request_has_a_shop(self):
+        # A brokered request is assigned to a manager before production is
+        # picked. The shop lives on the prepared Quote, not on QuoteRequest.shop.
+        quote_request = QuoteRequest.objects.create(
+            shop=None,
+            created_by=self.partner,
+            assigned_manager=self.partner,
+            on_behalf_of=self.end_client,
+            customer_name="No Shop Yet",
+            customer_email=self.end_client.email,
+            status=QuoteStatus.DRAFT,
+            request_snapshot={"source": "partner_quote_builder"},
+        )
+        Quote.objects.create(
+            quote_request=quote_request,
+            shop=self.shop,
+            created_by=self.partner,
+            status=QuoteOfferStatus.PENDING,
+            total=Decimal("1000.00"),
+            response_snapshot={"production_cost_inputs": self._production_cost_inputs()},
+        )
+        self.client.force_authenticate(user=self.partner)
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                f"/api/dashboard/partner/quotes/{quote_request.id}/send-to-client/",
+                {"broker_margin_value": "75", "speed_tier": "standard"},
+                format="json",
+            )
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertNotIn("no production shop", str(response.data).lower())
+
     def test_buyer_can_choose_any_speed_offered_on_the_sent_quote(self):
         for key in ("faster", "fastest"):
             ShopSpeedTierOptIn.objects.create(
