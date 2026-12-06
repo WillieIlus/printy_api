@@ -1481,11 +1481,6 @@ class CalculatorDraftSendView(APIView):
         if "selected_manager_id" in serializer.validated_data:
             request_details_snapshot["selected_manager_id"] = serializer.validated_data.get("selected_manager_id")
         request_details_snapshot["manager_selection_mode"] = serializer.validated_data.get("manager_selection_mode")
-        if request_details_snapshot["manager_selection_mode"] == "printy_auto":
-            manager = get_printy_manager_user()
-            if manager is None:
-                manager, _profile, _created = ensure_printy_manager_user()
-            request_details_snapshot["selected_manager_id"] = manager.id
         if CANONICAL_PARTNER_ROLE in resolve_user_roles(request.user) and not request_details_snapshot.get("client_id"):
             return _partner_quote_client_error()
         shops: list[Shop] = []
@@ -1707,11 +1702,6 @@ class IntakeSubmitView(APIView):
         request_details_snapshot["intent"] = CalculatorDraftIntent.CLIENT_QUOTE_REQUEST
         request_details_snapshot["selected_manager_id"] = validated.get("selected_manager_id")
         request_details_snapshot["manager_selection_mode"] = validated.get("manager_selection_mode")
-        if request_details_snapshot["manager_selection_mode"] == "printy_auto":
-            manager = get_printy_manager_user()
-            if manager is None:
-                manager, _profile, _created = ensure_printy_manager_user()
-            request_details_snapshot["selected_manager_id"] = manager.id
         if validated.get("artwork_reference"):
             request_details_snapshot["artwork_reference"] = validated.get("artwork_reference")
         if validated.get("artwork_token"):
@@ -2020,7 +2010,7 @@ class BuyerQuotesListView(APIView):
             .exclude(generated_requests__isnull=False)
         )
         requests = QuoteRequest.objects.filter(
-            Q(created_by=request.user) | Q(assigned_manager=request.user)
+            Q(created_by=request.user) | Q(on_behalf_of=request.user)
         ).select_related("source_draft", "assigned_manager")
 
         draft_items = [

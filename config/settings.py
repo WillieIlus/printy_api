@@ -205,7 +205,7 @@ REST_FRAMEWORK = {
 # SimpleJWT
 # =============================================================================
 
-REFRESH_TOKEN_DAYS = 14
+REFRESH_TOKEN_DAYS = 30
 
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=30),

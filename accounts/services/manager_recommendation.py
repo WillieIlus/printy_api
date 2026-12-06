@@ -19,10 +19,12 @@ from decimal import Decimal, ROUND_HALF_UP
 from typing import Any
 
 from django.conf import settings
-from django.db.models import Q
+from django.db.models import Max, Q
 from django.utils import timezone
 
 from accounts.models import ManagerLock, User, UserProfile
+from accounts.services.capabilities import has_capability
+from accounts.services.system_accounts import is_system_account
 from jobs.choices import ManagedJobStatus
 from jobs.models import ManagedJob
 from jobs.timing import (
@@ -381,6 +383,86 @@ def _candidate_profiles() -> list[UserProfile]:
     )
 
 
+def auto_assign_manager(*, product_type: str = "", now: datetime | None = None) -> User | None:
+    """Pick one real manager for a "let Printy assign" request.
+
+    The public copy promises "we pick an available verified manager", so this
+    must never silently pick the Printy house account while a real manager is
+    available. Printy remains the fallback only when no verified manager can
+    take the work.
+
+    Eligibility mirrors the recommendation service's working rules: verified,
+    not suspended, accepting jobs, below capacity, and able to handle the
+    product. Public opt-in is not required here - it controls the public
+    listing, not whether a manager accepts routed work.
+    """
+    now = now or timezone.now()
+    profiles = list(
+        UserProfile.objects.select_related("user")
+        .filter(
+            Q(user__role__in=[User.Role.BROKER, User.Role.PARTNER])
+            | Q(user__partner_profile_enabled=True),
+            manager_verified=True,
+            broker_profile_active=True,
+            accepts_new_jobs=True,
+            user__is_active=True,
+            is_system_account=False,
+        )
+        .exclude(max_concurrent_jobs=0)
+        .order_by("id")
+    )
+    if not profiles:
+        return None
+
+    manager_ids = [profile.user_id for profile in profiles]
+    last_request_at = {
+        row["assigned_manager_id"]: row["last"]
+        for row in QuoteRequest.objects.filter(assigned_manager_id__in=manager_ids)
+        .values("assigned_manager_id")
+        .annotate(last=Max("created_at"))
+    }
+
+    candidates: list[tuple[datetime, int, int, User]] = []
+    for profile in profiles:
+        user = profile.user
+        if is_system_account(user):
+            continue
+        if not (
+            has_capability(user, "can_manage_clients")
+            or has_capability(user, "can_source_jobs")
+            or getattr(user, "partner_profile_enabled", False)
+        ):
+            continue
+        snapshot = _manager_snapshot(profile=profile, now=now)
+        if snapshot is None:
+            continue
+        if not _can_handle_product(
+            profile=profile,
+            product_type=product_type,
+            product_types=snapshot["product_types"],
+        ):
+            continue
+        last_assigned = max(
+            (
+                value
+                for value in (
+                    profile.last_assigned_at,
+                    last_request_at.get(user.id),
+                )
+                if value is not None
+            ),
+            default=datetime.min.replace(tzinfo=dt_timezone.utc),
+        )
+        candidates.append((last_assigned, snapshot["active_jobs"], user.id, user))
+
+    if not candidates:
+        return None
+    # The least recently used manager gets the next request; ties go to the
+    # manager with fewer active jobs, then the older account.
+    candidates.sort(key=lambda row: (row[0], row[1], row[2]))
+    return candidates[0][3]
+
+
 def recommend_managers(
     *,
     payload: dict[str, Any],
@@ -537,6 +619,7 @@ __all__ = [
     "STATUS_FREE_THIS_WEEK",
     "STATUS_IN_QUEUE",
     "TERMINAL_JOB_STATUSES",
+    "auto_assign_manager",
     "locked_manager_payloads",
     "manager_photo_url",
     "recommend_managers",
