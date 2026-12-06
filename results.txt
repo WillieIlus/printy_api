@@ -3441,3 +3441,10 @@ Tests: api/test_brokered_quote_speed_selection.py
 Verification:
   - targeted suites: 9 tests OK.
   - full backend suite: 2012 tests OK (1 skipped), qa-full-suite-speed-fix.log.
+
+End-to-end regression added:
+  api/test_production_matching.py
+    test_assigned_manager_can_prepare_then_send_with_speed
+It starts from the real assignment fixture (QuoteRequest.shop = NULL), calls the
+real prepare endpoint, then send-to-client with speed_tier=standard, and asserts
+200 plus one sent quote. This is the exact manager flow that produced the error.
