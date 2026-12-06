@@ -80,6 +80,33 @@ def _category_for(*, product_id, category: str) -> str:
     return ""
 
 
+def _request_production_shop(quote_request: QuoteRequest) -> Shop | None:
+    """The shop this request is priced for.
+
+    A request assigned to a Print Manager has no shop of its own: the manager
+    chooses one when preparing the quote, so the shop lives on the prepared
+    Quote (and in the request snapshot) rather than on ``QuoteRequest.shop``.
+    Reading only the request field made speed selection fail with "This request
+    has no production shop yet." even though the manager had picked a shop.
+    """
+    if quote_request.shop_id:
+        return quote_request.shop
+    latest_quote = (
+        quote_request.quotes.select_related("shop")
+        .order_by("-created_at", "-id")
+        .first()
+    )
+    if latest_quote is not None and latest_quote.shop_id:
+        return latest_quote.shop
+    snapshot = quote_request.request_snapshot or {}
+    selected_ids = snapshot.get("selected_shop_ids") or []
+    preview = snapshot.get("selected_shop_preview") or {}
+    shop_id = selected_ids[0] if selected_ids else preview.get("id")
+    if shop_id:
+        return Shop.objects.filter(pk=shop_id).first()
+    return None
+
+
 class SpeedOptionsView(APIView):
     """GET /api/pricing/speed-options/?shop=&product=&quantity=&base_production_cost="""
 
@@ -142,7 +169,7 @@ class QuoteSpeedSelectionView(APIView):
             or quote_request.created_by_manager_id == user.id
         ):
             return Response({"detail": "You cannot change this request."}, status=status.HTTP_403_FORBIDDEN)
-        shop = quote_request.shop
+        shop = _request_production_shop(quote_request)
         if shop is None:
             return Response(
                 {"detail": "This request has no production shop yet."},
