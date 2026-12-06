@@ -746,6 +746,35 @@ class ProductionMatchingPhaseD1TestCase(TestCase):
         self.assertEqual(self.quote_request.request_snapshot["selected_shop_ids"], [recommended["shop_id"]])
         self.assertTrue(hasattr(quote, "financial_split"))
 
+    def test_assigned_manager_can_prepare_then_send_with_speed(self):
+        """The whole brokered send: the request has no shop, the prepared quote
+        does, and the manager sends with a speed tier (QA: "This request has no
+        production shop yet.")."""
+        options = self._shop_options(self.manager).json()
+        recommended = next(row for row in options["results"] if row["is_recommended"])
+        prepared = self._prepare_assigned_quote(
+            shop=Shop.objects.get(pk=recommended["shop_id"]),
+            pricing_snapshot=options["pricing_snapshot"],
+        )
+        self.assertEqual(prepared.status_code, 201, prepared.content)
+        self.quote_request.refresh_from_db()
+        self.assertIsNone(self.quote_request.shop_id)
+
+        self.client.force_authenticate(user=self.manager)
+        with self.captureOnCommitCallbacks(execute=True):
+            sent = self.client.post(
+                f"/api/dashboard/partner/quotes/{self.quote_request.id}/send-to-client/",
+                {"broker_margin_value": "75", "speed_tier": "standard"},
+                format="json",
+            )
+
+        self.assertEqual(sent.status_code, 200, sent.data)
+        self.assertNotIn("no production shop", str(sent.data).lower())
+        self.assertEqual(
+            self.quote_request.quotes.filter(client_quote_status="sent").count(), 1
+        )
+
+
     def test_assigned_manager_can_prepare_quote_with_overridden_priced_shop(self):
         options = self._shop_options(self.manager).json()
         override = next(row for row in options["results"] if row["shop_id"] == self.expensive_shop.id)
