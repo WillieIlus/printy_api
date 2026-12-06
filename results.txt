@@ -3417,3 +3417,27 @@ Fix: the resolver now uses the prepared Quote's shop (passed in) or
 quote_request.shop as fallback.
 Tests: api/test_partner_quote_send_to_client.py
   test_send_with_speed_works_before_the_request_has_a_shop
+
+==============================================================================
+FOLLOW-UP - quote-speed selection for a brokered request
+Branch: fix/remaining-backend-qa (from main aa90058)
+
+The manager send path was fixed in aa90058. The same shop assumption still
+existed in POST /api/pricing/quote-speed/: it read quote_request.shop directly
+and returned 400 "This request has no production shop yet." for any brokered
+request whose shop lives on the prepared quote.
+
+Files: api/speed_views.py.
+Fix: _request_production_shop() resolves, in order:
+  1. quote_request.shop;
+  2. the latest prepared Quote's shop;
+  3. request_snapshot.selected_shop_ids[0] / selected_shop_preview.id.
+QuoteSpeedSelectionView now uses this resolver before building speed options.
+
+Tests: api/test_brokered_quote_speed_selection.py
+  - speed selection uses the prepared Quote shop while QuoteRequest.shop is NULL;
+  - speed selection falls back to the request snapshot when no quote exists yet.
+
+Verification:
+  - targeted suites: 9 tests OK.
+  - full backend suite: 2012 tests OK (1 skipped), qa-full-suite-speed-fix.log.
