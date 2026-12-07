@@ -151,7 +151,12 @@ class MatchWaitingQuoteRequestsTests(TestCase):
             created_at=timezone.now() - timedelta(minutes=40)
         )
 
-        call_command("match_waiting_quote_requests", grace_minutes=30, limit=10)
+        call_command(
+            "match_waiting_quote_requests",
+            grace_minutes=30,
+            limit=10,
+            include_unassigned=True,
+        )
 
         request.refresh_from_db()
         self.assertEqual(request.assigned_manager_id, self.manager.id)
@@ -173,7 +178,12 @@ class MatchWaitingQuoteRequestsTests(TestCase):
             created_at=timezone.now() - timedelta(minutes=40)
         )
 
-        call_command("match_waiting_quote_requests", grace_minutes=30, limit=10)
+        call_command(
+            "match_waiting_quote_requests",
+            grace_minutes=30,
+            limit=10,
+            include_unassigned=True,
+        )
 
         request.refresh_from_db()
         self.assertEqual(request.assigned_manager_id, self.printy.id)
@@ -201,6 +211,21 @@ class MatchWaitingQuoteRequestsTests(TestCase):
         assignment["manager_match_due_at"] = (
             timezone.now() + timedelta(minutes=15)
         ).isoformat()
+        snapshot["assignment"] = assignment
+        request.request_snapshot = snapshot
+        request.save(update_fields=["request_snapshot", "updated_at"])
+
+        call_command("match_waiting_quote_requests", grace_minutes=30, limit=10)
+
+        request.refresh_from_db()
+        self.assertEqual(request.assigned_manager_id, self.printy.id)
+
+    def test_legacy_system_request_without_the_queue_flag_is_not_touched(self):
+        request = self._waiting_request()
+        snapshot = dict(request.request_snapshot)
+        assignment = dict(snapshot.get("assignment") or {})
+        assignment["needs_manager_match"] = False
+        assignment["match_status"] = "printy_handled"
         snapshot["assignment"] = assignment
         request.request_snapshot = snapshot
         request.save(update_fields=["request_snapshot", "updated_at"])
