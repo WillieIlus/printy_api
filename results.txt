@@ -3568,3 +3568,10 @@ Safety follow-up:
 Request-id fix: the retry is now filtered before the page limit, so support can
 target one request even when it is outside the first --limit rows.
 Full suite: 2030 tests, OK (2 skipped).
+
+Timer follow-up: use OnCalendar=*:0/10 so the timer always has a next run
+after deploy/restart. The first run of the earlier timer matched 26 legacy
+waiting requests to the only available manager (38). The current code only
+processes requests explicitly marked needs_manager_match, caps one manager at
+3 per run, and leaves legacy rows alone unless support passes
+--include-unassigned (optionally with --request-id).
