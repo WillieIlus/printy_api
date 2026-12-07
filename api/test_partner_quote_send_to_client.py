@@ -135,6 +135,28 @@ class PartnerQuoteSendToClientTestCase(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertNotIn("no production shop", str(response.data).lower())
 
+    def test_send_before_preparing_returns_a_clear_error(self):
+        quote_request = QuoteRequest.objects.create(
+            created_by=self.partner,
+            assigned_manager=self.partner,
+            on_behalf_of=self.end_client,
+            customer_name="Unprepared Client",
+            customer_email=self.end_client.email,
+            status=QuoteStatus.SUBMITTED,
+            request_snapshot={"source": "manager_led_intake"},
+        )
+        self.client.force_authenticate(user=self.partner)
+
+        response = self.client.post(
+            f"/api/dashboard/partner/quotes/{quote_request.id}/send-to-client/",
+            {},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400, response.data)
+        self.assertEqual(response.data["code"], "QUOTE_NOT_PREPARED")
+        self.assertIn("Prepare and price the quote", response.data["detail"])
+
     def test_buyer_can_choose_any_speed_offered_on_the_sent_quote(self):
         for key in ("faster", "fastest"):
             ShopSpeedTierOptIn.objects.create(
