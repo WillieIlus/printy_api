@@ -1627,7 +1627,13 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
         fee_waived = fee_waived_for_quote_request(quote_request)
         latest_response = quote_request.quotes.order_by("-created_at", "-id").first()
         if latest_response is None or latest_response.total is None:
-            return Response({"detail": "A production base quote is required before sending to the client."}, status=400)
+            return Response(
+                {
+                    "code": "QUOTE_NOT_PREPARED",
+                    "detail": "Prepare and price the quote before sending it to the client.",
+                },
+                status=400,
+            )
 
         # LAW 2.3: a revision that moves the client total must show the buyer the
         # old and new price and require an acknowledgement before payment. The

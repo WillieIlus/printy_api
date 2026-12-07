@@ -3478,3 +3478,19 @@ File: config/settings.py.
 VERIFICATION
 - Full API suite: 2019 tests, OK (1 skipped). qa-full-suite-receiving.log.
 - No migrations.
+
+==============================================================================
+FOLLOW-UP - manager send before preparing a quote
+Branch: fix/remaining-backend-qa
+
+Live request 52 had no Quote row, so send-to-client returned 400. The message
+was vague and the UI showed it far from the button. The endpoint now returns:
+  code: QUOTE_NOT_PREPARED
+  detail: "Prepare and price the quote before sending it to the client."
+
+Tests: api/test_partner_quote_send_to_client.py
+  test_send_before_preparing_returns_a_clear_error
+
+VERIFICATION
+- Full API suite: 2020 tests, OK (1 skipped).
+- No migrations.
