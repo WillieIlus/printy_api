@@ -220,6 +220,20 @@ class MatchWaitingQuoteRequestsTests(TestCase):
         request.refresh_from_db()
         self.assertEqual(request.assigned_manager_id, self.printy.id)
 
+    def test_request_id_can_target_a_row_outside_the_first_page(self):
+        self._waiting_request()
+        target = self._waiting_request()
+
+        call_command(
+            "match_waiting_quote_requests",
+            grace_minutes=30,
+            limit=1,
+            request_id=target.id,
+        )
+
+        target.refresh_from_db()
+        self.assertEqual(target.assigned_manager_id, self.manager.id)
+
     def test_legacy_system_request_without_the_queue_flag_is_not_touched(self):
         request = self._waiting_request()
         snapshot = dict(request.request_snapshot)

@@ -134,7 +134,7 @@ class Command(BaseCommand):
             assignment_filter |= Q(assigned_manager__isnull=True)
 
         cutoff = now - timezone.timedelta(minutes=grace_minutes)
-        candidates = list(
+        queryset = (
             QuoteRequest.objects.filter(
                 assignment_filter,
                 quotes__isnull=True,
@@ -148,10 +148,11 @@ class Command(BaseCommand):
             .exclude(status__in=TERMINAL_STATUSES)
             .select_related("assigned_manager")
             .distinct()
-            .order_by("created_at", "id")[:limit]
+            .order_by("created_at", "id")
         )
         if request_id:
-            candidates = [row for row in candidates if row.id == int(request_id)]
+            queryset = queryset.filter(pk=int(request_id))
+        candidates = list(queryset[:limit])
 
         matched = 0
         waiting = 0

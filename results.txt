@@ -3564,3 +3564,7 @@ Safety follow-up:
 - --request-id lets support retry one request without touching others.
 - --max-per-manager (default 3) caps one run.
 - Full API suite after the guard: 2029 tests, OK (2 skipped).
+
+Request-id fix: the retry is now filtered before the page limit, so support can
+target one request even when it is outside the first --limit rows.
+Full suite: 2030 tests, OK (2 skipped).
