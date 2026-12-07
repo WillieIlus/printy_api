@@ -6,6 +6,7 @@ from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from accounts.models import User, UserProfile
+from notifications.models import Notification
 from pricing.models import QuantityPricingTier
 from quotes.choices import QuoteOfferStatus, QuoteStatus
 from quotes.models import CalculatorDraft, Quote, QuoteRequest
@@ -89,6 +90,38 @@ class ReceivingFlowRegressionTests(TestCase):
         quote_request = QuoteRequest.objects.get(pk=request_id)
         self.assertEqual(quote_request.assigned_manager_id, self.manager.id)
         self.assertEqual(quote_request.manager_selection_mode, QuoteRequest.MANAGER_SELECTION_PRINTY_AUTO)
+
+    def test_let_printy_assign_without_a_real_manager_queues_the_request(self):
+        self.manager.profile.manager_verified = False
+        self.manager.profile.accepts_new_jobs = False
+        self.manager.profile.save(
+            update_fields=["manager_verified", "accepts_new_jobs", "updated_at"]
+        )
+        self.api.force_authenticate(user=self.buyer)
+        draft = self._draft()
+
+        sent = self.api.post(
+            f"/api/calculator/drafts/{draft.id}/send/",
+            {"manager_selection_mode": "printy_auto"},
+            format="json",
+        )
+        self.assertEqual(sent.status_code, 201, sent.content)
+        request_id = sent.json()[0]["id"]
+        quote_request = QuoteRequest.objects.get(pk=request_id)
+
+        self.assertNotEqual(quote_request.assigned_manager_id, self.manager.id)
+        self.assertTrue(quote_request.assigned_manager.profile.is_system_account)
+        assignment = quote_request.request_snapshot["assignment"]
+        self.assertTrue(assignment["needs_manager_match"])
+        self.assertEqual(assignment["match_status"], "waiting_for_manager")
+        self.assertTrue(assignment["manager_match_due_at"])
+        self.assertTrue(
+            Notification.objects.filter(
+                user=self.buyer,
+                object_type="quote_request",
+                object_id=request_id,
+            ).exists()
+        )
 
     def test_manager_receives_the_request_the_buyer_sent_to_them(self):
         self.api.force_authenticate(user=self.buyer)

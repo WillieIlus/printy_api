@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Printy manager matching every 10 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=10min
+Persistent=true
+Unit=printy-match-managers.service
+
+[Install]
+WantedBy=timers.target
