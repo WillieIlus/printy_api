@@ -1,0 +1,10 @@
+[Unit]
+Description=Match waiting Printy quote requests to a real manager
+After=network.target
+
+[Service]
+Type=oneshot
+User=wilson
+WorkingDirectory=/home/wilson/apps/printy_api
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/wilson/apps/printy_api/env/bin/python /home/wilson/apps/printy_api/manage.py match_waiting_quote_requests --grace-minutes 30 --limit 100

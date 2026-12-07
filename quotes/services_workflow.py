@@ -166,18 +166,29 @@ def _resolved_manager_short_title(manager: User | None) -> str:
 
 
 def _build_assignment_snapshot(*, assigned_manager: User | None, merged_request_details: dict) -> dict:
+    needs_manager_match = bool(merged_request_details.get("needs_manager_match"))
     snapshot = {
         "selected_manager_id": getattr(assigned_manager, "id", None),
         "manager_selection_mode": str(merged_request_details.get("manager_selection_mode") or "").strip(),
         "escalation_status": str(merged_request_details.get("escalation_status") or "").strip(),
         "failed_manager_attempts": int(merged_request_details.get("failed_manager_attempts") or 0),
+        "needs_manager_match": needs_manager_match,
+        "manager_match_due_at": str(merged_request_details.get("manager_match_due_at") or ""),
+        "manager_match_attempts": int(merged_request_details.get("manager_match_attempts") or 0),
+        "match_status": (
+            "waiting_for_manager"
+            if needs_manager_match
+            else ("matched" if assigned_manager is not None and not is_system_account(assigned_manager) else "")
+        ),
     }
     if assigned_manager is not None and is_system_account(assigned_manager):
         snapshot.update(
             {
                 "is_printy_fallback": True,
                 "default_markup_rate": "0.75",
-                "escalation_status": snapshot["escalation_status"] or "printy_handled",
+                "escalation_status": snapshot["escalation_status"] or (
+                    "waiting_for_manager" if needs_manager_match else "printy_handled"
+                ),
                 "support_email": "support@printy.ke",
             }
         )
@@ -733,6 +744,20 @@ def send_calculator_draft_to_shops(*, draft: CalculatorDraft, shops: list[Shop],
         assigned_manager = auto_assign_manager(product_type=product_type)
         if assigned_manager is not None:
             merged_request_details["selected_manager_id"] = assigned_manager.id
+            merged_request_details["needs_manager_match"] = False
+        else:
+            # Keep the request safe in the Printy fallback queue and retry on
+            # the configured cadence. The buyer is told that a manager is being
+            # matched instead of the request silently sitting on a house account.
+            retry_minutes = int(getattr(settings, "PRINTY_MANAGER_MATCH_RETRY_MINUTES", 30))
+            merged_request_details["needs_manager_match"] = True
+            merged_request_details["manager_match_attempts"] = int(
+                merged_request_details.get("manager_match_attempts") or 0
+            )
+            merged_request_details["manager_match_due_at"] = (
+                timezone.now() + timezone.timedelta(minutes=retry_minutes)
+            ).isoformat()
+            merged_request_details["escalation_status"] = "waiting_for_manager"
     if _should_assign_printy_fallback(
         merged_request_details=merged_request_details,
         assigned_manager=assigned_manager,
@@ -744,7 +769,8 @@ def send_calculator_draft_to_shops(*, draft: CalculatorDraft, shops: list[Shop],
         merged_request_details["selected_manager_id"] = assigned_manager.id
         merged_request_details["manager_selection_mode"] = QuoteRequest.MANAGER_SELECTION_PRINTY_AUTO
         merged_request_details["force_printy_fallback"] = True
-        merged_request_details["escalation_status"] = "printy_handled"
+        if not merged_request_details.get("needs_manager_match"):
+            merged_request_details["escalation_status"] = "printy_handled"
     on_behalf_of = None
     client_id = merged_request_details.get("client_id") or merged_request_details.get("on_behalf_of")
     if client_id:
@@ -798,10 +824,19 @@ def send_calculator_draft_to_shops(*, draft: CalculatorDraft, shops: list[Shop],
                     actor=draft.user,
                 )
             if draft.user_id:
+                retry_minutes = int(getattr(settings, "PRINTY_MANAGER_MATCH_RETRY_MINUTES", 30))
+                if merged_request_details.get("needs_manager_match"):
+                    received_message = (
+                        f"Your quote request #{quote_request.id} was received. "
+                        f"No manager is free right now; we will match one within about "
+                        f"{retry_minutes} minutes and update you."
+                    )
+                else:
+                    received_message = f"Your quote request #{quote_request.id} was received by Printy."
                 notify_quote_event(
                     recipient=draft.user,
                     notification_type=Notification.QUOTE_REQUEST_SENT,
-                    message=f"Your quote request #{quote_request.id} was received by Printy.",
+                    message=received_message,
                     object_type="quote_request",
                     object_id=quote_request.id,
                     actor=draft.user,

@@ -207,6 +207,12 @@ REST_FRAMEWORK = {
 
 REFRESH_TOKEN_DAYS = 30
 
+# A buyer request that finds no real manager is held by the Printy fallback
+# account and retried on this cadence. The scheduled command is
+# `match_waiting_quote_requests` (systemd timer runs it every 10 minutes).
+PRINTY_MANAGER_MATCH_RETRY_MINUTES = int(os.environ.get("PRINTY_MANAGER_MATCH_RETRY_MINUTES", "30"))
+PRINTY_MANAGER_MATCH_MAX_ATTEMPTS = int(os.environ.get("PRINTY_MANAGER_MATCH_MAX_ATTEMPTS", "8"))
+
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=30),
     "REFRESH_TOKEN_LIFETIME": timedelta(days=REFRESH_TOKEN_DAYS),

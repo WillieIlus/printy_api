@@ -3521,3 +3521,37 @@ VERIFICATION
 - Full API suite: 2021 tests, OK (2 skipped: the PostgreSQL-only lock test and
   the existing platform skip).
 - No migrations.
+
+==============================================================================
+FOLLOW-UP - no manager available: safe queue and 30-minute retries
+Branch: fix/remaining-backend-qa
+
+What happens now:
+1. "Let Printy assign" still tries a real verified/available manager first.
+2. If none is free, the request is held by the Printy fallback account with
+   assignment.needs_manager_match=True, match_status="waiting_for_manager",
+   and manager_match_due_at=now+30 minutes. It is never lost.
+3. The buyer is told the request is queued and will be matched within about
+   30 minutes.
+4. A new command, match_waiting_quote_requests, runs every 10 minutes (systemd
+   timer) and re-runs the real manager picker for requests whose retry window
+   has arrived. Unassigned legacy requests are also picked up.
+5. When a manager is found: assign, notify the manager, notify the buyer, and
+   clear the waiting flag. When none is found: increment attempts and schedule
+   the next retry. After PRINTY_MANAGER_MATCH_MAX_ATTEMPTS (8) the request is
+   marked printy_handled and the buyer is told support will follow up.
+6. Requests that already have a quote (Printy prepared one) are never
+   reassigned.
+
+Files:
+- quotes/services_workflow.py (queue flags + buyer copy)
+- quotes/management/commands/match_waiting_quote_requests.py
+- config/settings.py (PRINTY_MANAGER_MATCH_RETRY_MINUTES=30,
+  PRINTY_MANAGER_MATCH_MAX_ATTEMPTS=8)
+- deploy/systemd/printy-match-managers.service and .timer
+- api/test_manager_match_retry.py (6 tests)
+- api/test_receiving_flow_regressions.py (queued request test)
+
+VERIFICATION
+- Full API suite: 2028 tests, OK (2 skipped).
+- No migrations.
