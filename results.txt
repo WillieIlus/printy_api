@@ -3494,3 +3494,30 @@ Tests: api/test_partner_quote_send_to_client.py
 VERIFICATION
 - Full API suite: 2020 tests, OK (1 skipped).
 - No migrations.
+
+==============================================================================
+HOTFIX - manager send 500: FOR UPDATE on a nullable outer join
+Branch: fix/remaining-backend-qa
+
+Cause: the double-send lock added earlier used
+  QuoteRequest.objects.select_for_update().select_related("shop", "on_behalf_of", "assigned_manager")
+PostgreSQL refuses FOR UPDATE on the nullable side of the LEFT OUTER JOINs
+created for those nullable relations:
+  NotSupportedError: FOR UPDATE cannot be applied to the nullable side of an outer join
+SQLite ignores FOR UPDATE, so the full local suite did not catch it. Live
+sends to request 58 returned 500 and the UI showed "An unexpected error
+occurred".
+
+Fix: select_for_update(of=("self",)) so only quotes_quoterequest is locked;
+the display relations are still joined normally.
+File: api/dashboard_views.py.
+
+Tests:
+- Existing send tests cover the path on PostgreSQL CI.
+- Added a PostgreSQL-only regression that sends with nullable
+  shop/on_behalf_of and a prepared quote.
+
+VERIFICATION
+- Full API suite: 2021 tests, OK (2 skipped: the PostgreSQL-only lock test and
+  the existing platform skip).
+- No migrations.

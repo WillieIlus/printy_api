@@ -1533,7 +1533,10 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
         quote_request = get_object_or_404(self.get_queryset(request), pk=pk)
         # Serialise two concurrent sends (double-click / retry). Without the
         # lock both requests saw the old response and both sent an email.
-        quote_request = QuoteRequest.objects.select_for_update().select_related(
+        # Lock only this row: PostgreSQL refuses FOR UPDATE on the nullable
+        # side of the LEFT OUTER JOINs created by select_related() for shop,
+        # on_behalf_of and assigned_manager.
+        quote_request = QuoteRequest.objects.select_for_update(of=("self",)).select_related(
             "shop", "on_behalf_of", "assigned_manager"
         ).get(pk=quote_request.pk)
         # LAW 4-5: one decision for the whole send. The displayed pricing and the

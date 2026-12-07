@@ -1,7 +1,9 @@
 from decimal import Decimal
 from types import SimpleNamespace
 
+from unittest import skipUnless
 from unittest.mock import patch
+from django.db import connection
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -134,6 +136,37 @@ class PartnerQuoteSendToClientTestCase(TestCase):
             )
         self.assertEqual(response.status_code, 200, response.data)
         self.assertNotIn("no production shop", str(response.data).lower())
+
+    @skipUnless(connection.vendor == "postgresql", "FOR UPDATE on outer joins is PostgreSQL-specific")
+    def test_send_locks_only_the_request_row_not_the_nullable_relations(self):
+        quote_request = QuoteRequest.objects.create(
+            shop=None,
+            created_by=self.partner,
+            assigned_manager=self.partner,
+            on_behalf_of=None,
+            customer_name="Nullable Join Client",
+            customer_email=self.end_client.email,
+            status=QuoteStatus.SUBMITTED,
+            request_snapshot={"source": "manager_led_intake"},
+        )
+        Quote.objects.create(
+            quote_request=quote_request,
+            shop=self.shop,
+            created_by=self.partner,
+            status=QuoteOfferStatus.PENDING,
+            total=Decimal("1000.00"),
+            response_snapshot={},
+        )
+        self.client.force_authenticate(user=self.partner)
+
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                f"/api/dashboard/partner/quotes/{quote_request.id}/send-to-client/",
+                {},
+                format="json",
+            )
+
+        self.assertEqual(response.status_code, 200, response.data)
 
     def test_send_before_preparing_returns_a_clear_error(self):
         quote_request = QuoteRequest.objects.create(
