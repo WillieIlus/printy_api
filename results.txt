@@ -3555,3 +3555,12 @@ Files:
 VERIFICATION
 - Full API suite: 2028 tests, OK (2 skipped).
 - No migrations.
+
+Safety follow-up:
+- The timer only processes requests explicitly marked needs_manager_match, not
+  every legacy Printy-house request. A dry run found 26 old house-held requests;
+  mass-assigning them would have overloaded one manager.
+- --include-unassigned is opt-in for support/legacy cleanup.
+- --request-id lets support retry one request without touching others.
+- --max-per-manager (default 3) caps one run.
+- Full API suite after the guard: 2029 tests, OK (2 skipped).

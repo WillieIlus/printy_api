@@ -97,6 +97,26 @@ class Command(BaseCommand):
             default=int(getattr(settings, "PRINTY_MANAGER_MATCH_MAX_ATTEMPTS", 8)),
             help="After this many failed matches, leave the request with Printy (default: 8).",
         )
+        parser.add_argument(
+            "--max-per-manager",
+            type=int,
+            default=3,
+            help="Maximum waiting requests assigned to one manager in a run (default: 3).",
+        )
+        parser.add_argument(
+            "--include-unassigned",
+            action="store_true",
+            help=(
+                "Also inspect legacy requests with no manager at all. Off by default: "
+                "only requests explicitly marked needs_manager_match are retried."
+            ),
+        )
+        parser.add_argument(
+            "--request-id",
+            type=int,
+            default=None,
+            help="Only inspect this quote request id (useful for support).",
+        )
         parser.add_argument("--dry-run", action="store_true", help="Report changes without writing.")
 
     def handle(self, *args, **options):
@@ -104,13 +124,19 @@ class Command(BaseCommand):
         grace_minutes = max(1, int(options.get("grace_minutes") or 30))
         limit = max(1, int(options.get("limit") or 100))
         max_attempts = max(1, int(options.get("max_attempts") or 8))
+        max_per_manager = max(1, int(options.get("max_per_manager") or 3))
+        include_unassigned = bool(options.get("include_unassigned"))
+        request_id = options.get("request_id")
         dry_run = bool(options.get("dry_run"))
+
+        assignment_filter = Q(assigned_manager__profile__is_system_account=True)
+        if include_unassigned:
+            assignment_filter |= Q(assigned_manager__isnull=True)
 
         cutoff = now - timezone.timedelta(minutes=grace_minutes)
         candidates = list(
             QuoteRequest.objects.filter(
-                Q(assigned_manager__isnull=True)
-                | Q(assigned_manager__profile__is_system_account=True),
+                assignment_filter,
                 quotes__isnull=True,
                 status__in=[
                     QuoteStatus.SUBMITTED,
@@ -124,15 +150,21 @@ class Command(BaseCommand):
             .distinct()
             .order_by("created_at", "id")[:limit]
         )
+        if request_id:
+            candidates = [row for row in candidates if row.id == int(request_id)]
 
         matched = 0
         waiting = 0
         escalated = 0
         skipped = 0
+        assigned_this_run: dict[int, int] = {}
 
         for candidate in candidates:
             snapshot = _as_dict(candidate.request_snapshot)
             assignment = _as_dict(snapshot.get("assignment"))
+            if not include_unassigned and not assignment.get("needs_manager_match"):
+                skipped += 1
+                continue
             due = _parse_due(assignment.get("manager_match_due_at"))
             if due is not None and due > now:
                 skipped += 1
@@ -140,10 +172,14 @@ class Command(BaseCommand):
 
             product_type = _product_type_from_snapshot(snapshot)
             manager = auto_assign_manager(product_type=product_type)
+            if manager is not None and assigned_this_run.get(manager.id, 0) >= max_per_manager:
+                skipped += 1
+                continue
 
             if dry_run:
                 if manager is not None:
                     matched += 1
+                    assigned_this_run[manager.id] = assigned_this_run.get(manager.id, 0) + 1
                     self.stdout.write(
                         f"would match request {candidate.id} to manager {manager.id}"
                     )
@@ -229,6 +265,7 @@ class Command(BaseCommand):
                             dedupe=False,
                         )
                     matched += 1
+                    assigned_this_run[manager.id] = assigned_this_run.get(manager.id, 0) + 1
                     self.stdout.write(
                         self.style.SUCCESS(
                             f"matched request {quote_request.id} to manager {manager.id}"
