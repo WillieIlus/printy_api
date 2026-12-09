@@ -3609,3 +3609,6 @@ Backend built (minimum, reusing existing services):
 Proof: e2e/manager-send-to-client.mjs (Chromium, printy_e2e) 32/32 checks passed;
 api/test_manager_send_to_client_sheet.py (11 tests) passed. Full API suite:
 2125 tests OK (2 skipped).
+
+Deployed: API main 48ec8fc on the droplet (gunicorn active, no migrations).
+Live checks: GET /api/q/<invalid>/ -> 404; POST /api/manager-quotes/speed-option/ unauthenticated -> 401.
