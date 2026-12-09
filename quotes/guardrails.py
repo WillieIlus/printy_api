@@ -7,6 +7,11 @@ from typing import Any
 from django.conf import settings
 from django.utils import timezone
 
+from accounts.services.client_visibility import (
+    client_user_for_quote_request,
+    first_name_from_text,
+    manager_can_see_client_identity,
+)
 from pricing.services.platform_fee_policy import get_active_platform_fee_policy
 from quotes.choices import QuoteStatus, QuoteOfferStatus
 from quotes.messaging import create_quote_message
@@ -156,7 +161,21 @@ def expire_quote(*, quote, now=None, notify_manager: bool = True) -> bool:
     if notify_manager:
         recipient = getattr(quote, "sent_to_client_by", None) or getattr(quote, "created_by", None)
         if recipient is not None:
-            client_label = quote_request.customer_name or "client"
+            # LAW 37-41: this Printy-sent expiry copy goes to the manager/shop
+            # sender - first name only until escrow/origin, never contact.
+            # Law 31: a printer sender gets no client identity at all.
+            if getattr(recipient, "role", "") in {"production", "shop_owner", "printer"}:
+                client_label = "your client"
+            else:
+                client_label = (
+                    quote_request.customer_name or "client"
+                    if manager_can_see_client_identity(
+                        recipient,
+                        client_user=client_user_for_quote_request(quote_request),
+                        quote_request=quote_request,
+                    )
+                    else first_name_from_text(quote_request.customer_name, fallback="client")
+                )
             create_quote_message(
                 quote_request=quote_request,
                 quote=quote,

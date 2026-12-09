@@ -17,6 +17,11 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
+from accounts.services.client_visibility import (
+    client_first_name,
+    client_user_for_quote_request,
+    manager_can_see_client_identity,
+)
 from accounts.services.roles import is_broker
 from quotes.choices import CalculatorDraftStatus, QuoteOfferStatus, QuoteStatus
 from quotes.models import CalculatorDraft, Quote, QuoteRequest
@@ -251,16 +256,30 @@ def _manager_for(source):
     return None
 
 
-def _client_name(source) -> str:
+def _client_name(source, *, viewer_role: str = "", user=None) -> str:
     request = _request_for(source)
     if request is None:
         return "Client"
-    return (
+    full_name = (
         getattr(request, "customer_name", "")
         or getattr(getattr(request, "created_by", None), "name", "")
         or getattr(getattr(request, "on_behalf_of", None), "name", "")
         or "Client"
     )
+    # LAW 37-41: a manager viewer gets first name only until this quote's
+    # job is paid into escrow or the client is their origin client. Admin
+    # viewers (no user supplied in legacy calls) keep the full name.
+    if viewer_role == "manager" and not manager_can_see_client_identity(
+        user,
+        client_user=client_user_for_quote_request(request),
+        quote_request=request,
+    ):
+        return client_first_name(
+            getattr(request, "customer_name", ""),
+            getattr(getattr(request, "created_by", None), "name", ""),
+            getattr(getattr(request, "on_behalf_of", None), "name", ""),
+        )
+    return full_name
 
 
 def _manager_name(source) -> str:
@@ -280,7 +299,7 @@ def _shop_for(source):
     return None
 
 
-def _from_to(source, viewer_role: str) -> tuple[dict[str, Any], dict[str, Any]]:
+def _from_to(source, viewer_role: str, user=None) -> tuple[dict[str, Any], dict[str, Any]]:
     if isinstance(source, CalculatorDraft):
         return (
             {"role": "buyer", "name": "You" if viewer_role == "buyer" else "Client"},
@@ -294,7 +313,7 @@ def _from_to(source, viewer_role: str) -> tuple[dict[str, Any], dict[str, Any]]:
             )
         if viewer_role == "manager":
             return (
-                {"role": "buyer", "name": _client_name(source)},
+                {"role": "buyer", "name": _client_name(source, viewer_role=viewer_role, user=user)},
                 {"role": "manager", "name": "You"},
             )
         if viewer_role == "printer":
@@ -315,7 +334,7 @@ def _from_to(source, viewer_role: str) -> tuple[dict[str, Any], dict[str, Any]]:
     if viewer_role == "manager":
         return (
             {"role": "manager", "name": "You"},
-            {"role": "buyer", "name": _client_name(source)},
+            {"role": "buyer", "name": _client_name(source, viewer_role=viewer_role, user=user)},
         )
     if viewer_role == "printer":
         return (
@@ -372,7 +391,7 @@ def resolve_quote_next_action(
     return _action("none", "No action needed", "none", params)
 
 
-def _base_item(source, viewer_role: str) -> dict[str, Any]:
+def _base_item(source, viewer_role: str, user=None) -> dict[str, Any]:
     if isinstance(source, Quote):
         kind, pk = "quote", source.pk
         request = source.quote_request
@@ -393,7 +412,7 @@ def _base_item(source, viewer_role: str) -> dict[str, Any]:
         status = canonical_status_for_draft(source)
         raw_status = source.status
 
-    from_role, to_role = _from_to(source, viewer_role)
+    from_role, to_role = _from_to(source, viewer_role, user=user)
     item: dict[str, Any] = {
         "id": f"{kind}:{pk}",
         "legacy_type": kind,
@@ -418,7 +437,7 @@ def _base_item(source, viewer_role: str) -> dict[str, Any]:
             item["shop"] = {"id": shop.id, "name": shop.name}
         request = _request_for(source)
         if request is not None:
-            item["client"] = {"name": _client_name(source)}
+            item["client"] = {"name": _client_name(source, viewer_role=viewer_role, user=user)}
     if viewer_role == "printer":
         shop = _shop_for(source)
         if shop is not None:
@@ -428,12 +447,12 @@ def _base_item(source, viewer_role: str) -> dict[str, Any]:
     return item
 
 
-def build_quote_card(source, *, viewer_role: str) -> dict[str, Any]:
+def build_quote_card(source, *, viewer_role: str, user=None) -> dict[str, Any]:
     kind = "quote" if isinstance(source, Quote) else "request" if isinstance(source, QuoteRequest) else "draft"
     return {
         "id": f"quote-card-{kind}-{source.pk}",
         "viewer": {"role": viewer_role},
-        "quotes": [_base_item(source, viewer_role)],
+        "quotes": [_base_item(source, viewer_role, user=user)],
     }
 
 

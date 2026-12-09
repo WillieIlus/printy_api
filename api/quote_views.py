@@ -155,7 +155,24 @@ class CustomerQuoteRequestViewSet(viewsets.ModelViewSet):
         return select_actor_serializer("quote_request", self.request.user, default=QuoteRequestCustomerDetailSerializer)
 
     def perform_create(self, serializer):
-        serializer.save()
+        instance = serializer.save()
+        # Traffic source: body fields arrived via the serializer; fill any
+        # blanks from query params / Referer (first-visit attribution).
+        from quotes.traffic_source import apply_traffic_source, traffic_source_from_request
+
+        changed = apply_traffic_source(instance, traffic_source_from_request(self.request))
+        if changed:
+            instance.save(update_fields=[*changed, "updated_at"])
+        return instance
+
+    def perform_update(self, serializer):
+        instance = serializer.save()
+        from quotes.traffic_source import apply_traffic_source, traffic_source_from_request
+
+        changed = apply_traffic_source(instance, traffic_source_from_request(self.request))
+        if changed:
+            instance.save(update_fields=[*changed, "updated_at"])
+        return instance
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -689,7 +706,7 @@ class IncomingRequestViewSet(viewsets.ReadOnlyModelViewSet):
                     message_kind=QuoteRequestMessage.MessageKind.QUOTE,
                     message_type=QuoteRequestMessage.MessageType.QUOTE_RESPONSE_SENT,
                     direction=QuoteRequestMessage.Direction.OUTBOUND,
-                    subject=f"Quote sent to {qr.customer_name or 'client'}",
+                    subject="Quote sent to your client",
                     body=serializer.validated_data.get("note", "") or "The shop sent a quote.",
                     metadata={
                         "status": QuoteStatus.QUOTED,
@@ -820,7 +837,7 @@ class QuoteViewSet(viewsets.ModelViewSet):
             message_kind=QuoteRequestMessage.MessageKind.QUOTE,
             message_type=QuoteRequestMessage.MessageType.QUOTE_RESPONSE_SENT,
             direction=QuoteRequestMessage.Direction.OUTBOUND,
-            subject=f"Quote sent to {quote.quote_request.customer_name or 'client'}",
+            subject="Quote sent to your client",
             body=quote.note or "The shop revised the quote.",
             metadata={
                 "status": QuoteStatus.QUOTED,

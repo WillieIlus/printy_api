@@ -1,5 +1,9 @@
 from rest_framework import serializers
 
+from accounts.services.client_visibility import (
+    first_name_from_text,
+    manager_can_see_client_identity,
+)
 from payments.states import payment_state_for_status, payment_state_label
 
 
@@ -28,12 +32,31 @@ class PaymentClientSerializer(serializers.Serializer):
 class PaymentBrokerSerializer(serializers.Serializer):
     def to_representation(self, instance):
         payer = getattr(instance, "payer", None)
+        # LAW 37-41: payer contact/full name only once paid into escrow, or
+        # when the job's broker is the payer's origin manager. This serializer
+        # is only selected for the broker/manager actor; the job's broker is
+        # that manager, and a PAID payment is itself escrow (law 38).
+        job = getattr(instance, "managed_job", None)
+        manager = getattr(job, "broker", None) if job is not None else None
+        request = self.context.get("request")
+        viewer = getattr(request, "user", None)
+        if viewer is not None and getattr(viewer, "is_authenticated", False):
+            manager = viewer
+        visible = (
+            str(getattr(instance, "status", "") or "").lower() == "paid"
+            or manager_can_see_client_identity(
+                manager,
+                client_user=payer,
+                job=job,
+                quote_request=getattr(job, "source_quote_request", None) if job else getattr(getattr(instance, "quote", None), "quote_request", None),
+            )
+        )
         return {
             **PaymentClientSerializer(instance).data,
             "payer_summary": {
                 "id": instance.payer_id,
-                "name": getattr(payer, "name", "") if payer else "",
-                "email": getattr(payer, "email", "") if payer else "",
+                "name": (getattr(payer, "name", "") or first_name_from_text(getattr(payer, "first_name", ""))) if payer and visible else (first_name_from_text(getattr(payer, "name", "") or getattr(payer, "first_name", "")) if payer else ""),
+                "email": getattr(payer, "email", "") if payer and visible else "",
             },
             "payment_timeline": {
                 "created_at": instance.created_at,

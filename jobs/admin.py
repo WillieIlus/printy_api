@@ -4,6 +4,8 @@ from decimal import Decimal
 
 from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
+from django.shortcuts import render
+from django.urls import path
 from django.utils import timezone
 
 from jobs.audit_services import record_job_status_event
@@ -52,6 +54,53 @@ class ManagedJobAdmin(admin.ModelAdmin):
         "handover_confirmed_by",
         "completion_method",
     ]
+
+    def get_urls(self):
+        urls = super().get_urls()
+        custom_urls = [
+            path(
+                "money-summary/",
+                self.admin_site.admin_view(self.money_summary_view),
+                name="jobs_managedjob_money_summary",
+            )
+        ]
+        return custom_urls + urls
+
+    def money_summary_view(self, request):
+        """Per-manager money totals (law 51): read-only, test jobs excluded."""
+        from accounts.models import User
+        from pricing.services.manager_money import manager_money_summary
+
+        include_test = str(request.GET.get("include_test") or "").strip().lower() in {"1", "true", "yes"}
+        range_key = str(request.GET.get("range") or "all").strip().lower()
+        if range_key not in {"7d", "30d", "all"}:
+            range_key = "all"
+        manager_ids = (
+            ManagedJob.objects.filter(broker__isnull=False)
+            .values_list("broker_id", flat=True)
+            .distinct()
+        )
+        rows = []
+        for manager in User.objects.filter(pk__in=manager_ids).order_by("email"):
+            summary = manager_money_summary(
+                manager, range_key=range_key, include_test=include_test
+            )
+            rows.append(
+                {
+                    "manager": manager,
+                    "totals": summary["totals"],
+                    "by_source": summary["by_source"],
+                }
+            )
+        context = {
+            **self.admin_site.each_context(request),
+            "title": "Manager money summary",
+            "opts": self.model._meta,
+            "rows": rows,
+            "range_key": range_key,
+            "include_test": include_test,
+        }
+        return render(request, "admin/jobs/managedjob/money_summary.html", context)
 
     @admin.action(description="Release manager and printer payouts")
     def release_payouts(self, request, queryset):

@@ -130,7 +130,7 @@ class QuoteCardView(APIView):
         if not _can_view_quote(user=request.user, source=source, viewer_role=viewer_role):
             return Response({"detail": "Not authorized."}, status=status.HTTP_403_FORBIDDEN)
 
-        return Response(build_quote_card(source, viewer_role=viewer_role))
+        return Response(build_quote_card(source, viewer_role=viewer_role, user=request.user))
 
 
 __all__ = ["QuoteCardView"]

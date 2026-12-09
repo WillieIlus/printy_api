@@ -17,6 +17,7 @@ from pricing.services.platform_fee_policy import create_quote_financial_split
 from quotes.choices import CalculatorDraftStatus, QuoteOfferStatus, QuoteStatus
 from quotes.models import CalculatorDraft, ProductionOption, Quote, QuoteRequest
 from quotes.services_workflow import _build_reference
+from quotes.traffic_source import merge_traffic_sources, traffic_source_from_payload, traffic_source_kwargs
 from services.production_matching import build_direct_shop_pricing
 
 
@@ -107,7 +108,7 @@ def _quote_response_snapshot(*, shop_row: dict[str, Any], client_price: Decimal)
 
 
 @transaction.atomic
-def _create_direct_shop_submission(*, draft: CalculatorDraft, client: User) -> DirectShopSubmissionResult:
+def _create_direct_shop_submission(*, draft: CalculatorDraft, client: User, traffic_source: dict | None = None) -> DirectShopSubmissionResult:
     shop = draft.direct_intake_shop
     if shop is None or not shop.is_active:
         raise ValidationError("The selected shop is no longer available.")
@@ -138,6 +139,9 @@ def _create_direct_shop_submission(*, draft: CalculatorDraft, client: User) -> D
         source_draft=draft,
         delivery_preference=str(details.get("delivery_preference") or ""),
         delivery_address=str(details.get("delivery_address") or ""),
+        **traffic_source_kwargs(
+            merge_traffic_sources(traffic_source_from_payload(details), traffic_source)
+        ),
         request_snapshot=_quote_snapshot(draft=draft, shop_row=shop_row, details=details, client_price=client_price),
     )
     quote_request.request_reference = _build_reference("QR", quote_request.id)
@@ -196,7 +200,7 @@ def _create_direct_shop_submission(*, draft: CalculatorDraft, client: User) -> D
     )
 
 
-def submit_direct_shop_draft(*, draft: CalculatorDraft, client: User) -> DirectShopSubmissionResult:
+def submit_direct_shop_draft(*, draft: CalculatorDraft, client: User, traffic_source: dict | None = None) -> DirectShopSubmissionResult:
     if not is_client(client):
         raise ValidationError("Only client accounts can submit direct-shop drafts.")
     if draft.user_id != client.id:
@@ -210,4 +214,4 @@ def submit_direct_shop_draft(*, draft: CalculatorDraft, client: User) -> DirectS
     if broker_id is not None:
         raise ExistingBrokerRequired(_existing_broker_payload(broker_id=broker_id))
 
-    return _create_direct_shop_submission(draft=draft, client=client)
+    return _create_direct_shop_submission(draft=draft, client=client, traffic_source=traffic_source)

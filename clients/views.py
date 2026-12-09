@@ -58,6 +58,7 @@ from clients.throttling import (
 )
 from quotes.choices import QuoteStatus
 from quotes.models import QuoteRequest
+from quotes.traffic_source import traffic_source_from_request
 
 
 def _client_ip(request) -> str | None:
@@ -140,6 +141,7 @@ class ManagerCreateClientRequestView(APIView):
                 details=data.get("details", {}),
                 notes=data.get("notes", ""),
                 delivery_preference=data.get("delivery_preference", ""),
+                traffic_source=traffic_source_from_request(request),
             )
         except ManagedClientError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)

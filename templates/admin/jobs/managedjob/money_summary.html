@@ -1,0 +1,44 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<p><a href="../">&larr; Back to jobs</a></p>
+<form method="get" style="margin-bottom:12px">
+  <label>Range:
+    <select name="range">
+      <option value="7d"{% if range_key == "7d" %} selected{% endif %}>7 days</option>
+      <option value="30d"{% if range_key == "30d" %} selected{% endif %}>30 days</option>
+      <option value="all"{% if range_key == "all" %} selected{% endif %}>All time</option>
+    </select>
+  </label>
+  <label><input type="checkbox" name="include_test" value="1"{% if include_test %} checked{% endif %}> Include test jobs</label>
+  <button type="submit" class="button">Apply</button>
+</form>
+<table>
+  <thead>
+    <tr>
+      <th>Manager</th>
+      <th>Jobs</th>
+      <th>Earnings released (KES)</th>
+      <th>Earnings held in escrow (KES)</th>
+      <th>Fees paid (KES)</th>
+      <th>Own-client jobs</th>
+      <th>Printy-sourced jobs</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td>{{ row.manager }}</td>
+      <td>{{ row.totals.job_count }}</td>
+      <td>{{ row.totals.earnings_released }}</td>
+      <td>{{ row.totals.earnings_held_in_escrow }}</td>
+      <td>{{ row.totals.fees_paid }}</td>
+      <td>{{ row.by_source.own_client.job_count }}</td>
+      <td>{{ row.by_source.printy_sourced.job_count }}</td>
+    </tr>
+    {% empty %}
+    <tr><td colspan="7">No manager jobs yet.</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+<p>Per-job fee records live in Quotes &rarr; Quote financial splits (read-only).</p>
+{% endblock %}

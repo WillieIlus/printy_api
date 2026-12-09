@@ -344,11 +344,23 @@ def format_quote_request_brief_text(brief: dict) -> str:
 
 
 def build_quote_request_brief(quote_request, *, include_buyer_contact: bool, viewer_role: str) -> dict:
-    buyer = {
-        "name": _string(quote_request.customer_name) if include_buyer_contact else "",
-        "email": _string(quote_request.customer_email) if include_buyer_contact else "",
-        "phone": _string(quote_request.customer_phone) if include_buyer_contact else "",
-    }
+    # LAW 37-41: a manager viewer never gets buyer contact from a brief,
+    # whatever the caller asked for - first name only (no escrow/origin
+    # check is possible here without a viewer, so default deny).
+    if viewer_role in {"manager", "partner"}:
+        from accounts.services.client_visibility import first_name_from_text
+
+        buyer = {
+            "name": first_name_from_text(quote_request.customer_name),
+            "email": "",
+            "phone": "",
+        }
+    else:
+        buyer = {
+            "name": _string(quote_request.customer_name) if include_buyer_contact else "",
+            "email": _string(quote_request.customer_email) if include_buyer_contact else "",
+            "phone": _string(quote_request.customer_phone) if include_buyer_contact else "",
+        }
     
     actor = CLIENT_ACTOR if viewer_role == "buyer" else "ops"
     matched_shops = _matched_shops(quote_request)

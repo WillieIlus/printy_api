@@ -104,6 +104,39 @@ class QuoteRequest(TimeStampedModel):
         verbose_name=_("customer phone"),
         help_text=_("Phone number of the customer."),
     )
+    # Traffic source captured at creation (first-touch attribution). Blank
+    # means unknown/not supplied - never backfilled from a later visit.
+    utm_source = models.CharField(
+        max_length=120,
+        blank=True,
+        default="",
+        db_index=True,
+        verbose_name=_("utm source"),
+        help_text=_("Traffic source (utm_source) captured when this quote request was created."),
+    )
+    utm_medium = models.CharField(
+        max_length=120,
+        blank=True,
+        default="",
+        db_index=True,
+        verbose_name=_("utm medium"),
+        help_text=_("Traffic medium (utm_medium) captured when this quote request was created."),
+    )
+    utm_campaign = models.CharField(
+        max_length=120,
+        blank=True,
+        default="",
+        db_index=True,
+        verbose_name=_("utm campaign"),
+        help_text=_("Traffic campaign (utm_campaign) captured when this quote request was created."),
+    )
+    first_visit_referrer = models.CharField(
+        max_length=1024,
+        blank=True,
+        default="",
+        verbose_name=_("first visit referrer"),
+        help_text=_("Referring page on the customer's first visit, captured when this quote request was created."),
+    )
     status = models.CharField(
         max_length=32,
         choices=STATUS_CHOICES,
@@ -1038,6 +1071,226 @@ class EmailOutbox(TimeStampedModel):
 
     def __str__(self):
         return f"Email to {self.recipient_email} ({self.status})"
+
+
+class ManagerAssignmentDelivery(TimeStampedModel):
+    """Delivery log for manager assignment alerts (law 42-44).
+
+    One row per channel (email/SMS) per assignment, idempotent on
+    ``idempotency_key``. Stores no message body and no client contact
+    details - the recipient is the manager's own email/phone. Email rows
+    link the EmailOutbox entry that carries the message; SMS rows record
+    the provider outcome directly.
+    """
+
+    class Channel(models.TextChoices):
+        EMAIL = "email", _("Email")
+        SMS = "sms", _("SMS")
+
+    class Status(models.TextChoices):
+        QUEUED = "queued", _("Queued")
+        SENT = "sent", _("Sent")
+        FAILED = "failed", _("Failed")
+        SKIPPED = "skipped", _("Skipped")
+
+    quote_request = models.ForeignKey(
+        QuoteRequest,
+        on_delete=models.CASCADE,
+        related_name="assignment_deliveries",
+        verbose_name=_("quote request"),
+    )
+    manager = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="manager_assignment_deliveries",
+        verbose_name=_("manager"),
+    )
+    channel = models.CharField(
+        max_length=16,
+        choices=Channel.choices,
+        verbose_name=_("channel"),
+    )
+    status = models.CharField(
+        max_length=16,
+        choices=Status.choices,
+        default=Status.QUEUED,
+        db_index=True,
+        verbose_name=_("status"),
+    )
+    provider = models.CharField(max_length=64, blank=True, default="", verbose_name=_("provider"))
+    recipient = models.CharField(max_length=255, blank=True, default="", verbose_name=_("recipient"))
+    provider_message_id = models.CharField(
+        max_length=128, blank=True, default="", verbose_name=_("provider message id")
+    )
+    error = models.CharField(max_length=255, blank=True, default="", verbose_name=_("error"))
+    email_outbox = models.ForeignKey(
+        EmailOutbox,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="assignment_deliveries",
+        verbose_name=_("email outbox entry"),
+    )
+    idempotency_key = models.CharField(
+        max_length=128, unique=True, verbose_name=_("idempotency key")
+    )
+    attempted_at = models.DateTimeField(null=True, blank=True, verbose_name=_("attempted at"))
+    sent_at = models.DateTimeField(null=True, blank=True, verbose_name=_("sent at"))
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        verbose_name = _("manager assignment delivery")
+        verbose_name_plural = _("manager assignment deliveries")
+        indexes = [
+            models.Index(fields=["quote_request", "channel"], name="mgr_assign_deliv_qr_chan_idx"),
+            models.Index(fields=["manager", "status"], name="mgr_assign_deliv_status_idx"),
+        ]
+
+    def __str__(self):
+        return f"{self.channel} to manager {self.manager_id} for request {self.quote_request_id} ({self.status})"
+
+
+class ManagerCalculatorQuote(TimeStampedModel):
+    """A manager-priced calculator quote sent to a client (law 45-48).
+
+    The money is stored separately (printer price / markup / Printy fee /
+    client price); the underlying Quote + QuoteFinancialSplit carry the
+    same numbers through the existing escrow/payment flow. The public
+    token is stored only as a SHA-256 hash - the plaintext is returned
+    once at send time. Editing a sent quote creates a new version row;
+    the old row is superseded and its token answers "updated".
+    """
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", _("Draft")
+        SENT = "sent", _("Sent")
+        VIEWED = "viewed", _("Viewed")
+        ACCEPTED = "accepted", _("Accepted")
+        PAID = "paid", _("Paid")
+        EXPIRED = "expired", _("Expired")
+        SUPERSEDED = "superseded", _("Superseded")
+
+    class MarkupKind(models.TextChoices):
+        PERCENT = "percent", _("Percent")
+        FIXED = "fixed", _("Fixed amount")
+
+    manager = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="manager_calculator_quotes",
+        verbose_name=_("manager"),
+    )
+    shop = models.ForeignKey(
+        Shop,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="manager_calculator_quotes",
+        verbose_name=_("shop"),
+    )
+    quote_request = models.OneToOneField(
+        QuoteRequest,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="manager_calculator_quote",
+        verbose_name=_("quote request"),
+    )
+    quote = models.OneToOneField(
+        "Quote",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="manager_calculator_quote",
+        verbose_name=_("quote"),
+    )
+    client_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="manager_calculator_quotes_received",
+        verbose_name=_("client"),
+    )
+    client_name = models.CharField(max_length=255, blank=True, default="", verbose_name=_("client name"))
+    client_phone_normalized = models.CharField(
+        max_length=16, blank=True, default="", db_index=True, verbose_name=_("client phone (normalized)")
+    )
+    client_email = models.EmailField(blank=True, default="", db_index=True, verbose_name=_("client email"))
+    note = models.TextField(blank=True, default="", verbose_name=_("note"))
+    ready_by = models.DateTimeField(null=True, blank=True, verbose_name=_("ready by"))
+    spec_snapshot = models.JSONField(default=dict, blank=True, verbose_name=_("spec snapshot"))
+    pricing_snapshot = models.JSONField(default=dict, blank=True, verbose_name=_("pricing snapshot"))
+    printer_price = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    markup_kind = models.CharField(
+        max_length=16, choices=MarkupKind.choices, default=MarkupKind.PERCENT, verbose_name=_("markup kind")
+    )
+    markup_value = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    markup_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    printy_fee = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    client_price = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal("0.00"))
+    fee_waived = models.BooleanField(default=False)
+    status = models.CharField(
+        max_length=16, choices=Status.choices, default=Status.DRAFT, db_index=True, verbose_name=_("status")
+    )
+    token_hash = models.CharField(max_length=64, blank=True, default="", unique=True, verbose_name=_("token hash"))
+    version = models.PositiveSmallIntegerField(default=1)
+    previous_version = models.ForeignKey(
+        "self",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="next_versions",
+        verbose_name=_("previous version"),
+    )
+    expires_at = models.DateTimeField(null=True, blank=True, verbose_name=_("expires at"))
+    sent_at = models.DateTimeField(null=True, blank=True, verbose_name=_("sent at"))
+    viewed_at = models.DateTimeField(null=True, blank=True, verbose_name=_("viewed at"))
+    accepted_at = models.DateTimeField(null=True, blank=True, verbose_name=_("accepted at"))
+    paid_at = models.DateTimeField(null=True, blank=True, verbose_name=_("paid at"))
+    expired_at = models.DateTimeField(null=True, blank=True, verbose_name=_("expired at"))
+    superseded_at = models.DateTimeField(null=True, blank=True, verbose_name=_("superseded at"))
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        verbose_name = _("manager calculator quote")
+        verbose_name_plural = _("manager calculator quotes")
+        indexes = [
+            models.Index(fields=["manager", "status"], name="mgr_calc_quote_mgr_status_idx"),
+            models.Index(fields=["client_phone_normalized"], name="mgr_calc_quote_phone_idx"),
+        ]
+
+    def __str__(self):
+        return f"Calculator quote #{self.id} ({self.status}) for manager {self.manager_id}"
+
+
+class ManagerCalculatorQuoteAuditLog(TimeStampedModel):
+    """Append-only audit trail for manager calculator quotes (law 48)."""
+
+    quote = models.ForeignKey(
+        ManagerCalculatorQuote,
+        on_delete=models.CASCADE,
+        related_name="audit_logs",
+        verbose_name=_("quote"),
+    )
+    event = models.CharField(max_length=32, db_index=True, verbose_name=_("event"))
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="manager_calculator_quote_audit_logs",
+        verbose_name=_("actor"),
+    )
+    metadata = models.JSONField(default=dict, blank=True, verbose_name=_("metadata"))
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        verbose_name = _("manager calculator quote audit log")
+        verbose_name_plural = _("manager calculator quote audit logs")
+
+    def __str__(self):
+        return f"{self.event} on calculator quote {self.quote_id}"
 
 
 class QuoteItem(TimeStampedModel):

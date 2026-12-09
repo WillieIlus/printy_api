@@ -8,6 +8,11 @@ from django.db import transaction
 from django.template.loader import render_to_string
 from django.utils import timezone
 
+from accounts.services.client_visibility import (
+    client_user_for_quote_request,
+    first_name_from_text,
+    manager_can_see_client_identity,
+)
 from api.visibility import CLIENT_ACTOR, SHOP_ACTOR, project_client_identity, project_identity
 from quotes.models import EmailOutbox, QuoteRequestMessage
 
@@ -39,15 +44,41 @@ def _absolute_url(path: str) -> str:
     return f"{_frontend_base_url()}{path}"
 
 
-def _default_subject(*, quote_request, message_type: str, recipient_role: str = "") -> str:
+def _client_label_for_recipient(*, quote_request, recipient_role: str = "", recipient=None) -> str:
+    """LAW 37-41 + law 31 label for email subjects/greetings.
+
+    The client themselves keep their full name; printers get a generic
+    label; managers get first name only until escrow/origin. Printy sends
+    these emails itself (law 40) - the label never carries contact details.
+    """
+    if recipient_role == QuoteRequestMessage.RecipientRole.CLIENT:
+        return quote_request.customer_name or getattr(getattr(quote_request, "created_by", None), "email", "") or "client"
+    if recipient_role in {
+        QuoteRequestMessage.RecipientRole.SHOP_OWNER,
+        QuoteRequestMessage.RecipientRole.PRINTER,
+    }:
+        return "client"
+    manager = recipient or getattr(quote_request, "assigned_manager", None) or getattr(quote_request, "created_by_manager", None)
+    if manager_can_see_client_identity(
+        manager,
+        client_user=client_user_for_quote_request(quote_request),
+        quote_request=quote_request,
+    ):
+        return quote_request.customer_name or "client"
+    return first_name_from_text(quote_request.customer_name, fallback="client")
+
+
+def _default_subject(*, quote_request, message_type: str, recipient_role: str = "", recipient=None) -> str:
     raw_shop_name = getattr(getattr(quote_request, "shop", None), "name", "") or "Shop"
-    
+
     # Project shop name if recipient is client
     is_client_recipient = recipient_role == QuoteRequestMessage.RecipientRole.CLIENT
     actor = CLIENT_ACTOR if is_client_recipient else "ops" # Ops or Shop see raw name
     shop_name = project_identity(raw_shop_name, actor=actor)
-    
-    client_name = quote_request.customer_name or getattr(getattr(quote_request, "created_by", None), "email", "") or "client"
+
+    client_name = _client_label_for_recipient(
+        quote_request=quote_request, recipient_role=recipient_role, recipient=recipient
+    )
     if message_type == QuoteRequestMessage.MessageType.QUOTE_REQUEST_CREATED:
         return f"New quote request from {client_name}"
     if message_type == QuoteRequestMessage.MessageType.QUOTE_RESPONSE_SENT:
@@ -170,17 +201,23 @@ def _build_email_payload(message):
         QuoteRequestMessage.RecipientRole.SHOP_OWNER,
         QuoteRequestMessage.RecipientRole.PRINTER,
     )
+    # LAW 37-41 / law 31: printers never get client identity; managers get
+    # first name only until escrow/origin; the client keeps their own name.
     client_name = (
-        project_client_identity(quote_request.customer_name, actor=SHOP_ACTOR)
+        "Client"
         if is_shop_recipient
-        else (quote_request.customer_name or "Client")
+        else _client_label_for_recipient(
+            quote_request=quote_request,
+            recipient_role=message.recipient_role,
+            recipient=getattr(message, "recipient", None),
+        )
     )
 
     common = {
         "brand_name": "Printy",
         "preheader": message.subject,
         "subject": message.subject,
-        "greeting_name": "there" if is_shop_recipient else (quote_request.customer_name or "there"),
+        "greeting_name": "there" if is_shop_recipient else client_name,
         "shop_name": shop_name,
         "client_name": client_name,
         "request_id": quote_request.id,
@@ -491,7 +528,7 @@ def create_quote_message(
         message_kind=message_kind,
         message_type=message_type,
         direction=direction,
-        subject=subject or _default_subject(quote_request=quote_request, message_type=message_type, recipient_role=recipient_role),
+        subject=subject or _default_subject(quote_request=quote_request, message_type=message_type, recipient_role=recipient_role, recipient=recipient),
         body=body or "",
         sent_at=timezone.now(),
         metadata=payload,

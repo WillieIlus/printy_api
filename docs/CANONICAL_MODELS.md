@@ -210,7 +210,8 @@ pricing:        ShopRateCardSetup, WastePolicy, SetupCostPolicy,
                 QuantityPricingTier, SpeedTier, TimeWindowRule, PublicHoliday,
                 ShopSpeedTierOptIn, ShopTimeWindowOptIn, EstimatePolicy
 quotes:         EmailOutbox, PendingArtworkUpload, QuoteOverride, QuoteVersion,
-                PriceTransaction, QuoteDateRevision
+                PriceTransaction, QuoteDateRevision, ManagerAssignmentDelivery,
+                ManagerCalculatorQuote, ManagerCalculatorQuoteAuditLog
 workflow:       WorkflowManager, WorkflowPrinter, WorkflowJob
 
 ## Calculator routing rules

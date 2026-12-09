@@ -1,0 +1,36 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<p>
+  <a href="../">&larr; Back to quote requests</a>
+</p>
+<table>
+  <thead>
+    <tr>
+      <th>utm_source</th>
+      <th>utm_medium</th>
+      <th>utm_campaign</th>
+      <th>Quote requests</th>
+      <th>Paid jobs</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in stats %}
+    <tr>
+      <td>{{ row.utm_source }}</td>
+      <td>{{ row.utm_medium }}</td>
+      <td>{{ row.utm_campaign }}</td>
+      <td>{{ row.quote_requests }}</td>
+      <td>{{ row.paid_jobs }}</td>
+    </tr>
+    {% empty %}
+    <tr>
+      <td colspan="5">No quote requests yet.</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+<p>
+  Paid jobs are managed jobs linked to the quote request with payment
+  confirmed into escrow (confirmed, release_ready, payout_on_hold or released).
+</p>
+{% endblock %}

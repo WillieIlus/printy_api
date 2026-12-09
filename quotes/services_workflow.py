@@ -44,6 +44,8 @@ from quotes.models import (
     ProductionOption,
 )
 from quotes.pending_artwork import claim_pending_artwork_to_quote_request
+from quotes.manager_alerts import notify_manager_of_assignment
+from quotes.traffic_source import merge_traffic_sources, traffic_source_from_payload, traffic_source_kwargs
 from quotes.turnaround import estimate_turnaround, legacy_days_from_hours
 from shops.models import Shop
 
@@ -559,7 +561,7 @@ def _create_request_message(*, quote_request: QuoteRequest, sender, metadata: di
         message_kind=QuoteRequestMessage.MessageKind.STATUS,
         message_type=QuoteRequestMessage.MessageType.QUOTE_REQUEST_CREATED,
         direction=QuoteRequestMessage.Direction.INBOUND,
-        subject=f"New quote request from {quote_request.customer_name or 'client'}",
+        subject="New quote request from a client",
         body=quote_request.notes or "Request submitted to the shop.",
         metadata=metadata or {"status": QuoteStatus.SUBMITTED, "source": "calculator_draft_send"},
         send_email_copy=bool(getattr(quote_request.shop.owner, "email", "")),
@@ -695,7 +697,7 @@ def update_calculator_draft(
     return draft
 
 
-def send_calculator_draft_to_shops(*, draft: CalculatorDraft, shops: list[Shop], request_details_snapshot: dict | None = None, caller=None) -> list[QuoteRequest]:
+def send_calculator_draft_to_shops(*, draft: CalculatorDraft, shops: list[Shop], request_details_snapshot: dict | None = None, caller=None, traffic_source: dict | None = None) -> list[QuoteRequest]:
     if draft.status != CalculatorDraftStatus.DRAFT:
         raise ValueError("Only draft quote drafts can be sent.")
     caller = caller or draft.user
@@ -706,6 +708,11 @@ def send_calculator_draft_to_shops(*, draft: CalculatorDraft, shops: list[Shop],
         **(draft.request_details_snapshot or {}),
         **(request_details_snapshot or {}),
     }
+    # Traffic source: explicit request capture wins per field, then anything
+    # the draft/send payload carried (first-touch attribution, blank = none).
+    traffic_kwargs = traffic_source_kwargs(
+        merge_traffic_sources(traffic_source_from_payload(merged_request_details), traffic_source)
+    )
     if draft.intake_mode == CalculatorDraft.INTAKE_MODE_DIRECT_SHOP and draft.direct_intake_shop_id:
         merged_request_details.setdefault("direct_shop_intake", True)
         merged_request_details.setdefault("shop_id", draft.direct_intake_shop_id)
@@ -794,6 +801,7 @@ def send_calculator_draft_to_shops(*, draft: CalculatorDraft, shops: list[Shop],
                 delivery_preference=merged_request_details.get("delivery_preference", ""),
                 delivery_address=merged_request_details.get("delivery_address", ""),
                 source_draft=draft,
+                **traffic_kwargs,
                 request_snapshot=_build_manager_intake_snapshot(
                     draft=draft,
                     merged_request_details=merged_request_details,
@@ -823,6 +831,9 @@ def send_calculator_draft_to_shops(*, draft: CalculatorDraft, shops: list[Shop],
                     object_id=quote_request.id,
                     actor=draft.user,
                 )
+                # LAW 42-44: Printy also emails (EmailOutbox) + SMSes the
+                # assigned manager the job summary and their desk link.
+                notify_manager_of_assignment(quote_request, actor=draft.user)
             if draft.user_id:
                 retry_minutes = int(getattr(settings, "PRINTY_MANAGER_MATCH_RETRY_MINUTES", 30))
                 if merged_request_details.get("needs_manager_match"):
@@ -884,6 +895,7 @@ def send_calculator_draft_to_shops(*, draft: CalculatorDraft, shops: list[Shop],
                 delivery_preference=merged_request_details.get("delivery_preference", ""),
                 delivery_address=merged_request_details.get("delivery_address", ""),
                 source_draft=draft,
+                **traffic_kwargs,
                 request_snapshot=_build_request_snapshot(
                     draft=draft,
                     shop=shop,
@@ -928,6 +940,9 @@ def send_calculator_draft_to_shops(*, draft: CalculatorDraft, shops: list[Shop],
                     object_id=quote_request.id,
                     actor=draft.user,
                 )
+            if assigned_manager is not None:
+                # LAW 42-44: email + SMS to the assigned manager, if any.
+                notify_manager_of_assignment(quote_request, actor=draft.user)
             if draft.user_id:
                 notify_quote_event(
                     recipient=draft.user,
@@ -1140,7 +1155,7 @@ def create_quote_response(*, quote_request: QuoteRequest, shop, user, status: st
             message_kind=QuoteRequestMessage.MessageKind.QUOTE,
             message_type=QuoteRequestMessage.MessageType.QUOTE_RESPONSE_SENT,
             direction=QuoteRequestMessage.Direction.OUTBOUND,
-            subject=f"Quote sent to {quote_request.customer_name or 'client'}",
+            subject="Quote sent to your client",
             body=note or "You sent a quote from Printy.",
             metadata={"status": quote_request.status, "quote_status": status, "total": str(total or "")},
         )
@@ -1243,7 +1258,7 @@ def update_quote_response(
             message_kind=QuoteRequestMessage.MessageKind.QUOTE,
             message_type=QuoteRequestMessage.MessageType.QUOTE_RESPONSE_SENT,
             direction=QuoteRequestMessage.Direction.OUTBOUND,
-            subject=f"Quote sent to {quote_request.customer_name or 'client'}",
+            subject="Quote sent to your client",
             body=response.note or "You updated a quote in Printy.",
             metadata={"status": quote_request.status, "quote_status": status, "total": str(response.total or "")},
         )
