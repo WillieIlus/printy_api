@@ -354,6 +354,7 @@ def create_partner_quote(
     save_as_draft: bool = False,
     traffic_source: dict | None = None,
     fee_waived: bool | None = None,
+    speed_split: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     # LAW 4: this manager quoting their own client waives the manager-side fee.
     # Callers that already resolved the client record (e.g. a manager-created
@@ -364,21 +365,29 @@ def create_partner_quote(
         if fee_waived is None
         else bool(fee_waived)
     )
-    validate_partner_markup(
-        pricing_snapshot=pricing_snapshot,
-        shop=shop,
-        partner_markup=partner_markup,
-        fee_waived=resolved_fee_waived,
-    )
+    if speed_split is None:
+        validate_partner_markup(
+            pricing_snapshot=pricing_snapshot,
+            shop=shop,
+            partner_markup=partner_markup,
+            fee_waived=resolved_fee_waived,
+        )
     fee_waived = resolved_fee_waived
-    preview = build_partner_quote_preview(
-        pricing_snapshot=pricing_snapshot,
-        shop=shop,
-        partner_markup=partner_markup,
-        fee_waived=fee_waived,
-    )
-    production_base_price = _money(preview.get("production_estimate"))
-    broker_client_price = _money(preview.get("broker_client_price"), default=str(production_base_price + partner_markup))
+    if speed_split is None:
+        preview = build_partner_quote_preview(
+            pricing_snapshot=pricing_snapshot,
+            shop=shop,
+            partner_markup=partner_markup,
+            fee_waived=fee_waived,
+        )
+        production_base_price = _money(preview.get("production_estimate"))
+        broker_client_price = _money(preview.get("broker_client_price"), default=str(production_base_price + partner_markup))
+    else:
+        # Speed-priced manager quotes: the caller already resolved the printer's
+        # speed-adjusted cost and the client's price for that speed (law 18, 45).
+        preview = {}
+        production_base_price = _money(speed_split["production_cost"])
+        broker_client_price = _money(speed_split["client_total"])
     split = _financial_split_payload(
         production_base_price=production_base_price,
         broker_client_price=broker_client_price,

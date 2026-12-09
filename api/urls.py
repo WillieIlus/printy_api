@@ -384,6 +384,7 @@ urlpatterns = [
     path("q/<str:token>/", views.PublicQuoteTokenView.as_view(), name="public-quote-token"),
     path("q/<str:token>/accept/", manager_quote_views.PublicCalculatorQuoteAcceptView.as_view(), name="public-quote-token-accept"),
     path("manager-quotes/", manager_quote_views.ManagerCalculatorQuoteCreateView.as_view(), name="manager-calculator-quote-create"),
+    path("manager-quotes/speed-option/", manager_quote_views.ManagerCalculatorSpeedOptionView.as_view(), name="manager-calculator-speed-option"),
     path("manager-quotes/<int:pk>/", manager_quote_views.ManagerCalculatorQuoteDetailView.as_view(), name="manager-calculator-quote-detail"),
     path("manager-quotes/<int:pk>/send/", manager_quote_views.ManagerCalculatorQuoteSendView.as_view(), name="manager-calculator-quote-send"),
     path("manager-quotes/<int:pk>/resend/", manager_quote_views.ManagerCalculatorQuoteResendView.as_view(), name="manager-calculator-quote-resend"),

@@ -15,8 +15,8 @@ from __future__ import annotations
 
 import hashlib
 import secrets
-from datetime import timedelta
-from decimal import Decimal
+from datetime import datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 
 from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -44,8 +44,66 @@ class DailySendLimitExceeded(Exception):
     """The manager has hit the configured daily send cap (law 48)."""
 
 
+class SpeedPriceChanged(Exception):
+    """The speed price the manager reviewed no longer matches the server's price."""
+
+
 def _money(value) -> Decimal:
     return Decimal(str(value)).quantize(Decimal("0.01"))
+
+
+def _whole_kes(value) -> Decimal:
+    return Decimal(str(value)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+
+
+def _card_speed_total(spec: dict, speed_tier: str) -> Decimal:
+    """The speed card's price for ``spec``: the same number the calculator shows."""
+    from api.workflow_serializers import CalculatorConfigPreviewSerializer
+    from services.pricing.calculator_preview import build_public_calculator_preview
+
+    serializer = CalculatorConfigPreviewSerializer(data=dict(spec))
+    if not serializer.is_valid():
+        raise ValidationError("Check the job details in the calculator, then try again.")
+    preview = build_public_calculator_preview(serializer.validated_data)
+    for option in preview.get("speed_options") or []:
+        if option.get("key") == speed_tier and option.get("total") not in (None, ""):
+            return _whole_kes(option["total"])
+    raise ValidationError("That speed is not available for this job.")
+
+
+def resolve_speed_terms(*, spec: dict, speed_tier: str) -> dict:
+    """Server-priced terms for one speed: card price, printer cost and ready-by.
+
+    The client price starts from the speed card (what the manager picked), the
+    printer's cost is the matched printer's price with the speed uplift (law 18),
+    and the ready-by is the printer's own ready time for that speed (law 20).
+    """
+    from services.pricing.speed_tiers import build_speed_options, select_speed_option
+
+    tier = str(speed_tier or "").strip().lower()
+    base = _card_speed_total(spec, tier)
+    shop, pricing_snapshot = _resolve_shop_and_pricing(
+        shop=None, pricing_snapshot=None, spec_snapshot=spec
+    )
+    printer_price = _extract_printer_price(pricing_snapshot=pricing_snapshot, shop=shop)
+    options = build_speed_options(
+        shop=shop,
+        product_category=str(spec.get("product_type") or "").strip().lower(),
+        base_production_cost=printer_price,
+    )
+    option = select_speed_option(options=options, tier_key=tier)
+    if option is None:
+        raise ValidationError("This printer does not offer that speed for this job. Pick another speed.")
+    return {
+        "speed_tier": tier,
+        "base": base,
+        "shop": shop,
+        "pricing_snapshot": pricing_snapshot,
+        "printer_price": printer_price,
+        "production": _money(option["production_total"]),
+        "ready_by": datetime.fromisoformat(option["ready_by"]),
+        "option": option,
+    }
 
 
 def _hash_token(plain: str) -> str:
@@ -245,12 +303,18 @@ def _send_quote_email(record, *, idempotency_key: str):
         if record.ready_by
         else ""
     )
+    expiry_line = (
+        f"This quote expires on {record.expires_at:%d %b %Y}.\n"
+        if record.expires_at
+        else ""
+    )
     body = (
         f"Hi {first_name},\n\n"
         f"Your quote from {_manager_public_name(record.manager)} is ready.\n"
         f"Total: KES {record.client_price:,.0f}\n"
         f"{ready_line}"
-        f"View your quote and pay securely: {link}\n\n"
+        f"View your quote and pay securely: {link}\n"
+        f"{expiry_line}\n"
         "Your payment is held by Printy until delivery.\n"
     )
     entry = EmailOutbox.objects.create(
@@ -291,6 +355,8 @@ def create_manager_calculator_quote(
     markup_amount=None,
     send_now: bool = True,
     previous_version=None,
+    speed_tier: str | None = None,
+    expected_price=None,
 ):
     """Price + (optionally) send a manager calculator quote.
 
@@ -311,24 +377,55 @@ def create_manager_calculator_quote(
     if send_now:
         _check_daily_send_limit(manager)
 
-    shop, pricing_snapshot = _resolve_shop_and_pricing(
-        shop=shop, pricing_snapshot=pricing_snapshot, spec_snapshot=spec_snapshot
-    )
-    printer_price = _extract_printer_price(pricing_snapshot=pricing_snapshot, shop=shop)
-    if markup_pct is not None:
-        markup_amount_dec = (printer_price * _money(markup_pct) / Decimal("100")).quantize(
-            Decimal("0.01")
-        )
-        markup_kind = ManagerCalculatorQuote.MarkupKind.PERCENT
-        markup_value = _money(markup_pct)
+    speed = None
+    split_override = None
+    if speed_tier:
+        # Speed-priced quote: the client pays the speed card price plus the
+        # markup; the printer receives its speed-adjusted cost (law 18, 45).
+        speed = resolve_speed_terms(spec=dict(spec_snapshot or {}), speed_tier=speed_tier)
+        if expected_price is not None and _whole_kes(expected_price) != speed["base"]:
+            raise SpeedPriceChanged(
+                "The price for this speed has changed. Review the new price and send again."
+            )
+        shop = speed["shop"]
+        pricing_snapshot = speed["pricing_snapshot"]
+        printer_price = speed["production"]
+        if markup_pct is not None:
+            user_markup = _whole_kes(speed["base"] * _money(markup_pct) / Decimal("100"))
+            markup_kind = ManagerCalculatorQuote.MarkupKind.PERCENT
+            markup_value = _money(markup_pct)
+        else:
+            user_markup = _whole_kes(markup_amount)
+            markup_kind = ManagerCalculatorQuote.MarkupKind.FIXED
+            markup_value = user_markup
+        client_total = speed["base"] + user_markup
+        markup_amount_dec = client_total - printer_price
+        try:
+            validate_partner_markup_amount(base_price=printer_price, markup_amount=markup_amount_dec)
+        except ValueError as exc:
+            raise ValidationError(str(exc))
+        split_override = {"production_cost": printer_price, "client_total": client_total}
+        if ready_by is None:
+            ready_by = speed["ready_by"]
     else:
-        markup_amount_dec = _money(markup_amount)
-        markup_kind = ManagerCalculatorQuote.MarkupKind.FIXED
-        markup_value = markup_amount_dec
-    try:
-        validate_partner_markup_amount(base_price=printer_price, markup_amount=markup_amount_dec)
-    except ValueError as exc:
-        raise ValidationError(str(exc))
+        shop, pricing_snapshot = _resolve_shop_and_pricing(
+            shop=shop, pricing_snapshot=pricing_snapshot, spec_snapshot=spec_snapshot
+        )
+        printer_price = _extract_printer_price(pricing_snapshot=pricing_snapshot, shop=shop)
+        if markup_pct is not None:
+            markup_amount_dec = (printer_price * _money(markup_pct) / Decimal("100")).quantize(
+                Decimal("0.01")
+            )
+            markup_kind = ManagerCalculatorQuote.MarkupKind.PERCENT
+            markup_value = _money(markup_pct)
+        else:
+            markup_amount_dec = _money(markup_amount)
+            markup_kind = ManagerCalculatorQuote.MarkupKind.FIXED
+            markup_value = markup_amount_dec
+        try:
+            validate_partner_markup_amount(base_price=printer_price, markup_amount=markup_amount_dec)
+        except ValueError as exc:
+            raise ValidationError(str(exc))
 
     client_user, _invite = _resolve_client(
         manager=manager, name=name, phone_normalized=phone_normalized, email=email
@@ -336,6 +433,9 @@ def create_manager_calculator_quote(
     fee_waived = _fee_decision(manager=manager, client_user=client_user)
 
     calculator_inputs = dict(spec_snapshot or {})
+    if speed is not None:
+        calculator_inputs["speed_tier"] = speed["speed_tier"]
+        calculator_inputs["price_basis"] = "speed_card"
     if ready_by is not None:
         calculator_inputs["ready_by"] = ready_by.isoformat()
         calculator_inputs["requested_deadline"] = ready_by.isoformat()
@@ -353,9 +453,14 @@ def create_manager_calculator_quote(
         note=note or "Your print quote is ready.",
         save_as_draft=not send_now,
         fee_waived=fee_waived,
+        speed_split=split_override,
     )
     preview = payload.get("preview") or {}
     quote_request = payload["quote_request"]
+    if speed is not None:
+        from services.pricing.speed_tiers import apply_speed_selection
+
+        apply_speed_selection(quote_request=quote_request, option=speed["option"])
     quote = payload["quote"]
     now = timezone.now()
     expires_at = now + timedelta(days=_expiry_days()) if send_now else None
@@ -384,7 +489,11 @@ def create_manager_calculator_quote(
         markup_kind=markup_kind,
         markup_value=markup_value,
         markup_amount=markup_amount_dec,
-        printy_fee=_money(preview.get("printy_fee") or 0),
+        printy_fee=(
+            _money(quote.financial_split.printy_fee)
+            if split_override is not None
+            else _money(preview.get("printy_fee") or 0)
+        ),
         client_price=_money(preview.get("client_price") or (printer_price + markup_amount_dec)),
         fee_waived=fee_waived,
         status=ManagerCalculatorQuote.Status.SENT if send_now else ManagerCalculatorQuote.Status.DRAFT,
@@ -479,6 +588,18 @@ def revise_manager_calculator_quote(record, *, actor, **overrides):
         ManagerCalculatorQuote.Status.EXPIRED,
     ):
         raise ValidationError("This quote version can no longer be edited.")
+    speed_tier = None
+    markup_pct = overrides.get("markup_pct")
+    markup_amount = overrides.get("markup_amount", record.markup_amount)
+    if (record.spec_snapshot or {}).get("price_basis") == "speed_card":
+        speed_tier = (record.spec_snapshot or {}).get("speed_tier") or None
+        if "markup_pct" not in overrides and "markup_amount" not in overrides:
+            if record.markup_kind == ManagerCalculatorQuote.MarkupKind.PERCENT:
+                markup_pct = record.markup_value
+            else:
+                markup_amount = record.markup_value
+        if markup_pct is not None:
+            markup_amount = None
     new_record = create_manager_calculator_quote(
         manager=record.manager,
         client_name=overrides.get("client_name", record.client_name),
@@ -489,10 +610,11 @@ def revise_manager_calculator_quote(record, *, actor, **overrides):
         spec_snapshot=overrides.get("spec_snapshot", record.spec_snapshot),
         shop=overrides.get("shop", record.shop),
         pricing_snapshot=overrides.get("pricing_snapshot", record.pricing_snapshot),
-        markup_pct=overrides.get("markup_pct"),
-        markup_amount=overrides.get("markup_amount", record.markup_amount),
+        markup_pct=markup_pct,
+        markup_amount=markup_amount,
         send_now=True,
         previous_version=record,
+        speed_tier=speed_tier,
     )
     record.status = ManagerCalculatorQuote.Status.SUPERSEDED
     record.superseded_at = timezone.now()
@@ -756,6 +878,7 @@ def _accept_result(record, payment):
 
 __all__ = [
     "DailySendLimitExceeded",
+    "SpeedPriceChanged",
     "accept_manager_calculator_quote",
     "build_share_message",
     "create_manager_calculator_quote",
@@ -763,6 +886,7 @@ __all__ = [
     "public_payload",
     "resend_manager_calculator_quote",
     "resolve_public_token",
+    "resolve_speed_terms",
     "revise_manager_calculator_quote",
     "send_manager_calculator_quote",
     "share_link_for",
