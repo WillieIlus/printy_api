@@ -19,6 +19,7 @@ from accounts.services.roles import CANONICAL_PARTNER_ROLE, resolve_user_roles
 from common.throttling import TrustedIdentMixin
 from quotes.manager_calculator_quotes import (
     DailySendLimitExceeded,
+    SpeedPriceChanged,
     accept_manager_calculator_quote,
     build_share_message,
     create_manager_calculator_quote,
@@ -26,6 +27,7 @@ from quotes.manager_calculator_quotes import (
     public_payload,
     resend_manager_calculator_quote,
     resolve_public_token,
+    resolve_speed_terms,
     revise_manager_calculator_quote,
     send_manager_calculator_quote,
     share_link_for,
@@ -104,6 +106,10 @@ class ManagerCalculatorQuoteCreateSerializer(serializers.Serializer):
     note = serializers.CharField(required=False, allow_blank=True, default="")
     ready_by = serializers.DateTimeField(required=False, allow_null=True)
     send_now = serializers.BooleanField(required=False, default=True)
+    speed_tier = serializers.CharField(required=False, allow_blank=True, default="", max_length=32)
+    expected_price = serializers.DecimalField(
+        max_digits=12, decimal_places=2, required=False, allow_null=True
+    )
 
     def validate(self, attrs):
         if (attrs.get("markup_pct") is None) == (attrs.get("markup_amount") is None):
@@ -143,7 +149,11 @@ class ManagerCalculatorQuoteCreateView(APIView):
                 markup_pct=data.get("markup_pct"),
                 markup_amount=data.get("markup_amount"),
                 send_now=data.get("send_now", True),
+                speed_tier=data.get("speed_tier") or None,
+                expected_price=data.get("expected_price"),
             )
+        except SpeedPriceChanged as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
         except DailySendLimitExceeded as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_429_TOO_MANY_REQUESTS)
         except (ValidationError, ValueError) as exc:
@@ -152,6 +162,49 @@ class ManagerCalculatorQuoteCreateView(APIView):
         return Response(
             _record_payload(record, plain_token=getattr(record, "_plain_token", "")),
             status=status.HTTP_201_CREATED,
+        )
+
+
+class ManagerCalculatorSpeedOptionSerializer(serializers.Serializer):
+    calculator_inputs_snapshot = serializers.JSONField(required=False, default=dict)
+    speed_tier = serializers.CharField(max_length=32)
+
+
+class ManagerCalculatorSpeedOptionView(APIView):
+    """POST /api/manager-quotes/speed-option/ — the terms for one speed.
+
+    Manager-only: the speed card price (before markup), the printer's
+    speed-adjusted cost and the printer's ready-by for that speed. The send
+    sheet uses it to prefill the ready-by date and to show the price.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        if not _is_manager_user(request.user):
+            return Response({"detail": "Only managers can price a speed."}, status=status.HTTP_403_FORBIDDEN)
+        serializer = ManagerCalculatorSpeedOptionSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        try:
+            terms = resolve_speed_terms(
+                spec=dict(data.get("calculator_inputs_snapshot") or {}),
+                speed_tier=data["speed_tier"],
+            )
+        except (ValidationError, ValueError) as exc:
+            detail = exc.messages if hasattr(exc, "messages") else str(exc)
+            return Response({"detail": detail}, status=status.HTTP_400_BAD_REQUEST)
+        option = terms["option"]
+        return Response(
+            {
+                "speed_tier": terms["speed_tier"],
+                "label": option["tier"]["label"],
+                "speed_card_price": str(terms["base"]),
+                "printer_price": str(terms["printer_price"]),
+                "production_total": str(terms["production"]),
+                "ready_by": option["ready_by"],
+                "ready_label": option.get("ready_label") or "",
+            }
         )
 
 
@@ -309,6 +362,7 @@ class PublicCalculatorQuoteAcceptView(APIView):
 
 __all__ = [
     "ManagerCalculatorQuoteCreateView",
+    "ManagerCalculatorSpeedOptionView",
     "ManagerCalculatorQuoteDetailView",
     "ManagerCalculatorQuoteResendView",
     "ManagerCalculatorQuoteReviseView",

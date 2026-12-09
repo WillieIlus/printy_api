@@ -3590,3 +3590,22 @@ Branch: fix/remaining-backend-qa
 - Public throttle now derives from TrustedIdentMixin (audit test).
 - New models listed in docs/CANONICAL_MODELS.md.
 - Full API suite: 2114 tests, OK (2 skipped).
+
+==============================================================================
+ONE TASK: manager calculator "Send to your client" (speed price + markup)
+Branch: fix/remaining-backend-qa
+
+Backend built (minimum, reusing existing services):
+- POST /api/manager-quotes/speed-option/ (manager-only): server speed-card price,
+  printer cost and ready-by for the chosen speed /api/manager-quotes/ accepts
+  speed_tier + expected_price (409 if the reviewed price moved).
+- create_partner_quote gained an optional speed_split; manager calculator quotes
+  now price from the speed card the manager picked, the printer receives its
+  speed-adjusted cost (law 18), and the split uses the existing fee function.
+- Manager-added clients are fee-waived: printy_fee 0.00 (law 46/49).
+- Quote email states the expiry date (seven-day link, EmailOutbox).
+- Revising a speed quote keeps the speed and the speed-card basis.
+
+Proof: e2e/manager-send-to-client.mjs (Chromium, printy_e2e) 32/32 checks passed;
+api/test_manager_send_to_client_sheet.py (11 tests) passed. Full API suite:
+2125 tests OK (2 skipped).
