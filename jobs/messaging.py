@@ -12,6 +12,11 @@ from django.core.exceptions import ValidationError
 from django.db.models import Q
 from rest_framework.exceptions import PermissionDenied
 
+from accounts.services.client_visibility import (
+    client_first_name,
+    client_user_for_quote_request,
+    manager_can_see_client_identity,
+)
 from jobs.models import ManagedJob
 from jobs.timing_config import STAGES_BY_KEY, STAGE_ORDER, stage_for_status
 from notifications.models import Notification
@@ -240,6 +245,18 @@ def sender_label(message: QuoteRequestMessage, viewer_role: str, user) -> str:
         if message.sender_role == QuoteRequestMessage.SenderRole.SYSTEM:
             return "Printy"
         return "You"
+    # LAW 37-41: a client sender's label for the manager is first name only
+    # until paid into escrow or origin (staff viewer keeps full via helper).
+    if viewer_role == MANAGER and message.sender_role == QuoteRequestMessage.SenderRole.CLIENT:
+        job = getattr(message, "managed_job", None)
+        quote_request = getattr(message, "quote_request", None) or getattr(job, "source_quote_request", None)
+        if not manager_can_see_client_identity(
+            user,
+            client_user=getattr(message.sender, "pk", None) and message.sender or client_user_for_quote_request(quote_request),
+            job=job,
+            quote_request=quote_request,
+        ):
+            return client_first_name(message.sender)
     return (
         getattr(message.sender, "name", "")
         or getattr(message.sender, "email", "")

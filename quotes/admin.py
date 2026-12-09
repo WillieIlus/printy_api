@@ -1,8 +1,11 @@
 from django.contrib import admin
+from django.shortcuts import render
+from django.urls import path
 from django.utils.html import format_html
 
 from .models import (
     CalculatorDraft,
+    ManagerAssignmentDelivery,
     PriceTransaction,
     ProductionOption,
     QuoteFinancialSplit,
@@ -97,14 +100,46 @@ class QuoteRequestAttachmentInline(admin.TabularInline):
 
 @admin.register(QuoteRequest)
 class QuoteRequestAdmin(admin.ModelAdmin):
-    list_display = ["id", "shop", "assigned_manager", "created_by", "customer_name", "status", "delivery_preference", "created_at"]
-    list_filter = ["shop", "assigned_manager", "status", "delivery_preference"]
-    search_fields = ["customer_name", "customer_email", "request_reference"]
+    list_display = ["id", "shop", "assigned_manager", "created_by", "customer_name", "utm_source", "utm_medium", "utm_campaign", "status", "delivery_preference", "created_at"]
+    list_filter = ["shop", "assigned_manager", "status", "delivery_preference", "utm_source", "utm_medium", "utm_campaign"]
+    search_fields = ["customer_name", "customer_email", "request_reference", "utm_source", "utm_medium", "utm_campaign", "first_visit_referrer"]
     inlines = [QuoteItemInline, QuoteRequestAttachmentInline]
+    readonly_fields = ["utm_source", "utm_medium", "utm_campaign", "first_visit_referrer"]
     fieldsets = (
         (None, {"fields": ("shop", "assigned_manager", "created_by", "customer_name", "customer_email", "customer_phone", "status", "notes")}),
         ("Delivery", {"fields": ("delivery_preference", "delivery_address")}),
+        (
+            "Traffic source",
+            {
+                "classes": ("collapse",),
+                "description": "First-touch attribution captured when the quote request was created. Blank means unknown.",
+                "fields": ("utm_source", "utm_medium", "utm_campaign", "first_visit_referrer"),
+            },
+        ),
     )
+
+    def get_urls(self):
+        urls = super().get_urls()
+        custom_urls = [
+            path(
+                "source-stats/",
+                self.admin_site.admin_view(self.traffic_source_stats_view),
+                name="quotes_quoterequest_traffic_source_stats",
+            )
+        ]
+        return custom_urls + urls
+
+    def traffic_source_stats_view(self, request):
+        """Quote requests and paid jobs per traffic source (utm trio)."""
+        from quotes.traffic_source import traffic_source_stats
+
+        context = {
+            **self.admin_site.each_context(request),
+            "title": "Traffic source stats",
+            "opts": self.model._meta,
+            "stats": traffic_source_stats(),
+        }
+        return render(request, "admin/quotes/quoterequest/traffic_source_stats.html", context)
 
     def save_formset(self, request, form, formset, change):
         """Save inline items, then recalculate unit_price/line_total for each."""
@@ -118,6 +153,26 @@ class QuoteRequestAdmin(admin.ModelAdmin):
                 QuoteItem.objects.filter(pk=item.pk).update(
                     unit_price=unit_price, line_total=line_total
                 )
+
+
+@admin.register(ManagerAssignmentDelivery)
+class ManagerAssignmentDeliveryAdmin(admin.ModelAdmin):
+    """Read-only delivery log for manager assignment alerts (law 44)."""
+
+    list_display = ["id", "quote_request", "manager", "channel", "status", "provider", "recipient", "created_at"]
+    list_filter = ["channel", "status", "provider", "created_at"]
+    search_fields = ["quote_request__request_reference", "manager__email", "recipient", "provider_message_id"]
+    readonly_fields = [field.name for field in ManagerAssignmentDelivery._meta.fields]
+    actions = None
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(QuoteItem)
@@ -232,6 +287,9 @@ class QuoteFinancialSplitAdmin(admin.ModelAdmin):
         "calculated_at",
     ]
     readonly_fields = [
+        "quote",
+        "policy_used",
+        "production_option",
         "production_cost",
         "manager_markup",
         "production_fee_component",
@@ -247,6 +305,7 @@ class QuoteFinancialSplitAdmin(admin.ModelAdmin):
         "broker_payout",
         "client_total",
         "currency",
+        "pricing_tier",
         "applied_policy_version",
         "locked",
         "max_allowed_client_price",
@@ -254,6 +313,12 @@ class QuoteFinancialSplitAdmin(admin.ModelAdmin):
         "calculated_at",
     ]
     autocomplete_fields = ["quote", "policy_used", "production_option"]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(QuoteVersion)

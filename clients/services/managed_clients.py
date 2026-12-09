@@ -18,6 +18,7 @@ from django.utils import timezone
 from accounts.services.client_invites import create_client_invite, find_account_by_phone
 from accounts.services.phone import normalize_phone
 from quotes.choices import QuoteStatus
+from quotes.traffic_source import traffic_source_kwargs
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,7 @@ def create_request_for_client(
     details: dict | None = None,
     notes: str = "",
     delivery_preference: str = "",
+    traffic_source: dict | None = None,
 ):
     """Create a quote request originated by ``manager`` for a client phone.
 
@@ -94,6 +96,7 @@ def create_request_for_client(
         status=QuoteStatus.SUBMITTED,
         notes=str(notes or "").strip(),
         delivery_preference=delivery_preference or "",
+        **traffic_source_kwargs(traffic_source),
         request_snapshot={
             "created_by_manager_id": manager.id,
             "client_contact_permitted": True,

@@ -14,6 +14,10 @@ from typing import Any
 
 from django.utils import timezone
 
+from accounts.services.client_visibility import (
+    client_first_name,
+    manager_can_see_client_identity,
+)
 from api.visibility import (
     CLIENT_ACTOR,
     OPS_ACTOR,
@@ -211,7 +215,7 @@ def _actor_label(role: str) -> str:
     }.get(role, "Printy")
 
 
-def _safe_actor_name(*, role: str, actor, viewer_role: str, user) -> str:
+def _safe_actor_name(*, role: str, actor, viewer_role: str, user, job=None) -> str:
     if actor is not None and getattr(actor, "id", None) == getattr(user, "id", None):
         return "You"
     if viewer_role == "buyer":
@@ -224,7 +228,12 @@ def _safe_actor_name(*, role: str, actor, viewer_role: str, user) -> str:
         return "Client" if role == "client" else "Printy"
     if viewer_role == "manager":
         if role == "buyer":
-            return getattr(actor, "name", "") or getattr(actor, "email", "") or "Client"
+            # LAW 37-41: full name/email only once paid into escrow or origin.
+            if job is not None and manager_can_see_client_identity(
+                user, client_user=actor, job=job
+            ):
+                return getattr(actor, "name", "") or getattr(actor, "email", "") or "Client"
+            return client_first_name(actor)
         if role == "printer":
             return getattr(actor, "name", "") or "Printer"
         return getattr(actor, "name", "") or "Printy"
@@ -285,6 +294,7 @@ def _stage_events(job, viewer_role: str, user) -> list[dict[str, Any]]:
             actor=getattr(event, "actor", None),
             viewer_role=viewer_role,
             user=user,
+            job=job,
         )
         metadata = (
             {
@@ -362,10 +372,14 @@ def _files(job, viewer_role: str, user) -> list[dict[str, Any]]:
             actor=getattr(job_file, "uploaded_by", None),
             viewer_role=viewer_role,
             user=user,
+            job=job,
         )
-        if viewer_role == "printer":
-            # File names can contain the client's name. The printer gets a
-            # generic label, never the original filename.
+        # File names can contain the client's name. The printer always gets a
+        # generic label; a manager gets one too until escrow/origin (law 37-41).
+        manager_pre_escrow = viewer_role == "manager" and not manager_can_see_client_identity(
+            user, client_user=getattr(job, "client", None), job=job
+        )
+        if viewer_role == "printer" or manager_pre_escrow:
             filename = "Artwork file" if file_type in {
                 JobFileType.ARTWORK,
                 JobFileType.CUSTOMER_UPLOAD,
@@ -444,6 +458,7 @@ def _status_notes(job, viewer_role: str, user) -> list[dict[str, Any]]:
             actor=getattr(event, "actor", None),
             viewer_role=viewer_role,
             user=user,
+            job=job,
         )
         items.append(
             _thread_item(
@@ -493,13 +508,21 @@ def _manager_payload(job) -> dict[str, Any] | None:
     return {"id": manager.id, "name": getattr(manager, "name", "") or "Manager"}
 
 
-def _client_payload(job) -> dict[str, Any] | None:
+def _client_payload(job, *, viewer_role: str = "", user=None) -> dict[str, Any] | None:
     client = getattr(job, "client", None)
     if client is None:
         return None
+    # LAW 37-41: manager viewers get first name only until paid into escrow
+    # or origin. Admin (staff) keeps the full stored name via the helper.
+    if viewer_role == "manager" and not manager_can_see_client_identity(
+        user, client_user=client, job=job
+    ):
+        name = client_first_name(client)
+    else:
+        name = getattr(client, "name", "") or getattr(client, "email", "") or "Client"
     return {
         "id": client.id,
-        "name": getattr(client, "name", "") or getattr(client, "email", "") or "Client",
+        "name": name,
     }
 
 
@@ -598,7 +621,7 @@ def build_job_card(job, *, viewer_role: str, user) -> dict[str, Any]:
         shop = _shop_payload(job)
         if shop is not None:
             item["shop"] = shop
-        client = _client_payload(job)
+        client = _client_payload(job, viewer_role=viewer_role, user=user)
         if client is not None:
             item["client"] = client
     if viewer_role in {"buyer", "printer", "admin"}:

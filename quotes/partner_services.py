@@ -20,6 +20,7 @@ from quotes.choices import QuoteStatus, QuoteOfferStatus
 from quotes.guardrails import build_partner_markup_warning, calculate_quote_expiry, validate_partner_markup_amount
 from quotes.models import QuoteRequest, Quote
 from quotes.services_workflow import _build_reference, create_quote_response
+from quotes.traffic_source import traffic_source_from_payload, traffic_source_kwargs, merge_traffic_sources
 from services.pricing.projections import project_broker_projection
 from shops.models import Shop
 
@@ -172,8 +173,8 @@ def build_partner_quote_preview(*, pricing_snapshot: dict[str, Any], shop: Shop,
     return broker_projection
 
 
-def validate_partner_markup(*, pricing_snapshot: dict[str, Any], shop: Shop, partner_markup: Decimal) -> None:
-    preview = build_partner_quote_preview(pricing_snapshot=pricing_snapshot, shop=shop, partner_markup=partner_markup)
+def validate_partner_markup(*, pricing_snapshot: dict[str, Any], shop: Shop, partner_markup: Decimal, fee_waived: bool = False) -> None:
+    preview = build_partner_quote_preview(pricing_snapshot=pricing_snapshot, shop=shop, partner_markup=partner_markup, fee_waived=fee_waived)
     production_estimate = _money(preview.get("production_estimate"))
     validate_partner_markup_amount(base_price=production_estimate, markup_amount=partner_markup)
 
@@ -351,10 +352,25 @@ def create_partner_quote(
     title: str = "",
     note: str = "",
     save_as_draft: bool = False,
+    traffic_source: dict | None = None,
+    fee_waived: bool | None = None,
 ) -> dict[str, Any]:
-    validate_partner_markup(pricing_snapshot=pricing_snapshot, shop=shop, partner_markup=partner_markup)
     # LAW 4: this manager quoting their own client waives the manager-side fee.
-    fee_waived = fee_waived_for_pair(client=client_user, manager=partner_user)
+    # Callers that already resolved the client record (e.g. a manager-created
+    # invite for a not-yet-claimed client, law 9) may pass the frozen decision;
+    # otherwise it is derived from the client/manager pair exactly as before.
+    resolved_fee_waived = (
+        fee_waived_for_pair(client=client_user, manager=partner_user)
+        if fee_waived is None
+        else bool(fee_waived)
+    )
+    validate_partner_markup(
+        pricing_snapshot=pricing_snapshot,
+        shop=shop,
+        partner_markup=partner_markup,
+        fee_waived=resolved_fee_waived,
+    )
+    fee_waived = resolved_fee_waived
     preview = build_partner_quote_preview(
         pricing_snapshot=pricing_snapshot,
         shop=shop,
@@ -387,6 +403,12 @@ def create_partner_quote(
         customer_phone=client_phone,
         notes=note or "Partner quote prepared in Printy.",
         status=QuoteStatus.DRAFT if save_as_draft else QuoteStatus.QUOTED,
+        **traffic_source_kwargs(
+            merge_traffic_sources(
+                traffic_source_from_payload(calculator_inputs_snapshot or {}),
+                traffic_source,
+            )
+        ),
         request_snapshot=_build_partner_request_snapshot(
             shop=shop,
             calculator_inputs_snapshot=calculator_inputs_snapshot,

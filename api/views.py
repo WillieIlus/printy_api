@@ -20,6 +20,7 @@ from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.serializers import ModelSerializer
 
+from api.manager_quote_views import _PublicQuoteThrottle
 from api.permissions import PrintManagerMarketplaceAccess
 from accounts.models import ManagerWorkPhoto, User, UserProfile
 from accounts.serializers import UserSerializer
@@ -824,7 +825,7 @@ class QuoteRequestViewSet(viewsets.ModelViewSet):
         serializer.is_valid(raise_exception=True)
         self.perform_create(serializer)
         return Response(
-            QuoteRequestReadSerializer(serializer.instance).data,
+            QuoteRequestReadSerializer(serializer.instance, context={"request": request}).data,
             status=status.HTTP_201_CREATED,
         )
 
@@ -855,7 +856,7 @@ class QuoteRequestViewSet(viewsets.ModelViewSet):
             )
         qr.status = QuoteStatus.SUBMITTED
         qr.save(update_fields=["status", "updated_at"])
-        return Response(QuoteRequestReadSerializer(qr).data)
+        return Response(QuoteRequestReadSerializer(qr, context={"request": request}).data)
 
     @action(detail=True, methods=["post"], url_path="price")
     def price(self, request, pk=None):
@@ -891,7 +892,7 @@ class QuoteRequestViewSet(viewsets.ModelViewSet):
             qr.items.update(quote=quote)
             qr.status = QuoteStatus.QUOTED
             qr.save(update_fields=["status", "updated_at"])
-        return Response(QuoteRequestReadSerializer(qr).data)
+        return Response(QuoteRequestReadSerializer(qr, context={"request": request}).data)
 
     @action(detail=True, methods=["post"], url_path="send")
     def send(self, request, pk=None):
@@ -906,7 +907,7 @@ class QuoteRequestViewSet(viewsets.ModelViewSet):
             )
         if qr.status == QuoteStatus.SUBMITTED:
             return self.price(request, pk)
-        return Response(QuoteRequestReadSerializer(qr).data)
+        return Response(QuoteRequestReadSerializer(qr, context={"request": request}).data)
 
 
 class CalculatorDraftViewSet(viewsets.ViewSet):
@@ -924,7 +925,7 @@ class CalculatorDraftViewSet(viewsets.ViewSet):
         drafts = QuoteRequest.objects.filter(
             created_by=request.user, status=QuoteStatus.DRAFT
         ).select_related("shop").order_by("-created_at")
-        return Response(QuoteRequestReadSerializer(drafts, many=True).data)
+        return Response(QuoteRequestReadSerializer(drafts, many=True, context={"request": request}).data)
 
     @action(detail=False, methods=["get"], url_path="active")
     def active(self, request):
@@ -943,7 +944,7 @@ class CalculatorDraftViewSet(viewsets.ViewSet):
                 {"detail": "Not a draft."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        return Response(QuoteRequestReadSerializer(draft).data)
+        return Response(QuoteRequestReadSerializer(draft, context={"request": request}).data)
 
     @action(detail=True, methods=["post"], url_path="preview-price")
     def preview_price(self, request, pk=None):
@@ -976,7 +977,7 @@ class CalculatorDraftViewSet(viewsets.ViewSet):
             )
         draft.status = QuoteStatus.SUBMITTED
         draft.save(update_fields=["status", "updated_at"])
-        return Response(QuoteRequestReadSerializer(draft).data)
+        return Response(QuoteRequestReadSerializer(draft, context={"request": request}).data)
 
     @action(detail=True, methods=["get"], url_path="download-pdf")
     def download_pdf(self, request, pk=None):
@@ -1065,6 +1066,199 @@ class QuoteSharePublicView(APIView):
         ).first()
         serializer = QuoteSharePublicSerializer(quote)
         return Response(serializer.data)
+
+
+class PublicQuoteTokenView(APIView):
+    """GET /api/q/<token>/ — the public quote page behind /q/[token].
+
+    Resolves a QuoteShareLink token to a safe, contact-free projection:
+    manager name + verified flag, job spec, client price, ready-by and the
+    quote expiry. Never carries manager (or client) phone/email. States:
+    ok | expired | updated (newer version exists) | accepted, and a generic
+    404 for unknown tokens. UTM/referrer arriving on this visit are stored
+    on the quote request first-touch (fill-blank only).
+    """
+
+    permission_classes = [AllowAny]
+    throttle_classes = [_PublicQuoteThrottle]
+
+    def get(self, request, token):
+        from django.utils import timezone
+
+        # Manager calculator quotes (law 47): hashed-token lookup first.
+        from quotes.manager_calculator_quotes import mark_viewed, public_payload, resolve_public_token
+        from quotes.models import ManagerCalculatorQuote
+
+        calculator_record = resolve_public_token(token)
+        if calculator_record is not None:
+            if calculator_record.status == ManagerCalculatorQuote.Status.DRAFT:
+                response = Response(
+                    {"state": "invalid", "detail": "This link is not valid."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+                response["Cache-Control"] = "private, no-store"
+                return response
+            mark_viewed(calculator_record, actor=request.user if getattr(request.user, "is_authenticated", False) else None)
+            response = Response(public_payload(calculator_record, viewer=getattr(request, "user", None)))
+            response["Cache-Control"] = "private, no-store"
+            return response
+
+        from api.quote_serializers import QuoteShareItemPublicSerializer
+        from api.workflow_serializers import (
+            _client_visible_quote_total,
+            _quote_financial_split_client_total,
+        )
+        from accounts.services.roles import is_broker
+        from jobs.job_codes import job_code as _job_code
+        from quotes.choices import QuoteOfferStatus
+        from quotes.speed_offer import buyer_speed_from_snapshot
+        from quotes.traffic_source import apply_traffic_source, traffic_source_from_request
+
+        generic_invalid = {"state": "invalid", "detail": "This link is not valid."}
+        link = (
+            QuoteShareLink.objects.select_related(
+                "quote__shop",
+                "quote__quote_request",
+                "quote__quote_request__assigned_manager",
+                "quote__created_by",
+            )
+            .filter(token=token)
+            .first()
+        )
+        if link is None:
+            response = Response(generic_invalid, status=status.HTTP_404_NOT_FOUND)
+            response["Cache-Control"] = "private, no-store"
+            return response
+
+        quote = link.quote
+        quote_request = quote.quote_request
+        now = timezone.now()
+
+        # Capture this visit's traffic source (fill-blank; first touch wins).
+        changed = apply_traffic_source(
+            quote_request, traffic_source_from_request(request)
+        )
+        if changed:
+            quote_request.save(update_fields=[*changed, "updated_at"])
+
+        expires_at = quote.expires_at or link.expires_at
+        quote_expired = bool(
+            quote.status == QuoteOfferStatus.EXPIRED
+            or getattr(quote, "client_quote_status", "") == "expired"
+            or (
+                expires_at is not None
+                and expires_at <= now
+                and quote.status != QuoteOfferStatus.ACCEPTED
+            )
+        )
+        link_expired = bool(link.expires_at and link.expires_at <= now)
+
+        newest = (
+            quote_request.quotes.exclude(status=QuoteOfferStatus.PENDING)
+            .order_by("-id")
+            .first()
+        )
+        is_updated = bool(
+            newest
+            and newest.pk != quote.pk
+            and newest.status
+            in {
+                QuoteOfferStatus.SENT,
+                QuoteOfferStatus.REVISED,
+                QuoteOfferStatus.MODIFIED,
+                QuoteOfferStatus.ACCEPTED,
+            }
+        ) or getattr(quote, "client_quote_status", "") == "superseded"
+
+        if link_expired or quote_expired:
+            state = "expired"
+        elif is_updated:
+            state = "updated"
+        elif quote.status == QuoteOfferStatus.ACCEPTED:
+            state = "accepted"
+        else:
+            state = "ok"
+
+        manager = getattr(quote_request, "assigned_manager", None)
+        if manager is None and quote.created_by is not None and is_broker(quote.created_by):
+            manager = quote.created_by
+        manager_name = ""
+        manager_verified = False
+        if manager is not None:
+            profile = UserProfile.objects.filter(user_id=manager.pk).first()
+            if profile is not None:
+                manager_verified = bool(profile.manager_verified)
+                manager_name = str(
+                    getattr(profile, "public_display_name", "") or ""
+                ).strip()
+            manager_name = manager_name or str(getattr(manager, "name", "") or "").strip()
+
+        total = _client_visible_quote_total(
+            quote.total,
+            quote.response_snapshot,
+            client_total=_quote_financial_split_client_total(quote),
+        )
+        speed = buyer_speed_from_snapshot(quote.response_snapshot) if quote.response_snapshot else {}
+        ready_at = getattr(quote, "estimated_ready_at", None) or (speed or {}).get("ready_by")
+        ready_label = (
+            getattr(quote, "human_ready_text", "")
+            or getattr(quote, "turnaround_label", "")
+            or (speed or {}).get("label", "")
+        )
+
+        job = quote_request.managed_jobs.order_by("-id").first()
+        user = getattr(request, "user", None)
+        is_owner = bool(
+            user is not None
+            and getattr(user, "is_authenticated", False)
+            and user.pk
+            in {quote_request.created_by_id, quote_request.on_behalf_of_id}
+        )
+        payment_id = None
+        payment_status = ""
+        if is_owner and quote.status == QuoteOfferStatus.ACCEPTED:
+            from payments.models import Payment
+
+            payment = Payment.objects.filter(quote=quote).order_by("-id").first()
+            if payment is not None:
+                payment_id = payment.id
+                payment_status = payment.status
+
+        try:
+            from quotes.artwork_review import payment_block_reason
+
+            artwork_block_reason = payment_block_reason(quote_request)
+        except Exception:  # pragma: no cover - never fail the public page on this
+            artwork_block_reason = ""
+
+        payload = {
+            "state": state,
+            "quote_id": quote.id,
+            "quote_request_id": quote_request.id,
+            "reference": quote.quote_reference or "",
+            "manager_name": manager_name,
+            "manager_verified": manager_verified,
+            "items": QuoteShareItemPublicSerializer(
+                quote.items.select_related("product", "paper").prefetch_related(
+                    "finishings__finishing_rate"
+                ),
+                many=True,
+            ).data,
+            "price": {"amount": str(total) if total is not None else None, "currency": "KES"},
+            "ready_at": ready_at.isoformat() if hasattr(ready_at, "isoformat") else (ready_at or None),
+            "ready_label": ready_label or "",
+            "expires_at": expires_at.isoformat() if expires_at else None,
+            "job_code": _job_code(job) if job is not None else "",
+            "payment_id": payment_id,
+            "payment_status": payment_status,
+            "artwork_block_reason": artwork_block_reason or "",
+        }
+        if state == "updated" and newest is not None and newest.pk != quote.pk:
+            newest_link = newest.share_links.order_by("-id").first()
+            payload["new_token"] = newest_link.token if newest_link is not None else ""
+        response = Response(payload)
+        response["Cache-Control"] = "private, no-store"
+        return response
 
 
 # ---------------------------------------------------------------------------
@@ -1535,10 +1729,17 @@ class CalculatorDraftItemRequestQuoteView(APIView):
         if draft.created_by_id != request.user.id:
             return Response({"detail": "Not your quote request."}, status=status.HTTP_403_FORBIDDEN)
         try:
-            created_request = send_quote_request_item_to_shop(draft=draft, item=item, user=request.user)
+            from quotes.traffic_source import traffic_source_from_request
+
+            created_request = send_quote_request_item_to_shop(
+                draft=draft,
+                item=item,
+                user=request.user,
+                traffic_source=traffic_source_from_request(request),
+            )
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        return Response(QuoteRequestReadSerializer(created_request).data, status=status.HTTP_201_CREATED)
+        return Response(QuoteRequestReadSerializer(created_request, context={"request": request}).data, status=status.HTTP_201_CREATED)
 
 
 class CalculatorDraftItemAttachmentViewSet(viewsets.ModelViewSet):

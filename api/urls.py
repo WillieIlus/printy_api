@@ -4,7 +4,7 @@ API URL configuration with DRF routers.
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 
-from . import account_admin_views, admin_ops_views, dashboard_views, job_messaging_views, manager_views, payment_views, pricing_views, public_matching_views, quote_views, speed_views, views, workflow_views
+from . import account_admin_views, admin_ops_views, dashboard_views, job_messaging_views, manager_money_views, manager_quote_views, manager_views, payment_views, pricing_views, public_matching_views, quote_views, speed_views, views, workflow_views
 from .workflow_views import GuestQuoteRequestView
 from .seo_views import (
     SEOProductDetailView,
@@ -381,6 +381,17 @@ urlpatterns = [
     path("track/<str:code>/", JobTrackView.as_view(), name="job-track"),
     path("public/job/<str:token>/", PublicJobView.as_view(), name="public-job"),
     path("share/<str:token>/", views.QuoteSharePublicView.as_view(), name="quote-share-public"),
+    path("q/<str:token>/", views.PublicQuoteTokenView.as_view(), name="public-quote-token"),
+    path("q/<str:token>/accept/", manager_quote_views.PublicCalculatorQuoteAcceptView.as_view(), name="public-quote-token-accept"),
+    path("manager-quotes/", manager_quote_views.ManagerCalculatorQuoteCreateView.as_view(), name="manager-calculator-quote-create"),
+    path("manager-quotes/<int:pk>/", manager_quote_views.ManagerCalculatorQuoteDetailView.as_view(), name="manager-calculator-quote-detail"),
+    path("manager-quotes/<int:pk>/send/", manager_quote_views.ManagerCalculatorQuoteSendView.as_view(), name="manager-calculator-quote-send"),
+    path("manager-quotes/<int:pk>/resend/", manager_quote_views.ManagerCalculatorQuoteResendView.as_view(), name="manager-calculator-quote-resend"),
+    path("manager-quotes/<int:pk>/revise/", manager_quote_views.ManagerCalculatorQuoteReviseView.as_view(), name="manager-calculator-quote-revise"),
+    path("manager-money/summary/", manager_money_views.ManagerMoneySummaryView.as_view(), name="manager-money-summary"),
+    path("manager-money/preview/", manager_money_views.ManagerMoneyPreviewView.as_view(), name="manager-money-preview"),
+    path("manager-money/jobs/<int:pk>/", manager_money_views.ManagerJobMoneyView.as_view(), name="manager-money-job"),
+    path("manager-money/quotes/<int:pk>/", manager_money_views.ManagerQuoteMoneyView.as_view(), name="manager-money-quote"),
     # Profile (User as Profile)
     path("users/me/", views.UserMeCompatView.as_view(), name="user-me-compat"),
     path("profiles/me/", views.ProfileMeView.as_view(), name="profile-me"),

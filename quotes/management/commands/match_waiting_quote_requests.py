@@ -31,6 +31,7 @@ from accounts.services.system_accounts import (
 from notifications.models import Notification
 from notifications.services import notify_quote_event
 from quotes.choices import QuoteStatus
+from quotes.manager_alerts import notify_manager_of_assignment
 from quotes.models import QuoteRequest
 
 
@@ -252,6 +253,8 @@ class Command(BaseCommand):
                         object_type="quote_request",
                         object_id=quote_request.id,
                     )
+                    # LAW 42-44: email (EmailOutbox) + SMS to the new manager.
+                    notify_manager_of_assignment(quote_request)
                     buyer = quote_request.on_behalf_of or quote_request.created_by
                     if buyer is not None:
                         notify_quote_event(

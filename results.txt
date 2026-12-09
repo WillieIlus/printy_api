@@ -3575,3 +3575,18 @@ waiting requests to the only available manager (38). The current code only
 processes requests explicitly marked needs_manager_match, caps one manager at
 3 per run, and leaves legacy rows alone unless support passes
 --include-unassigned (optionally with --request-id).
+
+==============================================================================
+MAIN GOAL: manager calculator quote -> own client, end to end
+Branch: fix/remaining-backend-qa
+
+- Fixed the email gap: _send_quote_email used to leave the EmailOutbox row
+  unsent (no process_email_outbox timer exists). It now auto-sends on commit
+  through _auto_send_email_outbox_entry, so Printy's SMTP delivers it.
+- Public /q/<token> accept surface unchanged; anonymous view stays contact-free.
+- Added api/test_manager_quote_flow_e2e.py, which walks points 1-6: pricing +
+  markup, send, real email, WhatsApp share text, anonymous view, authenticated
+  accept, manager artwork-holds confirmation, STK push, M-Pesa callback, paid.
+- Public throttle now derives from TrustedIdentMixin (audit test).
+- New models listed in docs/CANONICAL_MODELS.md.
+- Full API suite: 2114 tests, OK (2 skipped).

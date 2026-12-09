@@ -27,6 +27,13 @@ from accounts.services.roles import (
     resolve_user_roles,
 )
 from accounts.services.capabilities import has_capability
+from accounts.services.client_visibility import (
+    client_first_name,
+    client_user_for_quote_request,
+    first_name_from_text,
+    is_paid_job,
+    manager_can_see_client_identity,
+)
 from accounts.models import UserProfile
 from api.services.admin_dashboard import build_admin_dashboard_payload
 from api.visibility import project_shop_identity, projection_role_for_request, scrub_response_for_role
@@ -42,6 +49,7 @@ from notifications.services import notify_quote_event
 from jobs.file_services import managed_job_artwork_state, notify_missing_artwork
 from pricing.models import FinishingRate, PrintingRate
 from pricing.services.fee_waiver import fee_waived_for_quote_request
+from pricing.services.manager_money import is_test_job
 from pricing.services.platform_fee_policy import calculate_financial_split, create_quote_financial_split
 from pricing.services.production_cost_calculator import calculate_client_price_with_waste_setup_and_quantity_tier
 from jobs.settlement_compat import get_financial_split_for_job
@@ -160,6 +168,7 @@ def _partner_client_payload(
     is_offline: bool = False,
     status: str = "",
     invite=None,
+    visible=None,
 ) -> dict[str, object]:
     display_name = name or getattr(client_user, "name", "") or getattr(client_user, "email", "") or phone or "Client"
     client_email = email or getattr(client_user, "email", "") or ""
@@ -167,6 +176,13 @@ def _partner_client_payload(
     if not client_phone and client_user is not None:
         profile = getattr(client_user, "profile", None)
         client_phone = getattr(profile, "phone", "") or ""
+    # LAW 37-41: visible=False is the manager list/detail projection - first
+    # name only, contact blank. visible=None keeps the legacy full payload
+    # for internal resolution and manager-supplied create responses.
+    if visible is False:
+        display_name = client_first_name(name, client_user, display_name)
+        client_email = ""
+        client_phone = ""
     payload = {
         "id": getattr(client_user, "id", None),
         "client_id": getattr(client_user, "id", None),
@@ -187,6 +203,31 @@ def _partner_client_payload(
         payload["claim_url"] = build_invite_claim_url(invite)
         payload["expires_at"] = invite.expires_at.isoformat() if invite.expires_at else None
     return payload
+
+def _project_resolved_client_payload(payload, *, manager, supplied_name="", supplied_email="", supplied_phone=""):
+    """LAW 37-41 projection for a resolved-client response payload.
+
+    Values the manager supplied on this very request stay as supplied (they
+    typed them); stored values for an existing account surface only when
+    entitled (escrow/origin, law 38-39), otherwise first name / blank.
+    """
+    result = dict(payload)
+    client_id = result.get("client_id") or result.get("id")
+    resolved_user = None
+    if client_id:
+        resolved_user = get_user_model().objects.filter(id=client_id).first()
+    # A brand-new invite/offline payload has no stored account behind it: the
+    # manager captured these contacts directly (law 39).
+    manager_added = resolved_user is None
+    visible = manager_added or manager_can_see_client_identity(manager, client_user=resolved_user)
+    if not str(supplied_name or "").strip() and not visible:
+        result["name"] = first_name_from_text(result.get("name"))
+    if not str(supplied_email or "").strip() and not visible:
+        result["email"] = ""
+    if not str(supplied_phone or "").strip() and not visible:
+        result["phone"] = ""
+    return result
+
 
 def _normalize_phone(value: str) -> str:
     """One shared Kenyan normalizer for every dashboard/client row."""
@@ -234,6 +275,29 @@ def _dashboard_sides(value) -> str:
 def _dashboard_color_mode(value) -> str:
     raw = str(value or "").strip().lower()
     return "black_only" if raw in {"black", "black_only", "mono", "monochrome", "bw"} else "full_color"
+
+
+def _manager_job_client_name(job, manager) -> str:
+    """Client name for a manager: full only once paid into escrow / origin."""
+    client = getattr(job, "client", None)
+    if is_paid_job(job) or manager_can_see_client_identity(manager, client_user=client, job=job):
+        return getattr(client, "name", "") or getattr(client, "email", "") or "Client"
+    request = getattr(job, "source_quote_request", None)
+    return client_first_name(
+        client,
+        getattr(request, "customer_name", "") if request is not None else "",
+    )
+
+
+def _manager_quote_client_name(quote_request, manager) -> str:
+    """Client name for a manager on a quote: full only once paid / origin."""
+    if manager_can_see_client_identity(
+        manager,
+        client_user=client_user_for_quote_request(quote_request),
+        quote_request=quote_request,
+    ):
+        return quote_request.customer_name or "Client"
+    return first_name_from_text(quote_request.customer_name)
 
 
 def _quote_request_reference(quote_request: QuoteRequest | None) -> str:
@@ -463,7 +527,7 @@ class PartnerDashboardHomeView(BaseDashboardHomeView):
                 "status": job.status,
                 "payment_status": job.payment_status,
                 "assignment_status": job.assignment_status,
-                "client_name": getattr(job.client, "name", "") or getattr(job.client, "email", "") or "Client",
+                "client_name": _manager_job_client_name(job, request.user),
                 "client_total": str(job.client_total) if job.client_total is not None else None,
                 "assigned_shop_name": getattr(job.assigned_shop, "name", "") or "Awaiting assignment",
             }
@@ -475,7 +539,7 @@ class PartnerDashboardHomeView(BaseDashboardHomeView):
                 "reference": _quote_request_reference(quote_request),
                 "quote_request_reference": _quote_request_reference(quote_request),
                 "status": quote_request.status,
-                "customer_name": quote_request.customer_name or "Client",
+                "customer_name": _manager_quote_client_name(quote_request, request.user),
                 "shop_name": getattr(quote_request.shop, "name", "") or "Awaiting production match",
             }
             for quote_request in quote_requests[:8]
@@ -1078,7 +1142,19 @@ class BaseRoleDetailView(BaseDashboardHomeView):
             ),
             "has_response": latest_response is not None,
             "quote_sent_at": getattr(latest_response, "sent_at", None) if latest_response is not None else None,
-            "customer_name": quote_request.customer_name or "Client",
+            # LAW 37-41: a manager sees first name only until escrow/origin;
+            # the owning client (client_view) keeps their own full name.
+            "customer_name": (
+                (quote_request.customer_name or "Client")
+                if client_view or not (
+                    request is not None
+                    and CANONICAL_PARTNER_ROLE in set(resolve_user_roles(getattr(request, "user", None)))
+                )
+                else _manager_quote_client_name(
+                    quote_request,
+                    getattr(request, "user", None),
+                )
+            ),
             "shop_name": (
                 (getattr(quote_request.shop, "name", "") or "Awaiting production match")
                 if not client_view
@@ -1195,10 +1271,15 @@ class BaseRoleDetailView(BaseDashboardHomeView):
                 action = str(timing.get("next_action") or "").strip()
                 timing["next_action"] = _BUYER_NEXT_ACTION.get(action.lower(), action)
         if role == CANONICAL_PARTNER_ROLE:
-            row["client_name"] = getattr(job.client, "name", "") or getattr(job.client, "email", "") or "Client"
+            # LAW 37-41: first name only until this job is paid into escrow
+            # or the client is this manager's origin client. _job_row has no
+            # request; the job's broker is the partner viewer by construction
+            # of the partner job queryset, so project against them.
+            row["client_name"] = _manager_job_client_name(job, getattr(job, "broker", None))
             row["assigned_shop_id"] = job.assigned_shop_id
             row["assigned_shop_name"] = getattr(job.assigned_shop, "name", "") or "Awaiting assignment"
             row["payout_hold"] = bool(job.payout_hold)
+            row["is_test_job"] = is_test_job(job)
             row["is_late"] = bool(job.is_late)
             row["lateness_minutes"] = job.lateness_minutes
         if role == CANONICAL_PRODUCTION_ROLE:
@@ -1391,9 +1472,21 @@ class PartnerQuoteListDetailView(ManagerCapablePartnerQuoteView):
             latest_response = quote_request.quotes.exclude(status=Quote.PENDING).select_related("shop").order_by("-created_at", "-id").first()
             payload = self._quote_row(quote_request, request=request)
             payload.update(read_fields(mark_read(viewer=request.user, item_type=READ_STATE_QUOTE_REQUEST, item_id=quote_request.id)))
-            payload["client_name"] = quote_request.customer_name or getattr(quote_request.on_behalf_of, "name", "") or "Client"
-            payload["client_email"] = quote_request.customer_email or getattr(quote_request.on_behalf_of, "email", "")
-            payload["client_phone"] = quote_request.customer_phone
+            # LAW 37-41: contact/full name only once paid into escrow or for
+            # this manager's origin client; otherwise first name only.
+            _client_visible = manager_can_see_client_identity(
+                request.user,
+                client_user=client_user_for_quote_request(quote_request),
+                quote_request=quote_request,
+            )
+            if _client_visible:
+                payload["client_name"] = quote_request.customer_name or getattr(quote_request.on_behalf_of, "name", "") or "Client"
+                payload["client_email"] = quote_request.customer_email or getattr(quote_request.on_behalf_of, "email", "")
+                payload["client_phone"] = quote_request.customer_phone
+            else:
+                payload["client_name"] = _manager_quote_client_name(quote_request, request.user)
+                payload["client_email"] = ""
+                payload["client_phone"] = ""
             payload["on_behalf_of_user_id"] = quote_request.on_behalf_of_id
             payload["latest_response"] = QuoteResponseReadSerializer(latest_response, context={"request": request}).data if latest_response else None
             managed_job = quote_request.managed_jobs.select_related("assigned_shop").order_by("-id").first()
@@ -1962,13 +2055,27 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
                 except ValueError as exc:
                     return Response({"detail": str(exc)}, status=502)
                 payment.refresh_from_db()
+                # LAW 37-41: Printy pushes the STK itself; the response only
+                # echoes the phone when this manager supplied/captured it on
+                # this request (or a manager-created pending client). A phone
+                # merely stored on a client-created request stays server-side.
+                _manager_supplied_phone = bool(
+                    str(request.data.get("phone_number") or request.data.get("client_phone") or "").strip()
+                ) or (
+                    bool(pending_client.get("phone"))
+                    and quote_request.created_by_manager_id == request.user.id
+                ) or (
+                    bool(pending_client.get("phone"))
+                    and quote_request.created_by_id == request.user.id
+                    and quote_request.on_behalf_of_id is None
+                )
                 payment_payload = {
                     "id": payment.id,
                     "status": payment.status,
                     "amount": str(payment.amount),
                     "currency": payment.currency,
                     "method": payment.method,
-                    "payer_phone": payment.payer_phone,
+                    "payer_phone": payment.payer_phone if _manager_supplied_phone else "",
                     # The manager sending the quote is not the payer: no Daraja
                     # identifiers here (audit #1).
                     "stk_request_id": stk_request.id,
@@ -2054,13 +2161,22 @@ class PartnerQuoteAttachClientView(BaseRoleDetailView):
                 "updated_at",
             ]
         )
+        # LAW 37-41: selecting an existing client by id does not unlock their
+        # contact details; only values supplied here or escrow/origin do.
+        projected = _project_resolved_client_payload(
+            payload,
+            manager=request.user,
+            supplied_name=serializer.validated_data.get("client_name", ""),
+            supplied_email=serializer.validated_data.get("client_email", ""),
+            supplied_phone=serializer.validated_data.get("client_phone", ""),
+        )
         return Response(
             {
                 "quote_request_id": quote_request.id,
                 "client_id": payload["client_id"],
-                "client_name": payload["name"],
-                "client_email": payload["email"],
-                "client_phone": payload["phone"],
+                "client_name": projected["name"],
+                "client_email": projected["email"],
+                "client_phone": projected["phone"],
                 "client_company": payload["company"],
                 "status": payload.get("status", ""),
                 "claim_url": payload.get("claim_url"),
@@ -2593,15 +2709,30 @@ class PartnerClientListView(BaseRoleDetailView):
         for quote_request in quote_requests:
             snapshot = quote_request.request_snapshot if isinstance(quote_request.request_snapshot, dict) else {}
             pending_client = snapshot.get("pending_client") if isinstance(snapshot.get("pending_client"), dict) else {}
+            raw_phone = _normalize_phone(pending_client.get("phone") or quote_request.customer_phone or "")
+            raw_email = str(pending_client.get("email") or quote_request.customer_email or "").strip().lower()
+            # LAW 37-41: manager-captured offline contacts stay visible to the
+            # capturing manager; an existing account is visible only under
+            # escrow/origin (law 38-39).
+            visible = (
+                True
+                if quote_request.on_behalf_of_id is None
+                else manager_can_see_client_identity(
+                    request.user,
+                    client_user=quote_request.on_behalf_of,
+                    quote_request=quote_request,
+                )
+            )
             row = _partner_client_payload(
                 client_user=quote_request.on_behalf_of,
                 name=str(pending_client.get("name") or quote_request.customer_name or "").strip(),
-                phone=_normalize_phone(pending_client.get("phone") or quote_request.customer_phone or ""),
-                email=str(pending_client.get("email") or quote_request.customer_email or "").strip().lower(),
+                phone=raw_phone,
+                email=raw_email,
                 company=str(pending_client.get("company") or "").strip(),
                 is_offline=quote_request.on_behalf_of_id is None,
+                visible=visible,
             )
-            key = (row.get("client_id"), str(row.get("phone") or ""), str(row.get("email") or ""))
+            key = (row.get("client_id"), raw_phone, raw_email)
             if key in seen or not (row.get("client_id") or row.get("phone") or row.get("email") or row.get("name")):
                 continue
             seen.add(key)
@@ -2635,6 +2766,9 @@ class PartnerClientListView(BaseRoleDetailView):
                     is_offline=client_user is None,
                     status="invite_pending" if client_user is None else "linked",
                     invite=invite if client_user is None else None,
+                    # LAW 39: invites this manager created are clients they
+                    # added directly - visible to this manager (law 1-3).
+                    visible=True,
                 )
             )
         return rows
@@ -2657,7 +2791,12 @@ class PartnerClientListView(BaseRoleDetailView):
                 | Q(username__icontains=search)
             )
         for user in user_queryset.order_by("name", "email", "id")[:25]:
-            row = _partner_client_payload(client_user=user)
+            # LAW 37-41: first name only until escrow with this manager or
+            # this manager is the client's origin (law 38-39).
+            row = _partner_client_payload(
+                client_user=user,
+                visible=manager_can_see_client_identity(request.user, client_user=user),
+            )
             if not any(existing.get("client_id") == row.get("client_id") for existing in rows):
                 rows.append(row)
         if search:
@@ -2681,7 +2820,16 @@ class PartnerClientListView(BaseRoleDetailView):
             )
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=400)
-        return Response(payload, status=201)
+        return Response(
+            _project_resolved_client_payload(
+                payload,
+                manager=request.user,
+                supplied_name=serializer.validated_data.get("name", ""),
+                supplied_email=serializer.validated_data.get("email", ""),
+                supplied_phone=serializer.validated_data.get("phone", ""),
+            ),
+            status=201,
+        )
 
 class PartnerProductionShopListView(BaseRoleDetailView):
     dashboard_role = "partner"

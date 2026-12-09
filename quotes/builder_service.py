@@ -8,6 +8,7 @@ from notifications.models import Notification
 from notifications.services import notify
 from quotes.choices import QuoteStatus
 from quotes.models import QuoteItem, QuoteItemAttachment, QuoteItemFinishing, QuoteRequest, QuoteRequestMessage
+from quotes.traffic_source import TRAFFIC_SOURCE_FIELDS, merge_traffic_sources, traffic_source_kwargs
 
 
 def _build_reference(prefix: str, instance_id: int) -> str:
@@ -15,30 +16,40 @@ def _build_reference(prefix: str, instance_id: int) -> str:
 
 
 def _clone_quote_item_to_request(*, source_item: QuoteItem, quote_request: QuoteRequest) -> QuoteItem:
+    # Copy only fields QuoteItem still has (e.g. ``material`` was removed);
+    # this legacy path referenced several since-deleted fields.
+    _item_fields = {field.name for field in QuoteItem._meta.get_fields() if field.concrete}
+    _clone_candidates = {
+        name: getattr(source_item, name, None)
+        for name in (
+            "item_type",
+            "title",
+            "spec_text",
+            "has_artwork",
+            "product",
+            "quantity",
+            "pricing_mode",
+            "paper",
+            "material",
+            "chosen_width_mm",
+            "chosen_height_mm",
+            "sides",
+            "color_mode",
+            "machine",
+            "special_instructions",
+            "unit_price",
+            "line_total",
+            "pricing_snapshot",
+            "pricing_locked_at",
+            "item_spec_snapshot",
+            "needs_review",
+        )
+        if name in _item_fields
+    }
     cloned_item = QuoteItem.objects.create(
         quote_request=quote_request,
         quote=None,
-        item_type=source_item.item_type,
-        title=source_item.title,
-        spec_text=source_item.spec_text,
-        has_artwork=source_item.has_artwork,
-        product=source_item.product,
-        quantity=source_item.quantity,
-        pricing_mode=source_item.pricing_mode,
-        paper=source_item.paper,
-        material=source_item.material,
-        chosen_width_mm=source_item.chosen_width_mm,
-        chosen_height_mm=source_item.chosen_height_mm,
-        sides=source_item.sides,
-        color_mode=source_item.color_mode,
-        machine=source_item.machine,
-        special_instructions=source_item.special_instructions,
-        unit_price=source_item.unit_price,
-        line_total=source_item.line_total,
-        pricing_snapshot=source_item.pricing_snapshot,
-        pricing_locked_at=source_item.pricing_locked_at,
-        item_spec_snapshot=source_item.item_spec_snapshot,
-        needs_review=source_item.needs_review,
+        **_clone_candidates,
     )
     QuoteItemFinishing.objects.bulk_create(
         [
@@ -67,7 +78,7 @@ def _clone_quote_item_to_request(*, source_item: QuoteItem, quote_request: Quote
     return cloned_item
 
 
-def send_quote_request_item_to_shop(*, draft: QuoteRequest, item: QuoteItem, user) -> QuoteRequest:
+def send_quote_request_item_to_shop(*, draft: QuoteRequest, item: QuoteItem, user, traffic_source: dict | None = None) -> QuoteRequest:
     if draft.created_by_id != user.id:
         raise ValueError("You do not own this quote draft.")
     if draft.status != QuoteStatus.DRAFT:
@@ -78,6 +89,15 @@ def send_quote_request_item_to_shop(*, draft: QuoteRequest, item: QuoteItem, use
         raise ValueError("client_id is required for partner quote requests.")
 
     with transaction.atomic():
+        # Legacy draft fields (customer_inquiry/customer/delivery_location/
+        # calculator_draft_file) no longer exist on QuoteRequest; only pass
+        # kwargs for fields the model still has so this path can run at all.
+        _existing_fields = {field.name for field in QuoteRequest._meta.get_fields()}
+        _legacy_kwargs = {
+            name: getattr(draft, name)
+            for name in ("customer_inquiry", "customer", "delivery_location", "calculator_draft_file")
+            if name in _existing_fields
+        }
         single_request = QuoteRequest.objects.create(
             shop=draft.shop,
             created_by=user,
@@ -87,13 +107,17 @@ def send_quote_request_item_to_shop(*, draft: QuoteRequest, item: QuoteItem, use
             customer_phone=draft.customer_phone,
             status=QuoteStatus.SUBMITTED,
             notes=draft.notes,
-            customer_inquiry=draft.customer_inquiry,
-            customer=draft.customer,
             delivery_address=draft.delivery_address,
-            delivery_location=draft.delivery_location,
             delivery_preference=draft.delivery_preference,
-            calculator_draft_file=draft.calculator_draft_file,
             source_draft=draft.source_draft,
+            **_legacy_kwargs,
+            # Traffic source inherits the draft request's first-touch attribution.
+            **traffic_source_kwargs(
+                merge_traffic_sources(
+                    {field: getattr(draft, field, "") for field in TRAFFIC_SOURCE_FIELDS},
+                    traffic_source,
+                )
+            ),
             request_snapshot={
                 "source": "single_item_submit",
                 "source_draft_id": draft.id,

@@ -110,13 +110,116 @@ class StubMessagingProvider(MessagingProvider):
         return DeliveryResult(ok=True, provider=self.name, queued=True)
 
 
+class AfricaTalkingMessagingProvider(MessagingProvider):
+    """Africa's Talking SMS (law 43) - the Kenya provider behind the abstraction.
+
+    Bulk endpoint: POST {host}/version1/messaging/bulk with an ``apiKey``
+    header and JSON ``{username, senderId, message, phoneNumbers[]}``; a
+    recipient is accepted when its ``statusCode`` is 101. The sender ID must
+    be a registered alphanumeric/short code for Kenya. Sandbox uses
+    ``username="sandbox"`` credentials against the sandbox host in tests.
+    The HTTP callable is injectable for tests; the default uses urllib.
+    """
+
+    name = "africastalking"
+
+    def __init__(self, *, username=None, api_key=None, sender_id=None, environment=None, http_post=None):
+        self.username = str(
+            username if username is not None else getattr(settings, "AFRICAS_TALKING_USERNAME", "")
+        ).strip()
+        self.api_key = str(
+            api_key if api_key is not None else getattr(settings, "AFRICAS_TALKING_API_KEY", "")
+        ).strip()
+        self.sender_id = str(
+            sender_id if sender_id is not None else getattr(settings, "AFRICAS_TALKING_SENDER_ID", "")
+        ).strip()
+        env = str(
+            environment if environment is not None else getattr(settings, "AFRICAS_TALKING_ENV", "live")
+        ).strip().lower()
+        host = (
+            "https://api.sandbox.africastalking.com"
+            if env == "sandbox"
+            else "https://api.africastalking.com"
+        )
+        self.url = f"{host}/version1/messaging/bulk"
+        self._http_post = http_post or self._urllib_post
+
+    @staticmethod
+    def _urllib_post(url, *, json_payload, headers, timeout=10):
+        import json as _json
+        import urllib.error
+        import urllib.request
+
+        request = urllib.request.Request(
+            url,
+            data=_json.dumps(json_payload).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return response.status, _json.loads(response.read().decode("utf-8") or "{}")
+        except urllib.error.HTTPError as exc:
+            try:
+                body = _json.loads(exc.read().decode("utf-8") or "{}")
+            except Exception:
+                body = {}
+            return exc.code, body
+
+    def send(self, *, recipient: str, body: str, channel: str) -> DeliveryResult:
+        if channel != MessageDelivery.Channel.SMS:
+            return DeliveryResult(
+                ok=False, provider=self.name, error=f"Africa's Talking provider does not support channel {channel!r}."
+            )
+        if not self.username or not self.api_key or not self.sender_id:
+            return DeliveryResult(
+                ok=False,
+                provider=self.name,
+                error=(
+                    "Africa's Talking is not configured (username, API key and "
+                    "registered sender ID are required); the message was not sent."
+                ),
+            )
+        payload = {
+            "username": self.username,
+            "senderId": self.sender_id,
+            "message": body,
+            "phoneNumbers": [recipient],
+        }
+        headers = {
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "apiKey": self.api_key,
+        }
+        try:
+            _status, data = self._http_post(self.url, json_payload=payload, headers=headers)
+        except Exception as exc:  # provider failure is recorded, never raised
+            return DeliveryResult(ok=False, provider=self.name, error=str(exc)[:255])
+        recipients = (((data or {}).get("SMSMessageData") or {}).get("Recipients") or [])
+        first = recipients[0] if recipients else {}
+        if str(first.get("statusCode")) == "101":
+            return DeliveryResult(
+                ok=True,
+                provider=self.name,
+                message_id=str(first.get("messageId") or ""),
+            )
+        detail = first.get("status") or (data or {}).get("SMSMessageData", {}).get("Message") or "rejected"
+        return DeliveryResult(
+            ok=False,
+            provider=self.name,
+            error=f"Africa's Talking rejected the SMS ({first.get('statusCode') or 'no-status'}): {detail}"[:255],
+        )
+
+
 def get_provider() -> MessagingProvider:
-    """Return the configured provider. Only the stub exists today."""
+    """Return the configured provider (law 43): Africa's Talking or the stub."""
     configured = str(getattr(settings, "MESSAGE_PROVIDER", "stub") or "stub").strip().lower()
-    # Only the stub is implemented; any other name still resolves to the stub so
-    # the absence of a real provider is explicit at call time, never silent.
+    if configured == "africastalking":
+        return AfricaTalkingMessagingProvider()
     if configured == "stub":
         return StubMessagingProvider()
+    # Any other name resolves to the stub so the absence of a real provider
+    # is explicit at call time (FAILED in production), never silent.
     logger.warning("Unknown MESSAGE_PROVIDER %r; falling back to the logging stub.", configured)
     return StubMessagingProvider()
 
@@ -213,6 +316,7 @@ def send_client_message(
 
 
 __all__ = [
+    "AfricaTalkingMessagingProvider",
     "DeliveryResult",
     "MessagingProvider",
     "StubMessagingProvider",

@@ -24,6 +24,11 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable
 
+from accounts.services.client_visibility import (
+    client_user_for_quote_request,
+    first_name_from_text,
+    manager_can_see_client_identity,
+)
 from accounts.services.roles import (
     CANONICAL_CLIENT_ROLE,
     CANONICAL_PARTNER_ROLE,
@@ -411,13 +416,29 @@ def _is_placeholder(value: Any) -> bool:
     return value in (None, "", "your print partner")
 
 
+def _manager_client_label(ctx: RenderContext, client_name: Any) -> str:
+    """LAW 37-41: manager copies carry first name only until escrow/origin."""
+    if ctx.viewer == VIEWER_ADMIN:
+        return str(client_name or "")
+    entity = ctx.entity
+    quote_request = entity if entity is not None and entity.__class__.__name__ == "QuoteRequest" else getattr(entity, "quote_request", None)
+    if manager_can_see_client_identity(
+        ctx.user,
+        client_user=client_user_for_quote_request(quote_request) if quote_request else None,
+        quote_request=quote_request,
+        job=entity if entity is not None and entity.__class__.__name__ == "ManagedJob" else None,
+    ):
+        return str(client_name or "")
+    return first_name_from_text(str(client_name or ""))
+
+
 def _render_new_request(ctx: RenderContext) -> dict[str, Any] | None:
     request_id = ctx.param("request_id") or ctx.notification.object_id
     client_name = ctx.param("client_name") or _client_name(ctx.entity)
     body = [segment(f"Request #{request_id}", bold=True)]
     # Audit #3b: printers never see the client's identity.
     if client_name and ctx.viewer in {VIEWER_MANAGER, VIEWER_ADMIN}:
-        body.append(segment(f" from {client_name}"))
+        body.append(segment(f" from {_manager_client_label(ctx, client_name)}"))
     body.append(segment(". Review and send a quote."))
     return {
         "title": ctx.t("new_request.title", "New quote request"),
@@ -444,6 +465,8 @@ def _render_clarification(ctx: RenderContext) -> dict[str, Any] | None:
     client_name = ctx.param("client_name") or _client_name(ctx.entity) or "The client"
     if ctx.viewer == VIEWER_SHOP:
         client_name = "The client"  # Audit #3b: printers never see client identity.
+    elif ctx.viewer == VIEWER_MANAGER:
+        client_name = _manager_client_label(ctx, client_name)
     return {
         "title": ctx.t("clarification.title", "Client replied"),
         "body": [segment(client_name, bold=True), segment(f" replied to request #{request_id}.")],

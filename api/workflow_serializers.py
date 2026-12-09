@@ -6,6 +6,12 @@ from catalog.models import Product
 from inventory.models import Machine, Paper
 from pricing.models import FinishingRate
 from api.size_utils import normalize_size_payload, validate_size_selection
+from accounts.services.client_visibility import (
+    client_user_for_quote_request,
+    first_name_from_text,
+    manager_can_see_client_identity,
+    scrub_client_pii,
+)
 from api.visibility import (
     BUYER_ANONYMOUS_FORBIDDEN_RESPONSE_KEYS,
     CLIENT_ACTOR,
@@ -1247,12 +1253,35 @@ class QuoteRequestReadSerializer(serializers.ModelSerializer):
         if actor == CLIENT_ACTOR:
             for key in ("shop", "created_by", "source_draft"):
                 data.pop(key, None)
+        # LAW 37-41: default deny. Only ops, the owning client, or a manager
+        # entitled under escrow/origin (law 38-39) sees full client contact.
+        if actor != OPS_ACTOR:
+            user = getattr(request, "user", None)
+            is_owning_client = actor == CLIENT_ACTOR and getattr(user, "id", None) in {
+                getattr(instance, "created_by_id", None),
+                getattr(instance, "on_behalf_of_id", None),
+            }
+            visible = is_owning_client or (
+                actor == PARTNER_ACTOR
+                and manager_can_see_client_identity(
+                    user,
+                    client_user=client_user_for_quote_request(instance),
+                    quote_request=instance,
+                )
+            )
+            if not visible:
+                if "customer_name" in data:
+                    data["customer_name"] = first_name_from_text(data.get("customer_name"))
+                data["customer_email"] = ""
+                data["customer_phone"] = ""
+                if isinstance(data.get("request_snapshot"), dict):
+                    data["request_snapshot"] = scrub_client_pii(data["request_snapshot"], visible=False)
         return data
 
     def get_latest_response(self, obj):
         request = self.context.get("request")
         actor = resolve_actor(getattr(request, "user", None))
-        
+
         latest = obj.get_latest_response()
         if not latest:
             return None
@@ -1336,7 +1365,31 @@ class DashboardQuoteRequestSummarySerializer(serializers.ModelSerializer):
         if actor == CLIENT_ACTOR:
             data.pop("shop", None)
         if actor == SHOP_ACTOR:
+            # Law 31/printer: never client identity (keys removed entirely).
             data = strip_forbidden_keys(data, SHOP_ACTOR)
+            return data
+        # LAW 37-41: default deny for partner/public viewers.
+        if actor != OPS_ACTOR:
+            user = getattr(request, "user", None)
+            is_owning_client = actor == CLIENT_ACTOR and getattr(user, "id", None) in {
+                getattr(instance, "created_by_id", None),
+                getattr(instance, "on_behalf_of_id", None),
+            }
+            visible = is_owning_client or (
+                actor == PARTNER_ACTOR
+                and manager_can_see_client_identity(
+                    user,
+                    client_user=client_user_for_quote_request(instance),
+                    quote_request=instance,
+                )
+            )
+            if not visible:
+                if "customer_name" in data:
+                    data["customer_name"] = first_name_from_text(data.get("customer_name"))
+                data["customer_email"] = ""
+                data["customer_phone"] = ""
+                if isinstance(data.get("request_snapshot"), dict):
+                    data["request_snapshot"] = scrub_client_pii(data["request_snapshot"], visible=False)
         return data
 
     def get_latest_response(self, obj):
@@ -2108,6 +2161,23 @@ class ClientQuoteRequestDetailSerializer(serializers.ModelSerializer):
         for key in ("shop", "shop_name", "shop_slug", "shop_currency"):
             data.pop(key, None)
         data["request_snapshot"] = project_request_snapshot_for_client(instance.request_snapshot)
+        # LAW 37-41: this shape is the buyer's own view. A manager viewer
+        # gets first name only (and a scrubbed snapshot) unless entitled.
+        request = self.context.get("request")
+        actor = resolve_actor(getattr(request, "user", None))
+        if actor == PARTNER_ACTOR:
+            user = getattr(request, "user", None)
+            visible = manager_can_see_client_identity(
+                user,
+                client_user=client_user_for_quote_request(instance),
+                quote_request=instance,
+            )
+            if not visible:
+                if "customer_name" in data:
+                    data["customer_name"] = first_name_from_text(data.get("customer_name"))
+                data["customer_email"] = ""
+                data["customer_phone"] = ""
+                data["request_snapshot"] = scrub_client_pii(data.get("request_snapshot"), visible=False)
         return data
 
 

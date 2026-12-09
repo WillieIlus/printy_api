@@ -21,6 +21,7 @@ from .permissions import IsBuyerActor, IsBuyerActorOrGuest
 from accounts.models import User, UserProfile
 from accounts.throttling import AuthScopedRateThrottle
 from accounts.services.capabilities import has_capability
+from accounts.services.client_visibility import first_name_from_text, manager_can_see_client_identity
 from accounts.services.roles import CANONICAL_PARTNER_ROLE, get_actor_role, is_client, is_shop_owner, resolve_user_roles
 from accounts.services.system_accounts import ensure_printy_manager_user, get_printy_manager_user, is_system_account
 from jobs.listing import order_quotes, quote_flags
@@ -57,6 +58,7 @@ from quotes.pending_artwork import (
     serialize_pending_artwork_upload,
 )
 from quotes.partner_services import build_partner_quote_preview, create_partner_quote
+from quotes.traffic_source import traffic_source_from_request
 from quotes.acceptance import accept_quote_for_payment
 from quotes.direct_shop_submission import ExistingBrokerRequired, submit_direct_shop_draft
 from quotes.services_workflow import (
@@ -1494,10 +1496,11 @@ class CalculatorDraftSendView(APIView):
                 shops=shops,
                 request_details_snapshot=request_details_snapshot,
                 caller=request.user,
+                traffic_source=traffic_source_from_request(request),
             )
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        return Response(QuoteRequestReadSerializer(quote_requests, many=True).data, status=status.HTTP_201_CREATED)
+        return Response(QuoteRequestReadSerializer(quote_requests, many=True, context={"request": request}).data, status=status.HTTP_201_CREATED)
 
 
 class DirectShopDraftSubmitView(APIView):
@@ -1512,7 +1515,11 @@ class DirectShopDraftSubmitView(APIView):
             user=request.user,
         )
         try:
-            result = submit_direct_shop_draft(draft=draft, client=request.user)
+            result = submit_direct_shop_draft(
+                draft=draft,
+                client=request.user,
+                traffic_source=traffic_source_from_request(request),
+            )
         except ExistingBrokerRequired as exc:
             return Response(exc.payload, status=status.HTTP_409_CONFLICT)
         except ValueError as exc:
@@ -1727,6 +1734,7 @@ class IntakeSubmitView(APIView):
                 shops=shops,
                 request_details_snapshot=request_details_snapshot,
                 caller=request.user,
+                traffic_source=traffic_source_from_request(request),
             )
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
@@ -1941,6 +1949,7 @@ class PartnerQuoteCreateView(APIView):
                 title=serializer.validated_data.get("title", ""),
                 note=serializer.validated_data.get("note", ""),
                 save_as_draft=serializer.validated_data.get("save_as_draft", False),
+                traffic_source=traffic_source_from_request(request),
             )
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
@@ -1972,7 +1981,12 @@ class PartnerQuoteListView(APIView):
                 {
                     "id": response.id,
                     "quote_request_id": response.quote_request_id,
-                    "client_name": response.quote_request.customer_name,
+                    # LAW 37-41: first name only until escrow/origin.
+                    "client_name": (
+                        response.quote_request.customer_name
+                        if manager_can_see_client_identity(request.user, quote_request=response.quote_request)
+                        else first_name_from_text(response.quote_request.customer_name)
+                    ),
                     "shop_name": response.shop.name if response.shop_id else "",
                     "status": response.status,
                     "total": str(response.total) if response.total is not None else None,
@@ -2066,7 +2080,7 @@ class QuoteRequestListView(APIView):
         )
         shop_requests = QuoteRequest.objects.filter(shop_id__in=managed_shop_ids)
         combined = (customer_requests | shop_requests).distinct().select_related("shop", "source_draft").order_by("-created_at")
-        return Response(QuoteRequestReadSerializer(combined, many=True).data)
+        return Response(QuoteRequestReadSerializer(combined, many=True, context={"request": request}).data)
 
 
 class QuoteRequestDetailView(APIView):
@@ -2082,7 +2096,7 @@ class QuoteRequestDetailView(APIView):
         can_manage = bool(quote_request.shop_id and can_manage_quotes(quote_request.shop, request.user))
         if not is_owner and not is_assigned_manager and not can_manage:
             return Response({"detail": "You cannot access this quote request."}, status=status.HTTP_403_FORBIDDEN)
-        return Response(QuoteRequestReadSerializer(quote_request).data)
+        return Response(QuoteRequestReadSerializer(quote_request, context={"request": request}).data)
 
 
 class QuoteResponseListCreateView(APIView):
@@ -2470,7 +2484,7 @@ class ClientResponseAcceptView(APIView):
                 message_kind=QuoteRequestMessage.MessageKind.STATUS,
                 message_type=QuoteRequestMessage.MessageType.QUOTE_ACCEPTED,
                 direction=QuoteRequestMessage.Direction.INBOUND,
-                subject=f"Quote accepted by {quote_request.customer_name or 'client'}",
+                subject="Quote accepted by your client",
                 body="Your quote was accepted in Printy.",
                 metadata={"quote_status": QuoteOfferStatus.ACCEPTED},
                 send_email_copy=bool(getattr(quote.shop.owner, "email", "")),
@@ -2697,7 +2711,7 @@ class QuoteRequestDetailView(APIView):
                 response.messages.select_related("sender").order_by("created_at", "id"),
                 many=True,
             ).data
-        payload = QuoteRequestReadSerializer(quote_request).data
+        payload = QuoteRequestReadSerializer(quote_request, context={"request": request}).data
         payload["response"] = QuoteResponseReadSerializer(response, context={"request": request}).data if response else None
         payload["conversation"] = conversation
         return Response(payload)

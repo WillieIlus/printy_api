@@ -32,9 +32,19 @@ from quotes.status_normalization import (
 )
 from quotes.turnaround import estimate_turnaround, legacy_days_from_hours, humanize_working_hours
 
+from accounts.services.client_visibility import (
+    client_user_for_quote_request,
+    first_name_from_text,
+    manager_can_see_client_identity,
+    scrub_client_pii,
+)
+
 from .frontend_links import normalize_frontend_path
 from .visibility import (
     CLIENT_ACTOR,
+    OPS_ACTOR,
+    PARTNER_ACTOR,
+    SHOP_ACTOR,
     project_client_counterparty_name,
     project_client_identity,
     project_identity,
@@ -42,6 +52,42 @@ from .visibility import (
     resolve_actor,
     resolve_topology_mode_for_quote_request,
 )
+
+
+def _quote_request_contact_visible(*, instance, request) -> bool:
+    """LAW 37-41 entitlement for a QuoteRequest serializer viewer."""
+    actor = resolve_actor(getattr(request, "user", None))
+    if actor == OPS_ACTOR:
+        return True
+    user = getattr(request, "user", None)
+    if actor == CLIENT_ACTOR and getattr(user, "id", None) in {
+        getattr(instance, "created_by_id", None),
+        getattr(instance, "on_behalf_of_id", None),
+    }:
+        return True
+    if actor == PARTNER_ACTOR:
+        return manager_can_see_client_identity(
+            user,
+            client_user=client_user_for_quote_request(instance),
+            quote_request=instance,
+        )
+    return False
+
+
+def _redact_quote_request_contact(data, *, instance, request):
+    """First name only (generic for printers) until escrow/origin. Law 37-41."""
+    if _quote_request_contact_visible(instance=instance, request=request):
+        return data
+    actor = resolve_actor(getattr(request, "user", None))
+    if "customer_name" in data:
+        data["customer_name"] = (
+            "Client" if actor == SHOP_ACTOR else first_name_from_text(data.get("customer_name"))
+        )
+    data["customer_email"] = ""
+    data["customer_phone"] = ""
+    if isinstance(data.get("request_snapshot"), dict):
+        data["request_snapshot"] = scrub_client_pii(data["request_snapshot"], visible=False)
+    return data
 
 # ---------------------------------------------------------------------------
 # Nested / shared
@@ -310,7 +356,16 @@ class QuoteRequestMessageSerializer(serializers.ModelSerializer):
         actor = resolve_actor(getattr(request, "user", None))
         
         raw_name = getattr(sender, "name", "") or getattr(sender, "email", "") or "User"
-        
+
+        # LAW 37-41 / law 31: a client sender's label for a manager is first
+        # name only before escrow; for a printer it is never their identity.
+        if "client" in str(obj.sender_role or "").lower():
+            if actor == SHOP_ACTOR:
+                return "Client"
+            if actor == PARTNER_ACTOR and not _quote_request_contact_visible(
+                instance=obj.quote_request, request=request
+            ):
+                return first_name_from_text(getattr(sender, "name", "") or getattr(obj.quote_request, "customer_name", ""))
         # Project based on role
         return project_participant_name(raw_name, obj.sender_role, actor=actor)
 
@@ -364,6 +419,14 @@ class QuoteInboxMessageSerializer(serializers.ModelSerializer):
         if request and getattr(request.user, "id", None) == obj.quote_request.created_by_id:
             return ""
         actor = resolve_actor(getattr(request, "user", None))
+        # LAW 37-41 / law 31: printers get no client identity; managers get
+        # first name only until escrow or origin.
+        if actor == SHOP_ACTOR:
+            return "Client"
+        if actor == PARTNER_ACTOR and not _quote_request_contact_visible(
+            instance=obj.quote_request, request=request
+        ):
+            return first_name_from_text(obj.quote_request.customer_name or "")
         topology_mode = resolve_topology_mode_for_quote_request(obj.quote_request)
         return project_client_identity(
             obj.quote_request.customer_name or "",
@@ -427,6 +490,10 @@ class QuoteRequestCustomerCreateSerializer(serializers.ModelSerializer):
             "customer_name",
             "customer_email",
             "customer_phone",
+            "utm_source",
+            "utm_medium",
+            "utm_campaign",
+            "first_visit_referrer",
             "notes",
             "delivery_preference",
             "delivery_address",
@@ -452,6 +519,10 @@ class QuoteRequestCustomerUpdateSerializer(serializers.ModelSerializer):
             "customer_name",
             "customer_email",
             "customer_phone",
+            "utm_source",
+            "utm_medium",
+            "utm_campaign",
+            "first_visit_referrer",
             "notes",
             "delivery_preference",
             "delivery_address",
@@ -462,6 +533,15 @@ class QuoteRequestCustomerUpdateSerializer(serializers.ModelSerializer):
         if instance and instance.status != QuoteStatus.DRAFT:
             raise serializers.ValidationError("Only draft quote requests can be updated.")
         return attrs
+
+    def update(self, instance, validated_data):
+        # Traffic source is first-touch attribution: fill blanks only, never
+        # overwrite a captured value with a later visit's (possibly blank) one.
+        for field in ("utm_source", "utm_medium", "utm_campaign", "first_visit_referrer"):
+            if not getattr(instance, field, "") and validated_data.get(field):
+                setattr(instance, field, validated_data[field])
+            validated_data.pop(field, None)
+        return super().update(instance, validated_data)
 
 
 class QuoteRequestCustomerListSerializer(serializers.ModelSerializer):
@@ -583,7 +663,20 @@ class QuoteRequestCustomerDetailSerializer(serializers.ModelSerializer):
 
     def get_whatsapp_summary(self, obj):
         from quotes.summary_service import get_quote_request_summary_text
-        return get_quote_request_summary_text(obj)
+
+        text = get_quote_request_summary_text(obj)
+        if not _quote_request_contact_visible(instance=obj, request=self.context.get("request")):
+            full_name = str(obj.customer_name or "").strip()
+            if full_name:
+                text = text.replace(full_name, first_name_from_text(full_name))
+        return text
+
+    def to_representation(self, instance):
+        return _redact_quote_request_contact(
+            super().to_representation(instance),
+            instance=instance,
+            request=self.context.get("request"),
+        )
 
     def get_latest_sent_quote(self, obj):
         sq = obj.get_latest_quote()
@@ -634,6 +727,13 @@ class QuoteRequestShopListSerializer(serializers.ModelSerializer):
 
     def get_items_count(self, obj):
         return obj.items.count()
+
+    def to_representation(self, instance):
+        return _redact_quote_request_contact(
+            super().to_representation(instance),
+            instance=instance,
+            request=self.context.get("request"),
+        )
 
     def get_has_sent_quote(self, obj):
         return obj.quotes.filter(status__in=[QuoteOfferStatus.SENT, QuoteOfferStatus.REVISED, QuoteOfferStatus.ACCEPTED]).exists()
@@ -696,7 +796,20 @@ class QuoteRequestShopDetailSerializer(serializers.ModelSerializer):
 
     def get_whatsapp_summary(self, obj):
         from quotes.summary_service import get_quote_request_summary_text
-        return get_quote_request_summary_text(obj)
+
+        text = get_quote_request_summary_text(obj)
+        if not _quote_request_contact_visible(instance=obj, request=self.context.get("request")):
+            full_name = str(obj.customer_name or "").strip()
+            if full_name:
+                text = text.replace(full_name, first_name_from_text(full_name))
+        return text
+
+    def to_representation(self, instance):
+        return _redact_quote_request_contact(
+            super().to_representation(instance),
+            instance=instance,
+            request=self.context.get("request"),
+        )
 
     def get_status(self, obj):
         return normalize_quote_request_status(obj.status)
@@ -1027,9 +1140,17 @@ class QuoteListSerializer(serializers.ModelSerializer):
     def to_representation(self, instance):
         data = super().to_representation(instance)
         request = self.context.get("request")
-        if resolve_actor(getattr(request, "user", None)) == CLIENT_ACTOR:
+        actor = resolve_actor(getattr(request, "user", None))
+        if actor == CLIENT_ACTOR:
             for key in ("shop", "shop_name"):
                 data.pop(key, None)
+        # LAW 37-41 / law 31: customer_name is first name only for a manager
+        # before escrow, and generic for printers/public.
+        if not _quote_request_contact_visible(instance=instance.quote_request, request=request):
+            if "customer_name" in data:
+                data["customer_name"] = (
+                    "Client" if actor == SHOP_ACTOR else first_name_from_text(data.get("customer_name"))
+                )
         return data
 
     def get_shop_name(self, obj):
@@ -1118,16 +1239,31 @@ class QuoteDetailSerializer(serializers.ModelSerializer):
 
     def get_whatsapp_summary(self, obj):
         from quotes.summary_service import get_quote_summary_text
-        return obj.whatsapp_message or get_quote_summary_text(obj)
+
+        text = obj.whatsapp_message or get_quote_summary_text(obj)
+        if not _quote_request_contact_visible(instance=obj.quote_request, request=self.context.get("request")):
+            full_name = str(obj.quote_request.customer_name or "").strip()
+            if full_name:
+                actor = resolve_actor(getattr(self.context.get("request"), "user", None))
+                replacement = "Client" if actor == SHOP_ACTOR else first_name_from_text(full_name)
+                text = text.replace(full_name, replacement)
+        return text
 
     def get_quote_request_summary(self, obj):
         qr = obj.quote_request
         normalized_status = normalize_quote_request_status(qr.status)
+        visible = _quote_request_contact_visible(instance=qr, request=self.context.get("request"))
+        actor = resolve_actor(getattr(self.context.get("request"), "user", None))
         return {
             "id": qr.id,
-            "customer_name": qr.customer_name,
-            "customer_email": qr.customer_email,
-            "customer_phone": qr.customer_phone,
+            # LAW 37-41 / law 31: no contact/full name before escrow.
+            "customer_name": (
+                qr.customer_name
+                if visible
+                else ("Client" if actor == SHOP_ACTOR else first_name_from_text(qr.customer_name))
+            ),
+            "customer_email": qr.customer_email if visible else "",
+            "customer_phone": qr.customer_phone if visible else "",
             "status": normalized_status,
             "raw_status": qr.status,
             "status_label": quote_request_status_label(normalized_status),
@@ -1199,7 +1335,8 @@ class QuoteSharePublicSerializer(serializers.Serializer):
         items = instance.items.select_related("product").prefetch_related("finishings__finishing_rate")
         return {
             "id": instance.id,
-            "customer_name": qr.customer_name,
+            # Public share link: first name only, never the full name (law 37-41 default deny).
+            "customer_name": first_name_from_text(qr.customer_name),
             "status": instance.status,
             "total": instance.total,
             "turnaround_days": instance.turnaround_days,

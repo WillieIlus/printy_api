@@ -424,6 +424,24 @@ def check_email_delivery_config(app_configs=None, **kwargs):
 # silently email localhost links; local developers may override it in .env.
 FRONTEND_URL = os.environ.get("FRONTEND_URL", "https://printy.ke").rstrip("/")
 
+# SMS provider (law 43): "stub" (default, sends nothing) or "africastalking"
+# (Kenya). Live Africa's Talking sending needs the three vars below plus a
+# registered alphanumeric sender ID; without them the provider fails loudly
+# instead of silently dropping messages.
+MESSAGE_PROVIDER = os.environ.get("MESSAGE_PROVIDER", "stub").strip().lower()
+AFRICAS_TALKING_USERNAME = os.environ.get("AFRICAS_TALKING_USERNAME", "")
+AFRICAS_TALKING_API_KEY = os.environ.get("AFRICAS_TALKING_API_KEY", "")
+AFRICAS_TALKING_SENDER_ID = os.environ.get("AFRICAS_TALKING_SENDER_ID", "")
+# "sandbox" (https://api.sandbox.africastalking.com) or "live" (default host).
+AFRICAS_TALKING_ENV = os.environ.get("AFRICAS_TALKING_ENV", "live").strip().lower()
+
+# Manager calculator quotes (law 47-48): share-link expiry in days and the
+# per-manager daily send cap (0 or negative disables the cap).
+QUOTE_SHARE_EXPIRY_DAYS = int(os.environ.get("QUOTE_SHARE_EXPIRY_DAYS", "7"))
+MANAGER_QUOTE_DAILY_SEND_LIMIT = int(os.environ.get("MANAGER_QUOTE_DAILY_SEND_LIMIT", "50"))
+# Public quote views (/q/<token>/): per-IP rate limit for anonymous callers.
+PUBLIC_QUOTE_RATE = os.environ.get("PUBLIC_QUOTE_RATE", "120/min")
+
 # Lifetime of a manager-created, phone-first client invite (law-neutral helper
 # for manager-assisted onboarding; the claim link is single-use).
 CLIENT_INVITE_TTL_HOURS = int(os.environ.get("CLIENT_INVITE_TTL_HOURS", "72"))

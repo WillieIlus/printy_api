@@ -267,9 +267,11 @@ class QuotePrivacyTests(QuoteProjectionBase):
         self.assertNotIn(self.shop.name, raw)
 
     def test_manager_sees_shop_and_client(self):
+        # LAW 37-41: no paid job and no origin, so the manager sees the
+        # client's first name only ("1C Buyer" -> "1C"), never the full name.
         item = build_quote_card(self.quote, viewer_role="manager")["quotes"][0]
         self.assertEqual(item["shop"]["name"], self.shop.name)
-        self.assertEqual(item["client"]["name"], "1C Buyer")
+        self.assertEqual(item["client"]["name"], "1C")
         self.assertNotIn("internal_status", item)
 
     def test_printer_sees_no_client_or_client_total(self):

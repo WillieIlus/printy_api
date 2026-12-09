@@ -14,6 +14,10 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.services.client_visibility import (
+    client_first_name,
+    manager_can_see_client_identity,
+)
 from api.visibility import CLIENT_ACTOR, OPS_ACTOR, PARTNER_ACTOR, SHOP_ACTOR, resolve_actor
 from api.services.actor_serializer import select_actor_serializer
 from pricing.choices import ColorMode, Sides
@@ -444,7 +448,7 @@ class JobTrackView(APIView):
             and _can_access_managed_job(user=user, managed_job=managed_job, actor=actor)
         )
         if entitled:
-            return Response(self._role_payload(managed_job, actor))
+            return Response(self._role_payload(managed_job, actor, viewer=user))
         if self._phone_matches_request(request, managed_job):
             return Response(self._signed_out_payload(managed_job))
         return self._generic_error()
@@ -483,7 +487,7 @@ class JobTrackView(APIView):
             candidates.append(str(profile.phone))
         return _phone_matches(provided, candidates)
 
-    def _role_payload(self, managed_job, actor) -> dict[str, object]:
+    def _role_payload(self, managed_job, actor, viewer=None) -> dict[str, object]:
         role = projection_role_for_actor(actor)
         timing = project_canonical(timing_fields(managed_job), role)
         assert_projection_is_clean(timing, role)
@@ -525,9 +529,14 @@ class JobTrackView(APIView):
             payload["next_step"] = resolve_next_step(managed_job, role)
         if role == ROLE_MANAGER:
             client = getattr(managed_job, "client", None)
-            payload["client_name"] = (
-                getattr(client, "name", "") or getattr(client, "email", "") or "Client"
-            )
+            # LAW 37-41: track-job manager payload carries first name only
+            # until paid into escrow or origin. No phone/email ever here.
+            if manager_can_see_client_identity(viewer, client_user=client, job=managed_job):
+                payload["client_name"] = (
+                    getattr(client, "name", "") or getattr(client, "email", "") or "Client"
+                )
+            else:
+                payload["client_name"] = client_first_name(client)
         return payload
 
     def _signed_out_payload(self, managed_job) -> dict[str, object]:
