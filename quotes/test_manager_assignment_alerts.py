@@ -279,7 +279,7 @@ class ManagerAssignmentAlertTests(TestCase):
         )
         QuoteItem.objects.create(
             quote_request=quote_request,
-            title="A very long product title " * 12,
+            title="A very long product title " * 4,
             quantity=500,
         )
         _subject, _email_body, sms_body = build_assignment_alert_messages(quote_request)

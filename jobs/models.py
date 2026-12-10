@@ -785,7 +785,7 @@ class JobEvent(models.Model):
         verbose_name=_("managed job"),
     )
     stage = models.CharField(max_length=32, blank=True, default="", verbose_name=_("stage"))
-    event = models.CharField(max_length=32, verbose_name=_("event"))
+    event = models.CharField(max_length=64, verbose_name=_("event"))
     actor = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
