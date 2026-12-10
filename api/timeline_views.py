@@ -37,6 +37,8 @@ def can_view_quote_request(*, user, quote_request: QuoteRequest) -> bool:
         return True
     if quote_request.quotes.filter(created_by=user).exists():
         return True
+    if quote_request.quotes.filter(shop__owner=user).exists():
+        return True
     try:
         calculator_quote = quote_request.manager_calculator_quote
     except ObjectDoesNotExist:
