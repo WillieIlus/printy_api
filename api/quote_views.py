@@ -5,6 +5,7 @@ A. Customer: /quote-requests/ — create, list, retrieve, submit, accept, cancel
 B. Shop: /shops/<slug>/incoming-requests/ — list, retrieve, send-quote, mark-viewed, decline
 C. Shop: /sent-quotes/<id>/ — retrieve, partial_update (revise), create-job
 """
+from django.db import transaction
 from django.http import FileResponse, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.db.models import Q
@@ -970,6 +971,7 @@ class QuoteRequestAttachmentViewSet(viewsets.ModelViewSet):
             return Response({"detail": "Not authorized."}, status=status.HTTP_403_FORBIDDEN)
         return super().list(request, *args, **kwargs)
 
+    @transaction.atomic
     def create(self, request, *args, **kwargs):
         qr, can_write, _ = self._check_access()
         if not can_write:

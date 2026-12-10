@@ -15,6 +15,7 @@ from __future__ import annotations
 from typing import Any
 
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.utils import timezone
 
 from jobs.order_events import record_order_event
@@ -90,6 +91,7 @@ def clear_review(quote_request: QuoteRequest) -> QuoteRequest:
     return _save(quote_request, snapshot)
 
 
+@transaction.atomic
 def approve_artwork(
     quote_request: QuoteRequest,
     *,
@@ -152,6 +154,7 @@ def approve_artwork(
     return saved
 
 
+@transaction.atomic
 def mark_manager_holds(
     quote_request: QuoteRequest,
     *,
@@ -193,6 +196,7 @@ def mark_manager_holds(
     return saved
 
 
+@transaction.atomic
 def request_changes(
     quote_request: QuoteRequest,
     *,
