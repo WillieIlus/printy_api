@@ -327,6 +327,14 @@ def manager_accept_artwork_claim(managed_job: ManagedJob, *, actor=None, note: s
         summary="Manager confirmed they hold the artwork.",
         metadata={"note": note or ""},
     )
+    record_order_event(
+        event_type="artwork_approved",
+        actor=actor,
+        actor_role="manager",
+        managed_job=managed_job,
+        recipient_roles=("buyer",),
+        payload={"file_id": None, "file_name": "With manager", "note": note or ""},
+    )
     return managed_job
 
 
@@ -358,6 +366,14 @@ def manager_mark_holds_artwork(managed_job: ManagedJob, *, actor=None, note: str
         summary="Manager marked that they already hold the artwork.",
         metadata={"note": note or ""},
     )
+    record_order_event(
+        event_type="artwork_approved",
+        actor=actor,
+        actor_role="manager",
+        managed_job=managed_job,
+        recipient_roles=("buyer",),
+        payload={"file_id": None, "file_name": "With manager", "note": note or ""},
+    )
     return managed_job
 
 
@@ -384,6 +400,14 @@ def manager_decline_artwork_claim(managed_job: ManagedJob, *, actor=None, reason
         source=JobEvent.SOURCE_MANAGER,
         summary="Manager could not confirm the artwork; the buyer must upload.",
         metadata={"reason": reason or ""},
+    )
+    record_order_event(
+        event_type="artwork_rejected",
+        actor=actor,
+        actor_role="manager",
+        managed_job=managed_job,
+        recipient_roles=("buyer",),
+        payload={"file_id": None, "note": reason or ""},
     )
     return managed_job
 

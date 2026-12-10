@@ -9,6 +9,7 @@ from rest_framework.test import APIClient
 from accounts.models import User
 from jobs.artwork_workflow import (
     manager_approve_artwork,
+    manager_mark_holds_artwork,
     manager_request_artwork_changes,
     record_artwork_uploaded,
 )
@@ -230,6 +231,14 @@ class OrderTimelineTests(TestCase):
         self.assertTrue(
             OrderEventReceipt.objects.filter(event=rejected, recipient=self.buyer).exists()
         )
+
+    def test_manager_holds_claim_is_an_approval_for_the_buyer(self):
+        manager_mark_holds_artwork(self.job, actor=self.manager, note="Originals are with us.")
+        approved = OrderEvent.objects.get(event_type="artwork_approved")
+        self.assertTrue(
+            OrderEventReceipt.objects.filter(event=approved, recipient=self.buyer).exists()
+        )
+        self.assertEqual(approved.actor_role, "manager")
 
     def test_dispatch_writes_a_buyer_receipt(self):
         mark_managed_job_delivered(managed_job=self.job, actor=self.manager)
