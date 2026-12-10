@@ -680,6 +680,21 @@ class IncomingRequestViewSet(viewsets.ReadOnlyModelViewSet):
                     user=request.user,
                     reason="quote sent",
                 )
+                from jobs.order_events import record_order_event
+
+                record_order_event(
+                    event_type="quote_sent",
+                    actor=request.user,
+                    actor_role="printer",
+                    quote_request=qr,
+                    quote=quote,
+                    recipient_roles=("buyer",),
+                    payload={
+                        "quote_id": quote.id,
+                        "total": str(total),
+                        "expires_at": quote.expires_at.isoformat() if getattr(quote, "expires_at", None) else None,
+                    },
+                )
                 _create_request_message(
                     quote_request=qr,
                     sender=request.user,
