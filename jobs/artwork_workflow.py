@@ -31,6 +31,7 @@ from django.utils import timezone
 
 from jobs.choices import JobFileStatus, JobFileType
 from jobs.models import JobEvent, ManagedJob
+from jobs.order_events import record_order_event
 from jobs.timing import current_stage_for_job
 from jobs.timing_config import OWNER_BUYER, OWNER_MANAGER, OWNER_PRINTER
 from jobs.timing_services import record_job_event
@@ -257,6 +258,14 @@ def record_artwork_uploaded(managed_job: ManagedJob, *, actor=None) -> ManagedJo
         source=JobEvent.SOURCE_BUYER,
         summary="Buyer uploaded artwork.",
     )
+    record_order_event(
+        event_type="artwork_uploaded",
+        actor=actor,
+        actor_role="buyer",
+        managed_job=managed_job,
+        recipient_roles=("manager",),
+        payload={"file_id": getattr(latest, "id", None), "file_name": getattr(latest, "original_filename", "")},
+    )
     return managed_job
 
 
@@ -435,6 +444,14 @@ def manager_approve_artwork(managed_job: ManagedJob, *, actor=None, file_id: int
         summary="Manager approved the current artwork.",
         metadata={"file_id": latest.id, "note": note or ""},
     )
+    record_order_event(
+        event_type="artwork_approved",
+        actor=actor,
+        actor_role="manager",
+        managed_job=managed_job,
+        recipient_roles=("buyer",),
+        payload={"file_id": latest.id, "note": note or ""},
+    )
     return managed_job
 
 
@@ -464,6 +481,14 @@ def manager_request_artwork_changes(managed_job: ManagedJob, *, actor=None, reas
         source=JobEvent.SOURCE_MANAGER,
         summary="Manager requested changes to the current artwork.",
         metadata={"file_id": latest.id, "reason": reason or ""},
+    )
+    record_order_event(
+        event_type="artwork_rejected",
+        actor=actor,
+        actor_role="manager",
+        managed_job=managed_job,
+        recipient_roles=("buyer",),
+        payload={"file_id": latest.id, "note": reason or ""},
     )
     return managed_job
 

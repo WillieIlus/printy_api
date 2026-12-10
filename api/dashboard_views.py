@@ -2023,6 +2023,21 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
             or getattr(request.user, "name", "")
             or "Printy"
         )
+        from jobs.order_events import record_order_event
+
+        record_order_event(
+            event_type="quote_sent",
+            actor=request.user,
+            actor_role="manager",
+            quote_request=quote_request,
+            quote=latest_response,
+            recipient_users=[client_recipient] if client_recipient else [],
+            payload={
+                "quote_id": latest_response.id,
+                "total": str(latest_response.total),
+                "expires_at": latest_response.expires_at.isoformat() if latest_response.expires_at else None,
+            },
+        )
         if client_recipient and getattr(client_recipient, "id", None) != request.user.id:
             notify_quote_event(
                 recipient=client_recipient,

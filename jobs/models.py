@@ -785,7 +785,7 @@ class JobEvent(models.Model):
         verbose_name=_("managed job"),
     )
     stage = models.CharField(max_length=32, blank=True, default="", verbose_name=_("stage"))
-    event = models.CharField(max_length=32, verbose_name=_("event"))
+    event = models.CharField(max_length=64, verbose_name=_("event"))
     actor = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.SET_NULL,
@@ -828,6 +828,141 @@ class JobEvent(models.Model):
 
     def delete(self, *args, **kwargs):  # noqa: D401
         raise ValidationError("Job events cannot be deleted (append-only, law 6.3).")
+
+
+class OrderEventQuerySet(models.QuerySet):
+    """QuerySet that refuses mutation so the order event log stays append-only."""
+
+    def update(self, *args, **kwargs):  # pragma: no cover - guard
+        raise ValidationError("Order events are append-only; update is forbidden.")
+
+    def delete(self, *args, **kwargs):  # pragma: no cover - guard
+        raise ValidationError("Order events are append-only; delete is forbidden.")
+
+
+class OrderEvent(models.Model):
+    """Append-only log of the handoffs a buyer can see on a job or quote.
+
+    The same row can be anchored to a quote request (before a job exists), to
+    the managed job, and to the concrete quote. Receipts are created once per
+    intended recipient in the same transaction as the domain action; they are
+    what makes "Sent / Delivered / Seen" honest instead of guessed in the UI.
+    """
+
+    QUOTE_SENT = "quote_sent"
+    ARTWORK_UPLOADED = "artwork_uploaded"
+    ARTWORK_APPROVED = "artwork_approved"
+    ARTWORK_REJECTED = "artwork_rejected"
+    PAYMENT_CONFIRMED = "payment_confirmed"
+    PRODUCTION_UPDATE = "production_update"
+    DISPATCHED = "dispatched"
+
+    EVENT_CHOICES = [
+        (QUOTE_SENT, _("Quote sent")),
+        (ARTWORK_UPLOADED, _("Artwork uploaded")),
+        (ARTWORK_APPROVED, _("Artwork approved")),
+        (ARTWORK_REJECTED, _("Artwork changes requested")),
+        (PAYMENT_CONFIRMED, _("Payment confirmed")),
+        (PRODUCTION_UPDATE, _("Production updated")),
+        (DISPATCHED, _("Order dispatched")),
+    ]
+
+    objects = OrderEventQuerySet.as_manager()
+
+    managed_job = models.ForeignKey(
+        ManagedJob,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="order_events",
+        verbose_name=_("managed job"),
+    )
+    quote_request = models.ForeignKey(
+        "quotes.QuoteRequest",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="order_events",
+        verbose_name=_("quote request"),
+    )
+    quote = models.ForeignKey(
+        "quotes.Quote",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="order_events",
+        verbose_name=_("quote"),
+    )
+    event_type = models.CharField(max_length=32, choices=EVENT_CHOICES, verbose_name=_("event type"))
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="order_events",
+        verbose_name=_("actor"),
+    )
+    actor_role = models.CharField(max_length=16, blank=True, default="", verbose_name=_("actor role"))
+    created_at = models.DateTimeField(default=timezone.now, verbose_name=_("created at (UTC)"))
+    payload = models.JSONField(default=dict, blank=True, verbose_name=_("payload"))
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        verbose_name = _("order handoff event")
+        verbose_name_plural = _("order handoff events")
+        indexes = [
+            models.Index(fields=["managed_job", "created_at"], name="order_event_job_created_idx"),
+            models.Index(fields=["quote_request", "created_at"], name="order_event_quote_req_idx"),
+            models.Index(fields=["event_type"], name="order_event_type_idx"),
+        ]
+
+    def __str__(self):
+        anchor = self.managed_job_id or self.quote_request_id or self.quote_id or "-"
+        return f"{self.event_type} on {anchor}"
+
+    def save(self, *args, **kwargs):  # noqa: D401
+        if self.pk is not None and OrderEvent.objects.filter(pk=self.pk).exists():
+            raise ValidationError("Order events are append-only; create a new event instead.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):  # noqa: D401
+        raise ValidationError("Order events cannot be deleted (append-only).")
+
+
+class OrderEventReceipt(models.Model):
+    """One recipient's delivery/seen state for one handoff event."""
+
+    event = models.ForeignKey(
+        OrderEvent,
+        on_delete=models.CASCADE,
+        related_name="receipts",
+        verbose_name=_("event"),
+    )
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="order_event_receipts",
+        verbose_name=_("recipient"),
+    )
+    delivered_at = models.DateTimeField(null=True, blank=True, verbose_name=_("delivered at"))
+    seen_at = models.DateTimeField(null=True, blank=True, verbose_name=_("seen at"))
+
+    class Meta:
+        ordering = ["id"]
+        verbose_name = _("order event receipt")
+        verbose_name_plural = _("order event receipts")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["event", "recipient"],
+                name="uniq_order_event_receipt",
+            )
+        ]
+        indexes = [
+            models.Index(fields=["recipient", "seen_at"], name="order_receipt_recipient_idx"),
+        ]
+
+    def __str__(self):
+        return f"{self.event_id} -> {self.recipient_id}"
 
 
 class ViewerItemReadState(models.Model):

@@ -15,8 +15,10 @@ from __future__ import annotations
 from typing import Any
 
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.utils import timezone
 
+from jobs.order_events import record_order_event
 from quotes.models import QuoteRequest, QuoteRequestAttachment
 
 
@@ -89,6 +91,7 @@ def clear_review(quote_request: QuoteRequest) -> QuoteRequest:
     return _save(quote_request, snapshot)
 
 
+@transaction.atomic
 def approve_artwork(
     quote_request: QuoteRequest,
     *,
@@ -109,7 +112,16 @@ def approve_artwork(
             "reviewed_at": timezone.now().isoformat(),
             "reviewed_by": getattr(actor, "id", None),
         }
-        return _save(quote_request, snapshot)
+        saved = _save(quote_request, snapshot)
+        record_order_event(
+            event_type="artwork_approved",
+            actor=actor,
+            actor_role="manager",
+            quote_request=quote_request,
+            recipient_roles=("buyer",),
+            payload={"file_id": attachment.id, "file_name": attachment.name or "", "note": note or ""},
+        )
+        return saved
 
     claim = _claim(quote_request)
     if claim.get("state") != "with_manager":
@@ -130,9 +142,19 @@ def approve_artwork(
         "reviewed_at": timezone.now().isoformat(),
         "reviewed_by": getattr(actor, "id", None),
     }
-    return _save(quote_request, snapshot)
+    saved = _save(quote_request, snapshot)
+    record_order_event(
+        event_type="artwork_approved",
+        actor=actor,
+        actor_role="manager",
+        quote_request=quote_request,
+        recipient_roles=("buyer",),
+        payload={"file_id": None, "file_name": "With manager", "note": note or ""},
+    )
+    return saved
 
 
+@transaction.atomic
 def mark_manager_holds(
     quote_request: QuoteRequest,
     *,
@@ -162,9 +184,19 @@ def mark_manager_holds(
         "reviewed_at": now,
         "reviewed_by": getattr(actor, "id", None),
     }
-    return _save(quote_request, snapshot)
+    saved = _save(quote_request, snapshot)
+    record_order_event(
+        event_type="artwork_approved",
+        actor=actor,
+        actor_role="manager",
+        quote_request=quote_request,
+        recipient_roles=("buyer",),
+        payload={"file_id": None, "file_name": "With manager", "note": note or ""},
+    )
+    return saved
 
 
+@transaction.atomic
 def request_changes(
     quote_request: QuoteRequest,
     *,
@@ -192,7 +224,16 @@ def request_changes(
         "reviewed_at": timezone.now().isoformat(),
         "reviewed_by": getattr(actor, "id", None),
     }
-    return _save(quote_request, snapshot)
+    saved = _save(quote_request, snapshot)
+    record_order_event(
+        event_type="artwork_rejected",
+        actor=actor,
+        actor_role="manager",
+        quote_request=quote_request,
+        recipient_roles=("buyer",),
+        payload={"file_id": getattr(attachment, "id", None), "note": note or ""},
+    )
+    return saved
 
 
 def is_approved(quote_request: QuoteRequest) -> bool:

@@ -285,6 +285,21 @@ def mark_payment_paid(
     from jobs.services.managed_job_creation import create_managed_job_from_payment
 
     managed_job = create_managed_job_from_payment(payment=payment)
+    from jobs.order_events import record_order_event
+
+    record_order_event(
+        event_type="payment_confirmed",
+        actor=payment.payer,
+        actor_role="buyer" if payment.payer_id else "system",
+        managed_job=managed_job,
+        recipient_roles=("manager", "printer"),
+        payload={
+            "payment_id": payment.id,
+            "amount": str(payment.received_amount or payment.amount),
+            "currency": payment.currency,
+            "receipt_number": payment.mpesa_receipt_number or "",
+        },
+    )
     _notify_payment_confirmed(payment, managed_job)
     return payment
 

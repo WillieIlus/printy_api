@@ -558,6 +558,23 @@ def send_manager_calculator_quote(record, *, actor):
         record.quote_request.status = QuoteRequest.QUOTED
         record.quote_request.save(update_fields=["status", "updated_at"])
     _audit(record, "sent", actor=actor)
+    if record.quote_request_id or record.quote_id:
+        from jobs.order_events import record_order_event
+
+        record_order_event(
+            event_type="quote_sent",
+            actor=actor,
+            actor_role="manager",
+            quote_request=record.quote_request,
+            quote=record.quote,
+            recipient_users=[record.client_user] if record.client_user_id else [],
+            payload={
+                "quote_id": record.id,
+                "version": record.version,
+                "total": str(record.client_price),
+                "expires_at": record.expires_at.isoformat() if record.expires_at else None,
+            },
+        )
     _send_quote_email(
         record, idempotency_key=f"mgr-calc-quote:{record.id}:email:v{record.version}"
     )

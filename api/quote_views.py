@@ -5,6 +5,7 @@ A. Customer: /quote-requests/ — create, list, retrieve, submit, accept, cancel
 B. Shop: /shops/<slug>/incoming-requests/ — list, retrieve, send-quote, mark-viewed, decline
 C. Shop: /sent-quotes/<id>/ — retrieve, partial_update (revise), create-job
 """
+from django.db import transaction
 from django.http import FileResponse, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.db.models import Q
@@ -679,6 +680,21 @@ class IncomingRequestViewSet(viewsets.ReadOnlyModelViewSet):
                     user=request.user,
                     reason="quote sent",
                 )
+                from jobs.order_events import record_order_event
+
+                record_order_event(
+                    event_type="quote_sent",
+                    actor=request.user,
+                    actor_role="printer",
+                    quote_request=qr,
+                    quote=quote,
+                    recipient_roles=("buyer",),
+                    payload={
+                        "quote_id": quote.id,
+                        "total": str(total),
+                        "expires_at": quote.expires_at.isoformat() if getattr(quote, "expires_at", None) else None,
+                    },
+                )
                 _create_request_message(
                     quote_request=qr,
                     sender=request.user,
@@ -970,6 +986,7 @@ class QuoteRequestAttachmentViewSet(viewsets.ModelViewSet):
             return Response({"detail": "Not authorized."}, status=status.HTTP_403_FORBIDDEN)
         return super().list(request, *args, **kwargs)
 
+    @transaction.atomic
     def create(self, request, *args, **kwargs):
         qr, can_write, _ = self._check_access()
         if not can_write:
@@ -983,6 +1000,16 @@ class QuoteRequestAttachmentViewSet(viewsets.ModelViewSet):
         from quotes.artwork_review import mark_pending
 
         mark_pending(qr, att)
+        from jobs.order_events import record_order_event
+
+        record_order_event(
+            event_type="artwork_uploaded",
+            actor=request.user,
+            actor_role="buyer",
+            quote_request=qr,
+            recipient_roles=("manager",),
+            payload={"file_id": att.id, "file_name": att.name},
+        )
         return Response(
             QuoteRequestAttachmentSerializer(att).data,
             status=status.HTTP_201_CREATED,
