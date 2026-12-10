@@ -4,7 +4,7 @@ API URL configuration with DRF routers.
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 
-from . import account_admin_views, admin_ops_views, dashboard_views, job_messaging_views, manager_money_views, manager_quote_views, manager_views, payment_views, pricing_views, public_matching_views, quote_views, speed_views, views, workflow_views
+from . import account_admin_views, admin_ops_views, dashboard_views, job_messaging_views, manager_money_views, manager_quote_views, manager_views, payment_views, pricing_views, public_matching_views, quote_views, speed_views, timeline_views, views, workflow_views
 from .workflow_views import GuestQuoteRequestView
 from .seo_views import (
     SEOProductDetailView,
@@ -347,6 +347,16 @@ urlpatterns = [
     path("managed-jobs/<int:pk>/delivery/mark-delivered/", ManagedJobDeliverView.as_view(), name="managed-job-mark-delivered"),
     path("managed-jobs/<int:pk>/delivery/confirm/", ManagedJobConfirmCompletionView.as_view(), name="managed-job-confirm-completion"),
     path("managed-jobs/<int:pk>/events/", JobStatusEventListView.as_view(), name="managed-job-events"),
+    path(
+        "managed-jobs/<int:pk>/timeline/",
+        timeline_views.ManagedJobTimelineView.as_view(),
+        name="managed-job-timeline",
+    ),
+    path(
+        "managed-jobs/<int:pk>/timeline/mark-seen/",
+        timeline_views.ManagedJobTimelineMarkSeenView.as_view(),
+        name="managed-job-timeline-mark-seen",
+    ),
     path("job-files/<int:pk>/download/", JobFileDownloadView.as_view(), name="job-file-download"),
     path(
         "quote-request-attachments/<int:pk>/download/",
@@ -426,6 +436,16 @@ urlpatterns = [
         "quote-requests/<int:quote_request_pk>/artwork/",
         workflow_views.QuoteRequestArtworkView.as_view(),
         name="quote-request-artwork",
+    ),
+    path(
+        "quote-requests/<int:quote_request_pk>/timeline/",
+        timeline_views.QuoteRequestTimelineView.as_view(),
+        name="quote-request-timeline",
+    ),
+    path(
+        "quote-requests/<int:quote_request_pk>/timeline/mark-seen/",
+        timeline_views.QuoteRequestTimelineMarkSeenView.as_view(),
+        name="quote-request-timeline-mark-seen",
     ),
     path(
         "quote-requests/<int:quote_request_pk>/attachments/<int:pk>/",

@@ -125,6 +125,24 @@ def mark_managed_job_delivered(*, managed_job: ManagedJob, actor=None, note: str
         summary=_delivery_message(managed_job),
         metadata={"status": managed_job.status, "delivered_at": managed_job.delivered_at.isoformat(), "note": note},
     )
+    from jobs.order_events import record_order_event
+
+    actor_id = getattr(actor, "id", None)
+    actor_role = (
+        "printer"
+        if actor_id and managed_job.assigned_shop_id and managed_job.assigned_shop.owner_id == actor_id
+        else "manager"
+        if actor_id and managed_job.broker_id == actor_id
+        else "system"
+    )
+    record_order_event(
+        event_type="dispatched",
+        actor=actor,
+        actor_role=actor_role,
+        managed_job=managed_job,
+        recipient_roles=("buyer",),
+        payload={"status": managed_job.status, "delivered_at": managed_job.delivered_at.isoformat()},
+    )
     notify_managed_job_recipients(managed_job=managed_job, actor=actor, message=_delivery_message(managed_job))
     return managed_job
 

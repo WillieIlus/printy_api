@@ -699,6 +699,22 @@ def advance_printer_job(
                 },
             )
 
+    from jobs.order_events import record_order_event
+
+    record_order_event(
+        event_type="production_update",
+        actor=actor,
+        actor_role="printer",
+        managed_job=job,
+        recipient_roles=("buyer",),
+        payload={
+            "stage": stage_key,
+            "stage_label": action.get("stage_label"),
+            "action": stage_action,
+            "action_label": action.get("label"),
+        },
+    )
+
     # Emit a status event the notification system can consume. No notification
     # is sent from here (prompt 4 item 8).
     from jobs.audit_services import record_job_status_event

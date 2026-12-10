@@ -201,7 +201,8 @@ accounts:       ManagerWorkPhoto, ManagerLock, ClientInvite
 clients:        ClientLink, ClientLinkUse, ClientOtp, ClientContactPreference,
                 MessageDelivery
 contact:        ContactMessage
-jobs:           ManagedJobPayout, JobEvent, ViewerItemReadState
+jobs:           ManagedJobPayout, JobEvent, ViewerItemReadState,
+                OrderEvent, OrderEventReceipt
 mpesa_payments: MpesaPayment, MpesaAccessToken, MpesaCallbackLog
                 (the cashier / managed-job M-Pesa flow, which runs alongside
                 payments.Payment)

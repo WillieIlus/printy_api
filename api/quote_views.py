@@ -983,6 +983,16 @@ class QuoteRequestAttachmentViewSet(viewsets.ModelViewSet):
         from quotes.artwork_review import mark_pending
 
         mark_pending(qr, att)
+        from jobs.order_events import record_order_event
+
+        record_order_event(
+            event_type="artwork_uploaded",
+            actor=request.user,
+            actor_role="buyer",
+            quote_request=qr,
+            recipient_roles=("manager",),
+            payload={"file_id": att.id, "file_name": att.name},
+        )
         return Response(
             QuoteRequestAttachmentSerializer(att).data,
             status=status.HTTP_201_CREATED,
