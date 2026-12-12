@@ -85,6 +85,7 @@ from services.pricing.role_projection import ROLE_MANAGER, project_canonical, pr
 from .canonical_jobs import build_job_projection, current_job_override_state, preview_job_override
 from accounts.services.roles import get_request_active_role_raw, validate_active_role, ActiveRoleNotHeld
 from jobs.action_resolver import resolve_next_step
+from jobs.quote_next_step import resolve_quote_next_step
 from jobs.workflow_projection import build_workflow
 from services.pricing.breakdown_projection import production_breakdown_from_preview
 from services.pricing.finishing_normalization import is_empty_finishing, normalize_finishing_slug
@@ -540,7 +541,7 @@ class PartnerDashboardHomeView(BaseDashboardHomeView):
                 "quote_request_reference": _quote_request_reference(quote_request),
                 "status": quote_request.status,
                 "customer_name": _manager_quote_client_name(quote_request, request.user),
-                "shop_name": getattr(quote_request.shop, "name", "") or "Awaiting production match",
+                "shop_name": getattr(quote_request.shop, "name", "") or "",
             }
             for quote_request in quote_requests[:8]
         ]
@@ -717,9 +718,23 @@ class DashboardCountsView(APIView):
             Q(created_by=user) | Q(assigned_manager=user) | Q(managed_jobs__broker=user)
         ).distinct()
         jobs = ManagedJob.objects.filter(_partner_managed_job_filter(user)).distinct()
+        # One quote-level definition for every surface: the manager is waiting
+        # on a quote when the shared projection says the manager owns the next
+        # move. The client is waiting when the projection says the buyer owns it.
+        request_rows = list(requests)
+        waiting_on_manager = 0
+        waiting_on_client = 0
+        for quote_request in request_rows:
+            step = resolve_quote_next_step(
+                quote_request=quote_request, viewer_role="manager"
+            )
+            if step["is_mine"]:
+                waiting_on_manager += 1
+            elif step["owner_role"] == "buyer":
+                waiting_on_client += 1
         return {
-            "new_requests": requests.filter(status="submitted", quotes__isnull=True).count(),
-            "quotes_awaiting_client": requests.filter(quotes__status__in=["sent", "revised"]).distinct().count(),
+            "new_requests": waiting_on_manager,
+            "quotes_awaiting_client": waiting_on_client,
             "paid_jobs_awaiting_dispatch": jobs.filter(
                 payment_status=ManagedJobPaymentStatus.CONFIRMED,
                 assignment_status=ManagedJobAssignmentStatus.UNASSIGNED,
@@ -1156,9 +1171,9 @@ class BaseRoleDetailView(BaseDashboardHomeView):
                 )
             ),
             "shop_name": (
-                (getattr(quote_request.shop, "name", "") or "Awaiting production match")
+                (getattr(quote_request.shop, "name", "") or "")
                 if not client_view
-                else ("Verified Print Partner" if quote_request.shop_id else "Awaiting production match")
+                else ("Verified Print Partner" if quote_request.shop_id else "")
             ),
             "assigned_manager": serialized.get("assigned_manager"),
             "assigned_manager_name": (serialized.get("assigned_manager") or {}).get("display_name") or "",
@@ -1185,6 +1200,10 @@ class BaseRoleDetailView(BaseDashboardHomeView):
             # needs_attention/muted.
             **read_fields(viewer_read_at),
         }
+        row["next_step"] = resolve_quote_next_step(
+            quote_request=quote_request,
+            viewer_role="buyer" if client_view else "manager",
+        )
         managed_job = quote_request.managed_jobs.order_by("-id").first()
         row["managed_job"] = {
             "id": managed_job.id,

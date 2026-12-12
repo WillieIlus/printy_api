@@ -25,6 +25,7 @@ from accounts.services.client_visibility import first_name_from_text, manager_ca
 from accounts.services.roles import CANONICAL_PARTNER_ROLE, get_actor_role, is_client, is_shop_owner, resolve_user_roles
 from accounts.services.system_accounts import ensure_printy_manager_user, get_printy_manager_user, is_system_account
 from jobs.listing import order_quotes, quote_flags
+from jobs.quote_next_step import resolve_quote_next_step
 from jobs.read_state import (
     QUOTE_REQUEST as READ_STATE_QUOTE_REQUEST,
     mark_read,
@@ -2058,6 +2059,9 @@ class BuyerQuotesListView(APIView):
                         request_status=serialized.get("status") or qr.status,
                         latest_response_status=getattr(latest_response, "status", ""),
                         viewer_role="client",
+                    ),
+                    "next_step": resolve_quote_next_step(
+                        quote_request=qr, viewer_role="buyer"
                     ),
                     **read_fields(read_states.get(qr.id)),
                     "created_at": qr.created_at,

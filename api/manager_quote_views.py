@@ -34,6 +34,7 @@ from quotes.manager_calculator_quotes import (
     sync_manager_calculator_quote_status,
 )
 from quotes.models import ManagerCalculatorQuote
+from jobs.quote_next_step import resolve_quote_next_step
 from shops.models import Shop
 
 
@@ -80,6 +81,9 @@ def _record_payload(record, *, plain_token: str = "") -> dict:
         "superseded_at": record.superseded_at.isoformat() if record.superseded_at else None,
         "has_token": bool(record.token_hash),
         "spec_snapshot": record.spec_snapshot or {},
+        "next_step": resolve_quote_next_step(
+            calculator_quote=record, viewer_role="manager"
+        ),
     }
     if plain_token:
         payload["token"] = plain_token
