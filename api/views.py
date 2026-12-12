@@ -1179,7 +1179,10 @@ class PublicQuoteTokenView(APIView):
         else:
             state = "ok"
 
-        manager = getattr(quote_request, "assigned_manager", None)
+        assigned_manager = getattr(quote_request, "assigned_manager", None)
+        manager = assigned_manager
+        if manager is None:
+            manager = getattr(quote_request, "created_by_manager", None)
         if manager is None and quote.created_by is not None and is_broker(quote.created_by):
             manager = quote.created_by
         manager_name = ""
@@ -1187,7 +1190,9 @@ class PublicQuoteTokenView(APIView):
         if manager is not None:
             profile = UserProfile.objects.filter(user_id=manager.pk).first()
             if profile is not None:
-                manager_verified = bool(profile.manager_verified)
+                # "Verified" is shown only when a manager is actually assigned to
+                # this request (not inferred from creator links on unassigned rows).
+                manager_verified = bool(profile.manager_verified) and assigned_manager is not None
                 manager_name = str(
                     getattr(profile, "public_display_name", "") or ""
                 ).strip()
