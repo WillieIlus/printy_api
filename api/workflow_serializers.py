@@ -184,6 +184,21 @@ def _public_manager_name(manager):
     return getattr(manager, "name", "") or getattr(manager, "email", "") or "Print Manager"
 
 
+def _effective_assigned_manager(quote_request):
+    """Resolve the manager to show for a quote request.
+
+    Prefer the explicit assigned_manager link. For manager-created requests
+    (e.g. calculator / "send quote") older records may have created_by_manager
+    set but assigned_manager null; fall back to created_by_manager so the
+    buyer account and share link show the same manager name. Printy-sourced
+    requests with no manager yet have neither link and return None.
+    """
+    manager = getattr(quote_request, "assigned_manager", None)
+    if manager is not None:
+        return manager
+    return getattr(quote_request, "created_by_manager", None)
+
+
 def _assigned_manager_payload(manager):
     if manager is None:
         return None
@@ -2040,7 +2055,7 @@ class ClientQuoteRequestDetailSerializer(serializers.ModelSerializer):
         return normalize_quote_request_status(obj.status)
 
     def get_assigned_manager(self, obj):
-        return _assigned_manager_payload(getattr(obj, "assigned_manager", None))
+        return _assigned_manager_payload(_effective_assigned_manager(obj))
 
     def get_artwork(self, obj):
         return build_request_artwork_payload(obj, self.context.get("request"))
