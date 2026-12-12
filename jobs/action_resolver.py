@@ -280,9 +280,9 @@ def _target_route(key: str, job: ManagedJob, viewer_role: str) -> str | None:
     request_id = getattr(job, "source_quote_request_id", None)
     assignment_id = _assignment_id(job)
     if key == "accept_quote":
-        return f"/app/buyer/requests/{request_id}" if request_id else "/app/buyer"
+        return f"/app/buyer/orders/{request_id}?type=request" if request_id else "/app/buyer"
     if key in ("upload_artwork", "approve_artwork", "confirm_delivery"):
-        return f"/app/buyer/jobs/{job_id}"
+        return f"/app/buyer/orders/{job_id}"
     if key in (
         "prepare_quote",
         "review_artwork",
@@ -290,9 +290,9 @@ def _target_route(key: str, job: ManagedJob, viewer_role: str) -> str | None:
         "reassign_job",
         "coordinate_delivery",
     ):
-        return f"/app/manager/jobs?job={job_id}"
+        return f"/app/manager/jobs/{job_id}"
     if key in ("accept_job", "start_printing", "advance_production", "pass_qc", "mark_dispatched"):
-        return f"/app/printer?assignment={assignment_id}" if assignment_id else "/app/printer"
+        return f"/app/printer/jobs/{assignment_id}" if assignment_id else "/app/printer"
     return None
 
 
