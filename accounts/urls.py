@@ -1,10 +1,11 @@
 from django.urls import path
-from rest_framework_simplejwt.views import TokenBlacklistView, TokenRefreshView
 
 from .views import (
     ClientInviteClaimView,
     ClientRegisterView,
     ConfirmEmailView,
+    CookieLogoutView,
+    CookieTokenRefreshView,
     CustomTokenObtainPairView,
     GoogleSocialLoginView,
     PasswordChangeView,
@@ -24,8 +25,8 @@ urlpatterns = [
     path("register/production/", ProductionRegisterView.as_view(), name="register_production"),
     path("login/", CustomTokenObtainPairView.as_view(), name="login"),
     path("token/", CustomTokenObtainPairView.as_view(), name="token_obtain_pair"),
-    path("token/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
-    path("logout/", TokenBlacklistView.as_view(), name="logout"),
+    path("token/refresh/", CookieTokenRefreshView.as_view(), name="token_refresh"),
+    path("logout/", CookieLogoutView.as_view(), name="logout"),
     path("me/", UserDetailView.as_view(), name="user_detail"),
     path("confirm-email/", ConfirmEmailView.as_view(), name="confirm_email"),
     path("email/verify/", ConfirmEmailView.as_view(), name="email_verify"),

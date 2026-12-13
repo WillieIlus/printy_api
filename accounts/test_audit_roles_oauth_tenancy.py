@@ -369,7 +369,8 @@ class GoogleLoginTests(TestCase):
     def test_valid_token_creates_a_client_account(self):
         response = self._post(google_token())
         self.assertEqual(response.status_code, 200, response.content)
-        self.assertIn("access", response.json())
+        self.assertNotIn("access", response.json())
+        self.assertIn("printy_access", response.cookies)
         user = User.objects.get(email="person@example.com")
         self.assertEqual(user.role, User.Role.CLIENT)
         self.assertFalse(user.has_usable_password())

@@ -116,4 +116,6 @@ class RegistrationEmailActivationFlowTestCase(TestCase):
             format="json",
         )
         self.assertEqual(login.status_code, 200)
-        self.assertIn("access", login.json())
+        self.assertNotIn("access", login.json())
+        self.assertIn("printy_access", login.cookies)
+        self.assertIn("printy_refresh", login.cookies)

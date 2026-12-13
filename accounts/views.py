@@ -17,8 +17,17 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
-from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+from rest_framework_simplejwt.views import TokenObtainPairView
 
+from .auth_cookies import (
+    blacklist_refresh_token,
+    clear_auth_cookies,
+    get_refresh_token_from_request,
+    remember_me_from_request,
+    request_remember_me,
+    rotate_refresh_token,
+    set_auth_cookies,
+)
 from .models import User
 from .throttling import AUTH_THROTTLE_CLASSES
 from .services.roles import assign_role, get_public_assignable_roles, normalize_role_value
@@ -106,12 +115,86 @@ class ProductionRegisterView(RegisterView):
 
 
 class CustomTokenObtainPairView(TokenObtainPairView):
-    """JWT token obtain view that accepts username or email."""
+    """JWT token obtain view that accepts username or email.
+
+    P08: tokens are set as HttpOnly cookies (not returned in the JSON body).
+    """
 
     serializer_class = CustomTokenObtainPairSerializer
     permission_classes = [AllowAny]
     throttle_classes = AUTH_THROTTLE_CLASSES
     throttle_scope = "auth_login"
+
+    def post(self, request, *args, **kwargs):
+        remember_me = request_remember_me(request)
+        # Strip non-auth fields before serializer validation (e.g. remember_me).
+        payload = {k: v for k, v in request.data.items() if k in ("email", "phone", "username", "password")}
+        serializer = self.get_serializer(data=payload)
+        serializer.is_valid(raise_exception=True)
+        data = dict(serializer.validated_data)
+        access = data.pop("access", None)
+        refresh = data.pop("refresh", None)
+        if not access or not refresh:
+            return Response({"detail": "Authentication failed."}, status=status.HTTP_400_BAD_REQUEST)
+        response = Response(data, status=status.HTTP_200_OK)
+        set_auth_cookies(response, access=str(access), refresh=str(refresh), remember_me=remember_me)
+        return response
+
+
+class CookieTokenRefreshView(APIView):
+    """Rotate refresh token and set new HttpOnly auth cookies (P08).
+
+    Tolerates a concurrent-tab/parallel-SSR race: if a refresh token was
+    blacklisted within the configured reuse window, a fresh pair is issued for
+    the same user instead of returning 401.
+    """
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+    throttle_classes = AUTH_THROTTLE_CLASSES
+    throttle_scope = "auth_login"
+
+    def post(self, request):
+        raw = get_refresh_token_from_request(request)
+        if not raw:
+            # Backward-compat fallback for non-browser callers.
+            body = getattr(request, "data", None)
+            if isinstance(body, dict):
+                raw = str(body.get("refresh") or "") or None
+        pair, error = rotate_refresh_token(raw)
+        if error or not pair:
+            response = Response(
+                {"detail": "Your session expired. Sign in again to continue.", "code": "session_expired"},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+            clear_auth_cookies(response)
+            return response
+        response = Response({"ok": True}, status=status.HTTP_200_OK)
+        set_auth_cookies(
+            response,
+            access=pair["access"],
+            refresh=pair["refresh"],
+            remember_me=remember_me_from_request(request),
+        )
+        return response
+
+
+class CookieLogoutView(APIView):
+    """Blacklist refresh token (best-effort) and clear auth cookies (P08)."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def post(self, request):
+        raw = get_refresh_token_from_request(request)
+        if not raw:
+            body = getattr(request, "data", None)
+            if isinstance(body, dict):
+                raw = str(body.get("refresh") or "") or None
+        blacklist_refresh_token(raw)
+        response = Response({"ok": True}, status=status.HTTP_200_OK)
+        clear_auth_cookies(response)
+        return response
 
 
 class ClientInviteClaimView(APIView):
@@ -154,16 +237,16 @@ class ClientInviteClaimView(APIView):
         )
 
         refresh = RefreshToken.for_user(user)
-        return Response(
+        response = Response(
             {
                 "detail": "Welcome to Printy. Your account is ready.",
-                "access": str(refresh.access_token),
-                "refresh": str(refresh),
                 "user": UserSerializer(user, context={"request": request}).data,
                 "client_invite_id": invite.id,
             },
             status=status.HTTP_201_CREATED,
         )
+        set_auth_cookies(response, access=str(refresh.access_token), refresh=str(refresh), remember_me=request_remember_me(request))
+        return response
 
 
 def _mask_phone(phone: str) -> str:
@@ -739,10 +822,10 @@ class GoogleSocialLoginView(APIView):
             secured_unconfirmed,
         )
 
-        return Response(
+        response = Response(
             {
-                "access": str(refresh.access_token),
-                "refresh": str(refresh),
                 "user": UserSerializer(user, context={"request": request}).data,
             }
         )
+        set_auth_cookies(response, access=str(refresh.access_token), refresh=str(refresh), remember_me=request_remember_me(request))
+        return response

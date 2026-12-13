@@ -37,7 +37,8 @@ class LoginEmailCaseRegressionTestCase(TestCase):
             format="json",
         )
         self.assertEqual(login.status_code, 200, login.json())
-        self.assertIn("access", login.json())
+        self.assertNotIn("access", login.json())
+        self.assertIn("printy_access", login.cookies)
 
     def test_register_lowercase_then_mixed_case_login_succeeds(self):
         self._register("jane@example.com")

@@ -72,7 +72,8 @@ class SignupConfirmLoginCaseEndToEndTests(TestCase):
                     format="json",
                 )
                 self.assertEqual(login.status_code, 200, login.json())
-                self.assertIn("access", login.json())
+                self.assertNotIn("access", login.json())
+                self.assertIn("printy_access", login.cookies)
 
     def test_confirmation_link_key_round_trips_through_email(self):
         self._register("link.roundtrip@example.com")

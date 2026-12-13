@@ -133,8 +133,12 @@ class GoogleLoginOnUnconfirmedAccountTests(_Base):
     def test_the_owners_new_tokens_work(self):
         self._register_as_attacker()
         response = self._google()
-        refreshed = APIClient().post(REFRESH_URL, {"refresh": response.json()["refresh"]}, format="json")
+        self.assertIn("printy_refresh", response.cookies)
+        client = APIClient()
+        client.cookies["printy_refresh"] = response.cookies["printy_refresh"].value
+        refreshed = client.post(REFRESH_URL, {}, format="json")
         self.assertEqual(refreshed.status_code, 200, refreshed.content)
+        self.assertIn("printy_access", refreshed.cookies)
 
     def test_django_sessions_from_before_stop_authenticating(self):
         squatted = self._register_as_attacker()
