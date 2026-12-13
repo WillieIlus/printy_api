@@ -1,4 +1,4 @@
-"""Audit #4b: pre-registration account takeover.
+﻿"""Audit #4b: pre-registration account takeover.
 
 The attack: someone registers a local account for an address they do not own
 (``victim@example.com``, password known to them). The account stays
@@ -133,12 +133,12 @@ class GoogleLoginOnUnconfirmedAccountTests(_Base):
     def test_the_owners_new_tokens_work(self):
         self._register_as_attacker()
         response = self._google()
-        self.assertIn("printy_refresh", response.cookies)
+        self.assertIn("__Secure-printy-refresh", response.cookies)
         client = APIClient()
-        client.cookies["printy_refresh"] = response.cookies["printy_refresh"].value
+        client.cookies["__Secure-printy-refresh"] = response.cookies["__Secure-printy-refresh"].value
         refreshed = client.post(REFRESH_URL, {}, format="json")
         self.assertEqual(refreshed.status_code, 200, refreshed.content)
-        self.assertIn("printy_access", refreshed.cookies)
+        self.assertIn("__Host-printy-access", refreshed.cookies)
 
     def test_django_sessions_from_before_stop_authenticating(self):
         squatted = self._register_as_attacker()
@@ -229,3 +229,4 @@ class AttachEmailToPhoneAccountTests(_Base):
         self.assertEqual(response.status_code, 200, response.content)
         self.phone_user.refresh_from_db()
         self.assertEqual(self.phone_user.email, "phone-owner@example.com")
+

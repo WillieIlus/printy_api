@@ -1,4 +1,4 @@
-"""Manager-assisted, phone-first client onboarding (prompt.txt regression tests).
+﻿"""Manager-assisted, phone-first client onboarding (prompt.txt regression tests).
 
 Covers: missing email, phone verification, duplicate phone numbers, existing
 accounts, unauthorized account linking and manager permissions.
@@ -94,8 +94,8 @@ class PhoneFirstOnboardingTests(TestCase):
         # P08: tokens are HttpOnly cookies, not JSON fields.
         self.assertNotIn("access", claim.data)
         self.assertNotIn("refresh", claim.data)
-        self.assertIn("printy_access", claim.cookies)
-        self.assertIn("printy_refresh", claim.cookies)
+        self.assertIn("__Host-printy-access", claim.cookies)
+        self.assertIn("__Secure-printy-refresh", claim.cookies)
         self.assertIsNone(claim.data["user"]["email"])
 
         user = get_user_model().objects.get(pk=claim.data["user"]["id"])
@@ -118,8 +118,8 @@ class PhoneFirstOnboardingTests(TestCase):
         )
         self.assertEqual(login.status_code, 200, login.data)
         self.assertNotIn("access", login.data)
-        self.assertIn("printy_access", login.cookies)
-        self.assertIn("printy_refresh", login.cookies)
+        self.assertIn("__Host-printy-access", login.cookies)
+        self.assertIn("__Secure-printy-refresh", login.cookies)
 
         wrong = api.post(
             "/api/auth/login/",
@@ -365,7 +365,7 @@ class PhoneFirstOnboardingTests(TestCase):
         self.assertEqual(claim.status_code, 201, claim.data)
 
         api = APIClient()
-        api.credentials(HTTP_AUTHORIZATION=f"Bearer {claim.cookies['printy_access'].value}")
+        api.credentials(HTTP_AUTHORIZATION=f"Bearer {claim.cookies['__Host-printy-access'].value}")
         patched = api.patch(
             "/api/auth/me/", {"email": "added-later@test.com"}, format="json"
         )
@@ -391,3 +391,4 @@ class PhoneFirstOnboardingTests(TestCase):
             format="json",
         )
         self.assertEqual(response.status_code, 400, response.data)
+

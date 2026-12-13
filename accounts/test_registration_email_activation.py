@@ -1,4 +1,4 @@
-from urllib.parse import parse_qs, urlparse
+﻿from urllib.parse import parse_qs, urlparse
 
 from allauth.account.models import EmailAddress
 from django.core import mail
@@ -14,7 +14,7 @@ from accounts.models import User
     FRONTEND_URL="https://printy.ke",
 )
 class RegistrationEmailActivationFlowTestCase(TestCase):
-    """End-to-end contract: register → activation email sent → login blocked → confirm → login succeeds.
+    """End-to-end contract: register â†’ activation email sent â†’ login blocked â†’ confirm â†’ login succeeds.
 
     This is the live deployment-readiness contract for the email activation path.
     """
@@ -117,5 +117,6 @@ class RegistrationEmailActivationFlowTestCase(TestCase):
         )
         self.assertEqual(login.status_code, 200)
         self.assertNotIn("access", login.json())
-        self.assertIn("printy_access", login.cookies)
-        self.assertIn("printy_refresh", login.cookies)
+        self.assertIn("__Host-printy-access", login.cookies)
+        self.assertIn("__Secure-printy-refresh", login.cookies)
+

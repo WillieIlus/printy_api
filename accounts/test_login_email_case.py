@@ -1,4 +1,4 @@
-from allauth.account.models import EmailAddress
+﻿from allauth.account.models import EmailAddress
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
@@ -38,7 +38,7 @@ class LoginEmailCaseRegressionTestCase(TestCase):
         )
         self.assertEqual(login.status_code, 200, login.json())
         self.assertNotIn("access", login.json())
-        self.assertIn("printy_access", login.cookies)
+        self.assertIn("__Host-printy-access", login.cookies)
 
     def test_register_lowercase_then_mixed_case_login_succeeds(self):
         self._register("jane@example.com")
@@ -102,3 +102,4 @@ class LoginEmailCaseRegressionTestCase(TestCase):
             format="json",
         )
         self.assertEqual(login.status_code, 200, login.json())
+

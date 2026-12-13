@@ -1,4 +1,4 @@
-from urllib.parse import parse_qs, urlparse
+﻿from urllib.parse import parse_qs, urlparse
 
 from allauth.account.models import EmailAddress
 from django.core import mail
@@ -73,7 +73,7 @@ class SignupConfirmLoginCaseEndToEndTests(TestCase):
                 )
                 self.assertEqual(login.status_code, 200, login.json())
                 self.assertNotIn("access", login.json())
-                self.assertIn("printy_access", login.cookies)
+                self.assertIn("__Host-printy-access", login.cookies)
 
     def test_confirmation_link_key_round_trips_through_email(self):
         self._register("link.roundtrip@example.com")
@@ -93,3 +93,4 @@ class SignupConfirmLoginCaseEndToEndTests(TestCase):
 
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["code"], "TOKEN_INVALID")
+

@@ -1,4 +1,4 @@
-"""Audit #3 / #4 / #5 regression tests.
+﻿"""Audit #3 / #4 / #5 regression tests.
 
 #3 privilege escalation: self-service role/capability writes, sign-up
    allowlist, manager verification on the marketplace gate, canonical phone
@@ -63,7 +63,7 @@ def _auth_client(user):
 
 
 # ---------------------------------------------------------------------------
-# #3 — self-service privilege fields
+# #3 â€” self-service privilege fields
 # ---------------------------------------------------------------------------
 
 
@@ -164,7 +164,7 @@ class RegistrationRoleAllowlistTests(TestCase):
 
 
 # ---------------------------------------------------------------------------
-# #3 — marketplace gate enforces manager verification
+# #3 â€” marketplace gate enforces manager verification
 # ---------------------------------------------------------------------------
 
 
@@ -224,7 +224,7 @@ class MarketplaceManagerVerificationTests(TestCase):
 
 
 # ---------------------------------------------------------------------------
-# #3 — phone writes go through set_profile_phone
+# #3 â€” phone writes go through set_profile_phone
 # ---------------------------------------------------------------------------
 
 
@@ -293,7 +293,7 @@ class CanonicalPhoneWriteTests(TestCase):
 
 
 # ---------------------------------------------------------------------------
-# #4 — Google OAuth
+# #4 â€” Google OAuth
 # ---------------------------------------------------------------------------
 
 CLIENT_ID = "printy-test-client.apps.googleusercontent.com"
@@ -370,7 +370,7 @@ class GoogleLoginTests(TestCase):
         response = self._post(google_token())
         self.assertEqual(response.status_code, 200, response.content)
         self.assertNotIn("access", response.json())
-        self.assertIn("printy_access", response.cookies)
+        self.assertIn("__Host-printy-access", response.cookies)
         user = User.objects.get(email="person@example.com")
         self.assertEqual(user.role, User.Role.CLIENT)
         self.assertFalse(user.has_usable_password())
@@ -501,7 +501,7 @@ class DuplicateEmailReportTests(TestCase):
 
 
 # ---------------------------------------------------------------------------
-# #4 — scoped throttles on credential endpoints
+# #4 â€” scoped throttles on credential endpoints
 # ---------------------------------------------------------------------------
 
 
@@ -607,7 +607,7 @@ class AuthThrottleTests(TestCase):
 
 
 # ---------------------------------------------------------------------------
-# #5 — ProductionOrder tenancy
+# #5 â€” ProductionOrder tenancy
 # ---------------------------------------------------------------------------
 
 
@@ -699,3 +699,4 @@ class ProductionOrderTenancyTests(TestCase):
         listing = _auth_client(admin).get(self.url).json()
         rows = listing.get("results", listing) if isinstance(listing, dict) else listing
         self.assertEqual({row["id"] for row in rows}, {self.order_a.id, self.order_b.id})
+

@@ -169,7 +169,8 @@ class CookieTokenRefreshView(APIView):
             )
             clear_auth_cookies(response)
             return response
-        response = Response({"ok": True}, status=status.HTTP_200_OK)
+        user = pair.pop("user", None)
+        response = Response({"ok": True, "user": UserSerializer(user).data if user is not None else None}, status=status.HTTP_200_OK)
         set_auth_cookies(
             response,
             access=pair["access"],

@@ -14,7 +14,10 @@ migrates.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
+
+from django.utils import timezone
 
 from jobs.action_resolver import resolve_next_step
 from jobs.choices import (
@@ -132,16 +135,9 @@ def _artwork_confirmation_state(job: Any) -> str:
 
 
 def _printer_stage(job: Any) -> str:
-    assignment = _active_assignment(job)
-    if assignment is None:
-        return ""
-    try:
-        from jobs.printer_workflow import build_printer_progress
-
-        progress = build_printer_progress(assignment)
-        return _text(progress.get("current_stage"))
-    except Exception:  # pragma: no cover - projection must never crash a read
-        return ""
+    """The printer's real stage from its own append-only advance events."""
+    progress = _printer_progress(job)
+    return _text(progress.get("current_stage"))
 
 
 def _payment_status(job: Any) -> str:
@@ -395,12 +391,223 @@ def _iso(value: Any) -> str | None:
         return str(value)
 
 
+def _as_datetime(value: Any) -> datetime | None:
+    """Parse a recorded value into a datetime; never invent one."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        return value
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    if timezone.is_naive(parsed):
+        parsed = timezone.make_aware(parsed, timezone.get_current_timezone())
+    return parsed
+
+
+def _order_event_times(job: Any) -> dict[str, datetime]:
+    """Earliest recorded OrderEvent for each type, in one query."""
+    times: dict[str, datetime] = {}
+    try:
+        rows = job.order_events.order_by("created_at", "id").values_list("event_type", "created_at")
+    except Exception:  # pragma: no cover - projection must never crash a read
+        return times
+    for event_type, created_at in rows:
+        parsed = _as_datetime(created_at)
+        if parsed is not None and event_type not in times:
+            times[str(event_type)] = parsed
+    return times
+
+
+def _printer_progress(job: Any) -> dict[str, Any]:
+    assignment = _active_assignment(job)
+    if assignment is None:
+        return {}
+    try:
+        from jobs.printer_workflow import build_printer_progress
+
+        return build_printer_progress(assignment)
+    except Exception:  # pragma: no cover - projection must never crash a read
+        return {}
+
+
+def _printer_progress_stage(progress: dict[str, Any], key: str) -> dict[str, Any] | None:
+    for stage in progress.get("stages") or []:
+        if str(stage.get("key") or "") == key:
+            return stage
+    return None
+
+
+def _first_printer_time(progress: dict[str, Any], prefix: str, field: str) -> datetime | None:
+    candidates: list[datetime] = []
+    for stage in progress.get("stages") or []:
+        key = str(stage.get("key") or "")
+        if not key.startswith(prefix):
+            continue
+        value = _as_datetime(stage.get(field))
+        if value is not None:
+            candidates.append(value)
+    return min(candidates) if candidates else None
+
+
+def _stage_history(
+    *,
+    job: Any,
+    status: str,
+    printer_progress: dict[str, Any],
+    order_times: dict[str, datetime],
+    artwork_satisfied: bool,
+) -> dict[str, tuple[datetime | None, datetime | None]]:
+    """Actual entered/exited timestamps per canonical stage.
+
+    Only recorded milestones and append-only events are used. SLA windows and
+    updated_at are deliberately ignored, so a missing entry stays ``None``.
+    """
+    accepted = _as_datetime(getattr(job, "accepted_at", None))
+    quote_request = getattr(job, "source_quote_request", None)
+    quote_start = _as_datetime(getattr(quote_request, "created_at", None)) or _as_datetime(
+        getattr(job, "created_at", None)
+    )
+    payment_done = _as_datetime(getattr(job, "payment_confirmed_at", None))
+    assigned = _as_datetime(getattr(job, "assigned_at", None))
+    dispatched = _as_datetime(getattr(job, "dispatched_at", None))
+    ready = _as_datetime(getattr(job, "ready_at", None))
+    delivered = _as_datetime(getattr(job, "delivered_at", None))
+    completed = _as_datetime(getattr(job, "completed_at", None))
+
+    confirmation = {}
+    metadata = getattr(job, "workflow_metadata", None)
+    if isinstance(metadata, dict) and isinstance(metadata.get("artwork_confirmation"), dict):
+        confirmation = metadata["artwork_confirmation"]
+    artwork_confirmed = _as_datetime(confirmation.get("responded_at"))
+    if str(confirmation.get("state") or "") != "approved":
+        artwork_confirmed = None
+    artwork_exit = artwork_confirmed or order_times.get("artwork_approved")
+    if artwork_exit is None and artwork_satisfied:
+        # Payment cannot be confirmed before artwork, so this is the earliest
+        # honest boundary when the artwork event was never recorded.
+        artwork_exit = payment_done
+
+    production_start = payment_done or assigned
+    printing_done = _printer_progress_stage(printer_progress, "printing") or {}
+    production_from_printer = _as_datetime(printing_done.get("started_at"))
+    production_end = _first_printer_time(printer_progress, "finishing:", "started_at")
+    if production_end is None:
+        qc = _printer_progress_stage(printer_progress, "quality_check") or {}
+        production_end = _as_datetime(qc.get("started_at"))
+    finishing_start = _first_printer_time(printer_progress, "finishing:", "started_at")
+    finishing_end = _as_datetime((_printer_progress_stage(printer_progress, "quality_check") or {}).get("started_at"))
+    qc_start = finishing_end
+    ready_stage = _printer_progress_stage(printer_progress, "ready_for_dispatch") or {}
+    qc_end = _as_datetime(ready_stage.get("started_at"))
+    delivery_start = qc_end or ready or dispatched
+    delivery_end = completed or delivered
+
+    return {
+        "quote": (quote_start, accepted),
+        "artwork": (accepted, artwork_exit),
+        "payment": (artwork_exit or accepted, payment_done),
+        "production": (production_start or production_from_printer, production_end),
+        "finishing": (finishing_start, finishing_end),
+        "qc": (qc_start, qc_end),
+        "delivery": (delivery_start, delivery_end),
+    }
+
+
+def _duration_minutes(entered: datetime | None, exited: datetime | None) -> int | None:
+    if entered is None or exited is None or exited < entered:
+        return None
+    return int((exited - entered).total_seconds() // 60)
+
+
+def _progress_payload(
+    *,
+    job: Any,
+    completed: bool,
+    current_index: int,
+    stage_count: int,
+    now: datetime,
+) -> dict[str, Any]:
+    """Determinate time progress, with the server's stage position as fallback."""
+    started = _as_datetime(getattr(job, "accepted_at", None)) or _as_datetime(
+        getattr(job, "payment_confirmed_at", None)
+    )
+    due = _as_datetime(getattr(job, "due_date", None))
+    late_minutes = max(0, int(getattr(job, "lateness_minutes", 0) or 0))
+
+    if completed:
+        if started is not None and due is not None and due > started:
+            return {
+                "mode": "time",
+                "percent": 100,
+                "started_at": _iso(started),
+                "due_at": _iso(due),
+                "elapsed_minutes": int((due - started).total_seconds() // 60),
+                "remaining_minutes": 0,
+                "total_minutes": int((due - started).total_seconds() // 60),
+                "is_overdue": False,
+                "late_minutes": 0,
+            }
+        return {
+            "mode": "stage",
+            "percent": 100,
+            "started_at": None,
+            "due_at": _iso(due),
+            "elapsed_minutes": None,
+            "remaining_minutes": 0,
+            "total_minutes": None,
+            "is_overdue": False,
+            "late_minutes": 0,
+        }
+
+    if started is not None and due is not None and due > started:
+        total = (due - started).total_seconds()
+        elapsed = max(0.0, (now - started).total_seconds())
+        percent = max(0, min(100, round((elapsed / total) * 100)))
+        remaining = int((due - now).total_seconds() // 60)
+        return {
+            "mode": "time",
+            "percent": percent,
+            "started_at": _iso(started),
+            "due_at": _iso(due),
+            "elapsed_minutes": int(elapsed // 60),
+            "remaining_minutes": remaining,
+            "total_minutes": int(total // 60),
+            "is_overdue": bool(getattr(job, "is_late", False)) or remaining < 0,
+            "late_minutes": late_minutes,
+        }
+
+    percent = 0 if stage_count <= 0 else round(((max(1, current_index) - 1) / stage_count) * 100)
+    return {
+        "mode": "stage",
+        "percent": max(0, min(100, percent)),
+        "started_at": None,
+        "due_at": _iso(due),
+        "elapsed_minutes": None,
+        "remaining_minutes": None,
+        "total_minutes": None,
+        "is_overdue": bool(getattr(job, "is_late", False)),
+        "late_minutes": late_minutes,
+    }
+
+
 def build_workflow(job: Any, *, viewer_role: str) -> dict[str, Any]:
     """Return the seven-stage projection for one job and one viewer role."""
+    now = timezone.now()
     status = _text(getattr(job, "status", ""))
     artwork_satisfied = _artwork_satisfied(job)
     payment_done = _payment_done(job)
-    printer_stage = _printer_stage(job)
+    printer_progress = _printer_progress(job)
+    printer_stage = _text(printer_progress.get("current_stage"))
+    order_times = _order_event_times(job)
+    history = _stage_history(
+        job=job,
+        status=status,
+        printer_progress=printer_progress,
+        order_times=order_times,
+        artwork_satisfied=artwork_satisfied,
+    )
     current_key = _current_stage_key(
         job=job,
         status=status,
@@ -438,6 +645,15 @@ def build_workflow(job: Any, *, viewer_role: str) -> dict[str, Any]:
             current_seen = True
         else:
             state = "upcoming"
+        entered, exited = history.get(key, (None, None))
+        started_at = entered if state in {"done", "current"} else None
+        completed_at = exited if state == "done" else None
+        if state == "done":
+            taken = _duration_minutes(entered, exited)
+        elif state == "current":
+            taken = _duration_minutes(entered, now)
+        else:
+            taken = None
         stages.append(
             {
                 "key": key,
@@ -447,6 +663,11 @@ def build_workflow(job: Any, *, viewer_role: str) -> dict[str, Any]:
                 "is_current": state == "current",
                 "is_done": state == "done",
                 "is_action_needed": state == "current" and is_action_needed,
+                "entered_at": _iso(entered) if state in {"done", "current"} else None,
+                "exited_at": _iso(exited) if state == "done" else None,
+                "started_at": _iso(started_at),
+                "completed_at": _iso(completed_at),
+                "time_taken_minutes": taken,
             }
         )
 
@@ -459,8 +680,13 @@ def build_workflow(job: Any, *, viewer_role: str) -> dict[str, Any]:
                 stage["state"] = "current"
                 stage["is_current"] = True
                 stage["is_done"] = False
+                stage["started_at"] = stage.get("entered_at")
+                stage["completed_at"] = None
+                stage["exited_at"] = None
                 current_key = "delivery"
                 break
+    elif completed:
+        current_key = "delivery"
 
     current_stage = next((stage for stage in stages if stage["is_current"]), None)
     if current_stage is not None:
@@ -486,12 +712,22 @@ def build_workflow(job: Any, *, viewer_role: str) -> dict[str, Any]:
         artwork_satisfied=artwork_satisfied,
         printer_stage=printer_stage,
     )
+    current_index = WORKFLOW_STAGE_INDEX.get(stage_key, 1)
+    progress = _progress_payload(
+        job=job,
+        completed=completed,
+        current_index=current_index,
+        stage_count=len(WORKFLOW_STAGE_KEYS),
+        now=now,
+    )
 
     return {
         "stages": stages,
+        "stage_count": len(WORKFLOW_STAGE_KEYS),
+        "current_index": current_index,
         "current": {
             "key": stage_key,
-            "index": WORKFLOW_STAGE_INDEX[stage_key],
+            "index": current_index,
             "label": WORKFLOW_STAGE_LABELS[stage_key],
             "substate": substate_label,
             "state": "done" if completed else "current",
@@ -503,6 +739,7 @@ def build_workflow(job: Any, *, viewer_role: str) -> dict[str, Any]:
             "role": owner_role,
             "label": str(step.get("waiting_label") or owner_role),
         },
+        "is_mine": bool(step.get("is_mine")),
         "next_action": {
             "code": str(action.get("key") or "none"),
             "label": str(action.get("label") or "No action needed"),
@@ -510,8 +747,81 @@ def build_workflow(job: Any, *, viewer_role: str) -> dict[str, Any]:
             "actor": str(action.get("actor") or owner_role),
         },
         "is_action_needed": is_action_needed,
+        "started_at": progress.get("started_at"),
         "due_at": _iso(getattr(job, "due_date", None)),
+        "waiting_since": _iso(step.get("waiting_since")),
+        "overdue_level": str(step.get("overdue_level") or "none"),
         "is_late": bool(getattr(job, "is_late", False)),
+        "lateness_minutes": int(getattr(job, "lateness_minutes", 0) or 0),
+        "progress": progress,
+        "completed_at": _iso(getattr(job, "completed_at", None)),
+    }
+
+
+def build_quote_workflow(quote_request: Any, *, viewer_role: str) -> dict[str, Any]:
+    """Seven-stage projection for a quote request that has no managed job yet.
+
+    A quote request without a job is at the Quote stage. Existing stages stay
+    upcoming, no fake completion is shown, and the timestamps come from the
+    request itself.
+    """
+    created = _as_datetime(getattr(quote_request, "created_at", None))
+    due = _as_datetime(getattr(quote_request, "due_date", None))
+    stages = []
+    for index, key in enumerate(WORKFLOW_STAGE_KEYS, start=1):
+        state = "current" if key == "quote" else "upcoming"
+        stages.append(
+            {
+                "key": key,
+                "label": WORKFLOW_STAGE_LABELS[key],
+                "index": index,
+                "state": state,
+                "is_current": state == "current",
+                "is_done": False,
+                "is_action_needed": False,
+                "entered_at": _iso(created) if key == "quote" else None,
+                "exited_at": None,
+                "started_at": _iso(created) if key == "quote" else None,
+                "completed_at": None,
+                "time_taken_minutes": None,
+            }
+        )
+    return {
+        "stages": stages,
+        "stage_count": len(WORKFLOW_STAGE_KEYS),
+        "current_index": 1,
+        "current": {
+            "key": "quote",
+            "index": 1,
+            "label": WORKFLOW_STAGE_LABELS["quote"],
+            "substate": "Quote",
+            "state": "current",
+        },
+        "completed": False,
+        "cancelled": False,
+        "disputed": False,
+        "owner": {"role": "manager", "label": "Waiting for the manager"},
+        "is_mine": False,
+        "next_action": {"code": "none", "label": "No action needed", "target": None, "actor": "manager"},
+        "is_action_needed": False,
+        "started_at": _iso(created),
+        "due_at": _iso(due),
+        "waiting_since": _iso(created),
+        "overdue_level": "none",
+        "is_late": False,
+        "lateness_minutes": 0,
+        "progress": {
+            "mode": "stage",
+            "percent": 0,
+            "started_at": None,
+            "due_at": _iso(due),
+            "elapsed_minutes": None,
+            "remaining_minutes": None,
+            "total_minutes": None,
+            "is_overdue": False,
+            "late_minutes": 0,
+        },
+        "completed_at": None,
     }
 
 
@@ -520,4 +830,5 @@ __all__ = [
     "WORKFLOW_STAGE_LABELS",
     "WORKFLOW_STAGE_INDEX",
     "build_workflow",
+    "build_quote_workflow",
 ]

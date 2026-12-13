@@ -9,6 +9,7 @@ out; the server remains the source of truth.
 from __future__ import annotations
 
 from datetime import timedelta
+import secrets
 from typing import Any
 
 from django.conf import settings
@@ -25,21 +26,26 @@ def _cfg(name: str, default: Any = None) -> Any:
 
 
 def access_cookie_name() -> str:
-    return str(_cfg("AUTH_COOKIE_ACCESS_NAME", "printy_access"))
+    return str(_cfg("AUTH_COOKIE_ACCESS_NAME", "__Host-printy-access"))
 
 
 def refresh_cookie_name() -> str:
-    return str(_cfg("AUTH_COOKIE_REFRESH_NAME", "printy_refresh"))
+    return str(_cfg("AUTH_COOKIE_REFRESH_NAME", "__Secure-printy-refresh"))
 
 
 def hint_cookie_name() -> str:
-    return str(_cfg("AUTH_COOKIE_HINT_NAME", "printy_logged_in"))
+    return str(_cfg("AUTH_COOKIE_HINT_NAME", "__Host-printy-session"))
+
+
+def csrf_cookie_name() -> str:
+    return str(_cfg("AUTH_COOKIE_CSRF_NAME", "__Host-printy-csrf"))
 
 
 def _common_cookie_kwargs() -> dict[str, Any]:
-    domain = _cfg("AUTH_COOKIE_DOMAIN", None) or None
+    # __Host- cookies must be host-only (no Domain attribute). __Secure- cookies
+    # are host-only here too, so the same-origin /api proxy and api.printy.ke
+    # share a jar without leaking to sibling subdomains.
     return {
-        "domain": domain,
         "secure": bool(_cfg("AUTH_COOKIE_SECURE", True)),
         "samesite": str(_cfg("AUTH_COOKIE_SAMESITE", "Lax")),
     }
@@ -65,6 +71,37 @@ def hint_value(*, remember_me: bool) -> str:
     return "persistent" if remember_me else "session"
 
 
+def new_csrf_token() -> str:
+    return secrets.token_urlsafe(32)
+
+
+def set_csrf_cookie(response, token: str | None = None) -> str:
+    """Set the readable CSRF proof cookie and return the token."""
+    value = token or new_csrf_token()
+    response.set_cookie(
+        csrf_cookie_name(),
+        value,
+        max_age=int(_cfg("AUTH_COOKIE_REFRESH_MAX_AGE", 30 * 24 * 60 * 60)),
+        path=str(_cfg("AUTH_COOKIE_PATH", "/")),
+        httponly=False,
+        **_common_cookie_kwargs(),
+    )
+    return value
+
+
+def get_csrf_token_from_request(request) -> str | None:
+    value = request.COOKIES.get(csrf_cookie_name())
+    return str(value) if value else None
+
+
+def csrf_header_valid(request) -> bool:
+    if str(getattr(request, "method", "")).upper() in {"GET", "HEAD", "OPTIONS", "TRACE"}:
+        return True
+    cookie = get_csrf_token_from_request(request)
+    header = str(request.META.get("HTTP_X_CSRFTOKEN") or "")
+    return bool(cookie and header and secrets.compare_digest(cookie, header))
+
+
 def remember_me_from_request(request) -> bool:
     """Infer remember_me from explicit body field or existing hint cookie."""
     body = getattr(request, "data", None)
@@ -74,7 +111,7 @@ def remember_me_from_request(request) -> bool:
 
 
 def set_auth_cookies(response, *, access: str, refresh: str, remember_me: bool = False) -> None:
-    """Set HttpOnly access/refresh cookies and the non-secret logged-in hint."""
+    """Set HttpOnly access/refresh cookies, the hint, and a CSRF proof."""
     common = _common_cookie_kwargs()
     access_age = _access_max_age(remember_me=remember_me)
     refresh_age = _refresh_max_age(remember_me=remember_me)
@@ -90,7 +127,7 @@ def set_auth_cookies(response, *, access: str, refresh: str, remember_me: bool =
         refresh_cookie_name(),
         refresh,
         max_age=refresh_age,
-        path=str(_cfg("AUTH_COOKIE_REFRESH_PATH", "/")),
+        path=str(_cfg("AUTH_COOKIE_REFRESH_PATH", "/api/auth/")),
         httponly=True,
         **common,
     )
@@ -103,17 +140,19 @@ def set_auth_cookies(response, *, access: str, refresh: str, remember_me: bool =
         httponly=False,
         **common,
     )
+    set_csrf_cookie(response)
 
 
 def clear_auth_cookies(response) -> None:
-    """Expire auth cookies and the hint cookie."""
+    """Expire auth cookies, the hint and the CSRF proof."""
     common = _common_cookie_kwargs()
     for name, path, httponly in (
         (access_cookie_name(), str(_cfg("AUTH_COOKIE_PATH", "/")), True),
-        (refresh_cookie_name(), str(_cfg("AUTH_COOKIE_REFRESH_PATH", "/")), True),
+        (refresh_cookie_name(), str(_cfg("AUTH_COOKIE_REFRESH_PATH", "/api/auth/")), True),
         (hint_cookie_name(), str(_cfg("AUTH_COOKIE_PATH", "/")), False),
+        (csrf_cookie_name(), str(_cfg("AUTH_COOKIE_PATH", "/")), False),
     ):
-        response.delete_cookie(name, path=path, domain=common["domain"], samesite=common["samesite"])
+        response.delete_cookie(name, path=path, samesite=common["samesite"])
         # Also set an expired cookie for hosts that ignore delete_cookie edge cases.
         response.set_cookie(
             name,
@@ -152,9 +191,9 @@ def request_remember_me(request) -> bool:
     return bool(raw)
 
 
-def token_pair_for_user(user) -> dict[str, str]:
+def token_pair_for_user(user) -> dict[str, Any]:
     refresh = RefreshToken.for_user(user)
-    return {"access": str(refresh.access_token), "refresh": str(refresh)}
+    return {"access": str(refresh.access_token), "refresh": str(refresh), "user": user}
 
 
 def _blacklist_token(refresh: RefreshToken) -> None:

@@ -1,4 +1,4 @@
-from django.contrib.auth import get_user_model
+﻿from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
@@ -37,15 +37,15 @@ class P08AuthCookieTests(TestCase):
         self.assertNotIn("access", res.data)
         self.assertNotIn("refresh", res.data)
         self.assertIn("user", res.data)
-        for name in ("printy_access", "printy_refresh", "printy_logged_in"):
+        for name in ("__Host-printy-access", "__Secure-printy-refresh", "__Host-printy-session"):
             self.assertIn(name, res.cookies)
         # access/refresh must be HttpOnly; hint must NOT be HttpOnly.
-        self.assertTrue(res.cookies["printy_access"]["httponly"])
-        self.assertTrue(res.cookies["printy_refresh"]["httponly"])
-        self.assertFalse(res.cookies["printy_logged_in"]["httponly"])
+        self.assertTrue(res.cookies["__Host-printy-access"]["httponly"])
+        self.assertTrue(res.cookies["__Secure-printy-refresh"]["httponly"])
+        self.assertFalse(res.cookies["__Host-printy-session"]["httponly"])
         # no JS-readable token cookie names
-        self.assertNotIn("printy_access_token", res.cookies)
-        self.assertNotIn("printy_refresh_token", res.cookies)
+        self.assertNotIn("__Host-printy-access_token", res.cookies)
+        self.assertNotIn("__Secure-printy-refresh_token", res.cookies)
 
     def test_cookie_auth_allows_protected_route(self):
         login = self.client.post(
@@ -66,13 +66,14 @@ class P08AuthCookieTests(TestCase):
             format="json",
         )
         self.assertEqual(login.status_code, 200)
-        first_refresh = self.client.cookies.get("printy_refresh").value
+        first_refresh = self.client.cookies.get("__Secure-printy-refresh").value
         res = self.client.post("/api/auth/token/refresh/", {}, format="json")
         self.assertEqual(res.status_code, 200, res.content)
-        self.assertEqual(res.data, {"ok": True})
-        self.assertIn("printy_access", res.cookies)
-        self.assertIn("printy_refresh", res.cookies)
-        second_refresh = res.cookies["printy_refresh"].value
+        self.assertTrue(res.data.get("ok"))
+        self.assertEqual(res.data.get("user", {}).get("email"), self.user.email)
+        self.assertIn("__Host-printy-access", res.cookies)
+        self.assertIn("__Secure-printy-refresh", res.cookies)
+        second_refresh = res.cookies["__Secure-printy-refresh"].value
         self.assertNotEqual(first_refresh, second_refresh)
         me = self.client.get("/api/auth/me/")
         self.assertEqual(me.status_code, 200, me.content)
@@ -85,14 +86,14 @@ class P08AuthCookieTests(TestCase):
             format="json",
         )
         self.assertEqual(login.status_code, 200)
-        r1 = login.cookies["printy_refresh"].value
+        r1 = login.cookies["__Secure-printy-refresh"].value
 
         tab_a = APIClient()
         tab_b = APIClient()
-        tab_a.cookies["printy_refresh"] = r1
-        tab_a.cookies["printy_logged_in"] = "persistent"
-        tab_b.cookies["printy_refresh"] = r1
-        tab_b.cookies["printy_logged_in"] = "persistent"
+        tab_a.cookies["__Secure-printy-refresh"] = r1
+        tab_a.cookies["__Host-printy-session"] = "persistent"
+        tab_b.cookies["__Secure-printy-refresh"] = r1
+        tab_b.cookies["__Host-printy-session"] = "persistent"
 
         res_a = tab_a.post("/api/auth/token/refresh/", {}, format="json")
         res_b = tab_b.post("/api/auth/token/refresh/", {}, format="json")
@@ -112,17 +113,17 @@ class P08AuthCookieTests(TestCase):
             format="json",
         )
         self.assertEqual(login.status_code, 200)
-        refresh_before = self.client.cookies.get("printy_refresh").value
+        refresh_before = self.client.cookies.get("__Secure-printy-refresh").value
 
         logout = self.client.post("/api/auth/logout/", {}, format="json")
         self.assertEqual(logout.status_code, 200, logout.content)
         # Cookies cleared (max-age 0 / empty value).
-        self.assertEqual(self.client.cookies.get("printy_access").value, "")
-        self.assertEqual(self.client.cookies.get("printy_refresh").value, "")
+        self.assertEqual(self.client.cookies.get("__Host-printy-access").value, "")
+        self.assertEqual(self.client.cookies.get("__Secure-printy-refresh").value, "")
 
         # Old refresh token cannot be used after logout.
         attacker = APIClient()
-        attacker.cookies["printy_refresh"] = refresh_before
+        attacker.cookies["__Secure-printy-refresh"] = refresh_before
         res = attacker.post("/api/auth/token/refresh/", {}, format="json")
         self.assertEqual(res.status_code, 401, res.content)
 
@@ -137,7 +138,8 @@ class P08AuthCookieTests(TestCase):
             {"email": self.user.email, "password": self.password},
             format="json",
         )
-        token = login.cookies["printy_access"].value
+        token = login.cookies["__Host-printy-access"].value
         c = APIClient()
         res = c.get("/api/auth/me/", HTTP_AUTHORIZATION=f"Bearer {token}")
         self.assertEqual(res.status_code, 200, res.content)
+

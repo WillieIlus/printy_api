@@ -236,17 +236,17 @@ SIMPLE_JWT = {
 # the SPA skip pointless /auth/me calls when clearly signed out; the server is
 # always the source of truth. Domain is configurable; in prod it should cover
 # printy.ke + api.printy.ke (e.g. "printy.ke").
-AUTH_COOKIE_ACCESS_NAME = os.environ.get("AUTH_COOKIE_ACCESS_NAME", "printy_access")
-AUTH_COOKIE_REFRESH_NAME = os.environ.get("AUTH_COOKIE_REFRESH_NAME", "printy_refresh")
-AUTH_COOKIE_HINT_NAME = os.environ.get("AUTH_COOKIE_HINT_NAME", "printy_logged_in")
-AUTH_COOKIE_DOMAIN = os.environ.get("AUTH_COOKIE_DOMAIN", "printy.ke" if not DEBUG else "") or None
-AUTH_COOKIE_SECURE = os.environ.get("AUTH_COOKIE_SECURE", "false" if DEBUG else "true").lower() in ("1", "true", "yes")
+AUTH_COOKIE_ACCESS_NAME = os.environ.get("AUTH_COOKIE_ACCESS_NAME", "__Host-printy-access")
+AUTH_COOKIE_REFRESH_NAME = os.environ.get("AUTH_COOKIE_REFRESH_NAME", "__Secure-printy-refresh")
+AUTH_COOKIE_HINT_NAME = os.environ.get("AUTH_COOKIE_HINT_NAME", "__Host-printy-session")
+AUTH_COOKIE_CSRF_NAME = os.environ.get("AUTH_COOKIE_CSRF_NAME", "__Host-printy-csrf")
+AUTH_COOKIE_DOMAIN = os.environ.get("AUTH_COOKIE_DOMAIN", "") or None
+AUTH_COOKIE_SECURE = os.environ.get("AUTH_COOKIE_SECURE", "true").lower() in ("1", "true", "yes")
 AUTH_COOKIE_SAMESITE = os.environ.get("AUTH_COOKIE_SAMESITE", "Lax")
 AUTH_COOKIE_PATH = os.environ.get("AUTH_COOKIE_PATH", "/")
-# Refresh cookie is scoped to auth endpoints as well as the full API by using
-# Path=/ (the browser only sends it to the same domain; Path=/ keeps the
-# implementation small and SSR forwarding simple).
-AUTH_COOKIE_REFRESH_PATH = os.environ.get("AUTH_COOKIE_REFRESH_PATH", "/")
+# The refresh cookie is scoped to the auth namespace; the browser still sends
+# it through the same-origin /api proxy, and SSR forwards it explicitly.
+AUTH_COOKIE_REFRESH_PATH = os.environ.get("AUTH_COOKIE_REFRESH_PATH", "/api/auth/")
 AUTH_COOKIE_ACCESS_MAX_AGE = int(os.environ.get("AUTH_COOKIE_ACCESS_MAX_AGE", str(30 * 60)))
 AUTH_COOKIE_REFRESH_MAX_AGE = int(os.environ.get("AUTH_COOKIE_REFRESH_MAX_AGE", str(REFRESH_TOKEN_DAYS * 24 * 60 * 60)))
 # Short reuse window for concurrent refresh races (two tabs / parallel SSR).
@@ -1031,6 +1031,7 @@ MIDDLEWARE = [
     "common.middleware.UserLanguageMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "accounts.middleware.EnsureCsrfCookieMiddleware",
 ]
 
 # =============================================================================

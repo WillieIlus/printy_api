@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from django.test import override_settings
+from django.utils import timezone
 
 from jobs.card_projection import build_job_card
 from jobs.choices import ManagedJobPaymentStatus, ManagedJobStatus
@@ -11,8 +14,11 @@ from jobs.workflow_projection import (
     WORKFLOW_STAGE_INDEX,
     WORKFLOW_STAGE_KEYS,
     WORKFLOW_STAGE_LABELS,
+    build_quote_workflow,
     build_workflow,
 )
+from quotes.choices import QuoteStatus
+from quotes.models import QuoteRequest
 
 
 @override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
@@ -165,3 +171,105 @@ class WorkflowProjectionTests(Stage1ABase):
         self.assertEqual(payload["current"]["key"], "production")
         self.assertNotIn("printer", str(payload).lower())
         self.assertNotIn(str(self.shop.name).lower(), str(payload).lower())
+
+    def test_time_progress_is_determinate_from_started_at_and_due_at(self):
+        now = timezone.now()
+        job = self.make_job(
+            status=ManagedJobStatus.IN_PRODUCTION,
+            payment_status=ManagedJobPaymentStatus.CONFIRMED,
+            accepted_at=now - timedelta(hours=2),
+            payment_confirmed_at=now - timedelta(hours=2),
+            due_date=now + timedelta(minutes=30),
+        )
+        progress = self.workflow(job)["progress"]
+        self.assertEqual(progress["mode"], "time")
+        self.assertEqual(progress["percent"], 80)
+        self.assertEqual(progress["elapsed_minutes"], 120)
+        self.assertIn(progress["remaining_minutes"], (29, 30))
+        self.assertFalse(progress["is_overdue"])
+
+    def test_missing_due_date_falls_back_to_stage_progress(self):
+        job = self.make_job(
+            status=ManagedJobStatus.IN_PRODUCTION,
+            payment_status=ManagedJobPaymentStatus.CONFIRMED,
+            accepted_at=timezone.now() - timedelta(hours=2),
+            due_date=None,
+        )
+        workflow = self.workflow(job)
+        self.assertEqual(workflow["progress"]["mode"], "stage")
+        # Production is stage 4 of 7: three completed stages.
+        self.assertEqual(workflow["progress"]["percent"], round((3 / 7) * 100))
+        self.assertIsNone(workflow["progress"]["remaining_minutes"])
+
+    def test_completed_job_has_no_current_stage_and_stops_at_100(self):
+        now = timezone.now()
+        job = self.make_job(
+            status=ManagedJobStatus.COMPLETED,
+            payment_status=ManagedJobPaymentStatus.RELEASED,
+            accepted_at=now - timedelta(hours=2),
+            due_date=now + timedelta(minutes=30),
+            completed_at=now,
+        )
+        workflow = self.workflow(job)
+        self.assertTrue(workflow["completed"])
+        self.assertFalse(any(stage["is_current"] for stage in workflow["stages"]))
+        self.assertEqual(workflow["progress"]["percent"], 100)
+        self.assertEqual(workflow["progress"]["remaining_minutes"], 0)
+
+    def test_stage_timestamps_come_only_from_recorded_milestones(self):
+        now = timezone.now()
+        accepted = now - timedelta(hours=3)
+        paid = now - timedelta(hours=2)
+        completed = now
+        job = self.make_job(
+            status=ManagedJobStatus.COMPLETED,
+            payment_status=ManagedJobPaymentStatus.RELEASED,
+            accepted_at=accepted,
+            payment_confirmed_at=paid,
+            completed_at=completed,
+        )
+        stages = {stage["key"]: stage for stage in self.workflow(job)["stages"]}
+        self.assertEqual(stages["quote"]["exited_at"], accepted.isoformat())
+        self.assertEqual(stages["artwork"]["entered_at"], accepted.isoformat())
+        self.assertEqual(stages["payment"]["exited_at"], paid.isoformat())
+        self.assertEqual(stages["delivery"]["exited_at"], completed.isoformat())
+        # No ready/dispatch event was recorded, so Delivery has no honest start
+        # and must not report a fabricated duration.
+        self.assertIsNone(stages["delivery"]["entered_at"])
+        self.assertIsNone(stages["delivery"]["time_taken_minutes"])
+
+    def test_missing_history_is_null_not_updated_at(self):
+        job = self.make_job(
+            status=ManagedJobStatus.QUOTED,
+            payment_status=ManagedJobPaymentStatus.PENDING,
+            accepted_at=None,
+            due_date=None,
+        )
+        workflow = self.workflow(job)
+        quote = workflow["stages"][0]
+        self.assertIsNotNone(quote["entered_at"])  # the request was really created
+        self.assertIsNone(quote["exited_at"])
+        self.assertIsNone(workflow["started_at"])
+        self.assertEqual(workflow["progress"]["mode"], "stage")
+
+    def test_quote_only_request_is_current_at_quote(self):
+        request = QuoteRequest.objects.create(
+            created_by=self.buyer,
+            customer_name="Card Buyer",
+            status=QuoteStatus.SUBMITTED,
+            request_snapshot={},
+        )
+        workflow = build_quote_workflow(request, viewer_role="buyer")
+        self.assertEqual(len(workflow["stages"]), 7)
+        self.assertEqual(workflow["current"]["key"], "quote")
+        self.assertEqual(workflow["stages"][0]["state"], "current")
+        self.assertTrue(all(stage["state"] == "upcoming" for stage in workflow["stages"][1:]))
+        self.assertEqual(workflow["progress"]["mode"], "stage")
+        self.assertEqual(workflow["progress"]["percent"], 0)
+
+    def test_every_stage_row_carries_entered_exited_and_duration_keys(self):
+        job = self.make_job(status=ManagedJobStatus.PAYMENT_CONFIRMED)
+        for stage in self.workflow(job)["stages"]:
+            self.assertIn("entered_at", stage)
+            self.assertIn("exited_at", stage)
+            self.assertIn("time_taken_minutes", stage)

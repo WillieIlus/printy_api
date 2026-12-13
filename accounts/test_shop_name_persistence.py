@@ -1,4 +1,4 @@
-from django.test import TestCase, override_settings
+﻿from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from accounts.models import User
@@ -44,7 +44,7 @@ class PrinterShopNamePersistenceTestCase(TestCase):
         )
         assert response.status_code == 200, response.content
         # P08: token is set as HttpOnly cookie; Bearer fallback still accepted.
-        return response.cookies["printy_access"].value
+        return response.cookies["__Host-printy-access"].value
 
     def test_printer_signup_persists_company_name_in_shop(self):
         response = self._register_printer(email="north@test.com", shop_name="North Press Co.")
@@ -111,7 +111,7 @@ class PrinterShopNamePersistenceTestCase(TestCase):
             {"email": "fresh@test.com", "password": "Pass12345"},
             format="json",
         )
-        token = login_resp.cookies["printy_access"].value
+        token = login_resp.cookies["__Host-printy-access"].value
         second = fresh_client.get("/api/auth/me/", HTTP_AUTHORIZATION=f"Bearer {token}")
 
         self.assertEqual(second.status_code, 200)

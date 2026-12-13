@@ -1,4 +1,4 @@
-"""Phone sign-in resolves to the account's email identity when it can.
+﻿"""Phone sign-in resolves to the account's email identity when it can.
 
 A phone captured during self-signup is never verified on its own. It may
 still identify an account whose email address is already trusted, so the
@@ -55,7 +55,7 @@ class PhoneLoginEmailLinkTests(TestCase):
 
         self.assertEqual(response.status_code, 200, response.data)
         self.assertNotIn("access", response.data)
-        self.assertIn("printy_access", response.cookies)
+        self.assertIn("__Host-printy-access", response.cookies)
         self.assertEqual(response.data["user"]["id"], user.id)
         self.assertEqual(response.data["user"]["email"], user.email)
 
@@ -112,3 +112,4 @@ class PhoneLoginWithoutEmailVerificationTests(TestCase):
 
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["user"]["id"], user.id)
+
