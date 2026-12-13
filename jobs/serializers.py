@@ -48,6 +48,7 @@ class ManagedJobSerializer(serializers.ModelSerializer):
     quote_request_reference = serializers.SerializerMethodField()
     quote_reference = serializers.SerializerMethodField()
     tracking_reference = serializers.SerializerMethodField()
+    # DEPRECATED (P10/C04): use ticket. Kept for compatibility.
     workflow_projection = serializers.SerializerMethodField()
     file_count = serializers.SerializerMethodField()
     payment_count = serializers.SerializerMethodField()
@@ -55,6 +56,7 @@ class ManagedJobSerializer(serializers.ModelSerializer):
     artwork_uploaded = serializers.SerializerMethodField()
     artwork_confirmation = serializers.SerializerMethodField()
     artwork_workflow = serializers.SerializerMethodField()
+    ticket = serializers.SerializerMethodField()
 
     class Meta:
         model = ManagedJob
@@ -94,6 +96,7 @@ class ManagedJobSerializer(serializers.ModelSerializer):
             "file_count",
             "payment_count",
             "workflow_projection",
+            "ticket",
             "accepted_at",
             "payment_confirmed_at",
             "assigned_at",
@@ -107,6 +110,7 @@ class ManagedJobSerializer(serializers.ModelSerializer):
     def get_workflow_projection(self, obj):
         request = self.context.get("request")
         actor = resolve_actor(getattr(request, "user", None))
+        # DEPRECATED (P10/C04): use ticket. Kept for compatibility.
         return project_workflow_state(
             status=obj.status,
             actor=actor,
@@ -116,6 +120,24 @@ class ManagedJobSerializer(serializers.ModelSerializer):
             urgency_type=obj.urgency_type,
             operational_priority_level=obj.operational_priority_level,
         )
+
+    def get_ticket(self, obj):
+        # P10 (C04): one server-computed ticket (7 stages, real/null timestamps).
+        try:
+            from jobs.ticket_projection import build_ticket
+            request = self.context.get("request")
+            user = getattr(request, "user", None)
+            actor = resolve_actor(user)
+            role = {
+                CLIENT_ACTOR: "buyer",
+                PARTNER_ACTOR: "manager",
+                SHOP_ACTOR: "printer",
+                OPS_ACTOR: "admin",
+                PUBLIC_ACTOR: "public",
+            }.get(actor, "buyer")
+            return build_ticket(obj, viewer_role=role, viewer_user=user)
+        except Exception:
+            return None
 
     def get_quote_request_reference(self, obj):
         quote_request = getattr(obj, "source_quote_request", None)
@@ -171,13 +193,19 @@ class ManagedJobPublicTrackingSerializer(serializers.ModelSerializer):
     code = serializers.SerializerMethodField()
     job_status = serializers.SerializerMethodField()
     estimated_ready = serializers.SerializerMethodField()
+    # DEPRECATED (P10/C04): use ticket.next_action.
     next_action = serializers.SerializerMethodField()
+    # DEPRECATED (P10/C04): use ticket.current_stage_key.
     current_stage = serializers.SerializerMethodField()
+    # DEPRECATED (P10/C04): use ticket.stages.
     stage_label = serializers.SerializerMethodField()
+    # DEPRECATED (P10/C04): use ticket.owner.
     stage_owner = serializers.SerializerMethodField()
     due_date = serializers.DateTimeField(read_only=True)
     is_late = serializers.SerializerMethodField()
+    # DEPRECATED (P10/C04): use ticket.stages (7-stage). Kept for compatibility.
     timeline = serializers.SerializerMethodField()
+    ticket = serializers.SerializerMethodField()
 
     class Meta:
         model = ManagedJob
@@ -193,6 +221,7 @@ class ManagedJobPublicTrackingSerializer(serializers.ModelSerializer):
             "due_date",
             "is_late",
             "timeline",
+            "ticket",
         ]
 
     def get_tracking_reference(self, obj):
@@ -235,9 +264,21 @@ class ManagedJobPublicTrackingSerializer(serializers.ModelSerializer):
     def get_timeline(self, obj):
         # Law 7.6: the public track-job view shows the full stage timeline with
         # owner, SLA, time taken/elapsed, remaining and overdue flags. No prices.
+        # DEPRECATED (P10/C04): use ticket.stages (7-stage). Kept for compatibility.
         from jobs.timing import stage_timeline
 
         return stage_timeline(obj, events=list(obj.job_events.all()))
+
+    def get_ticket(self, obj):
+        # P10 (C04): one server-computed ticket (7 stages, real/null timestamps).
+        try:
+            from jobs.ticket_projection import build_ticket
+            request = self.context.get("request")
+            user = getattr(request, "user", None)
+            # Public tracking serializer is role-agnostic; mask as public/buyer-safe.
+            return build_ticket(obj, viewer_role="public", viewer_user=user)
+        except Exception:
+            return None
 
 
 # DEPRECATED (Stage 1A): legacy printer/assignment projection. It still carries
@@ -272,6 +313,8 @@ class JobAssignmentSerializer(serializers.ModelSerializer):
     muted = serializers.SerializerMethodField()
     timeline = serializers.SerializerMethodField()
     next_step = serializers.SerializerMethodField()
+    # P10 (C04): one server-computed ticket (7 stages, real/null timestamps).
+    ticket = serializers.SerializerMethodField()
     # Law Part 5 / prompt 4: one-action printer stage workflow. The label is
     # decided by the server; the client never invents an action.
     printer_action = serializers.SerializerMethodField()
@@ -315,6 +358,7 @@ class JobAssignmentSerializer(serializers.ModelSerializer):
             "muted",
             "timeline",
             "next_step",
+            "ticket",
             "printer_action",
             "printer_workflow",
             "can_undo",
@@ -472,6 +516,17 @@ class JobAssignmentSerializer(serializers.ModelSerializer):
         from jobs.action_resolver import resolve_next_step
 
         return resolve_next_step(obj.managed_job, "printer")
+
+    def get_ticket(self, obj):
+        # P10 (C04): one server-computed ticket (7 stages, real/null timestamps).
+        try:
+            from jobs.ticket_projection import build_ticket
+            job = getattr(obj, "managed_job", None)
+            if job is None:
+                return None
+            return build_ticket(job, viewer_role="printer", viewer_user=getattr(getattr(self.context.get('request'), 'user', None), 'id', None) and getattr(self.context.get('request'), 'user', None))
+        except Exception:
+            return None
 
     def _section_flags(self, obj):
         from jobs.listing import assignment_flags

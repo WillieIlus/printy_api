@@ -140,10 +140,18 @@ def build_tracked_job(job: ManagedJob, *, now: datetime | None = None) -> dict[s
     last_updated_at = _last_updated_at(job=job, stages=stages)
     artwork_state = managed_job_artwork_state(managed_job=job)
 
+    # P10 (C04): one server-computed ticket (7 stages). Legacy 7-milestone fields kept.
+    try:
+        from jobs.ticket_projection import build_ticket
+        ticket = build_ticket(job, viewer_role="buyer", now=now, events=events)
+    except Exception:
+        ticket = None
+
     return {
         "id": job.id,
         "job_code": job_code(job),
         "title": build_job_title(job, long_form=True),
+        # DEPRECATED (P10/C04): use ticket.current_stage_key/stages. Kept for compatibility.
         "current_stage": current_label,
         "current_stage_key": current_key,
         "stage_note": _stage_note(
@@ -184,6 +192,7 @@ def build_tracked_job(job: ManagedJob, *, now: datetime | None = None) -> dict[s
         "artwork_workflow": get_artwork_workflow_payload(job),
         "next_step": resolve_next_step(job, "buyer"),
         "short_title": build_job_title(job, long_form=False),
+        "ticket": ticket,
         "_due_sort": due_at or datetime.max.replace(tzinfo=dt_timezone.utc),
         "_delivered_sort": _iso(milestones["delivered_at"]),
         "_job_id": job.id,

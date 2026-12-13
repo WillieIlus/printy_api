@@ -506,6 +506,13 @@ class JobTrackView(APIView):
                     _buyer_safe_stage(stage) for stage in timeline.get("stages") or []
                 ],
             }
+        # P10 (C04): one server-computed ticket (7 stages, real/null timestamps).
+        try:
+            from jobs.ticket_projection import build_ticket
+            ticket = build_ticket(managed_job, viewer_role=role, viewer_user=viewer)
+        except Exception:
+            ticket = None
+
         payload: dict[str, object] = {
             "code": job_code(managed_job),
             "from_quote_ref": job_from_quote_ref(managed_job),
@@ -516,10 +523,13 @@ class JobTrackView(APIView):
             # Law 10.7: canonical state; "awaiting_confirmation" after an STK
             # push, "paid" only after a verified confirmation.
             "payment_state": canonical_job_payment_state(managed_job),
+            # DEPRECATED (P10/C04): use ticket.stages (7-stage). Kept for compatibility.
             # Law 7.6: the stage timeline (owner, SLA, time taken/remaining,
             # overdue) carries no money for any role.
             "timeline": timeline,
+            # DEPRECATED (P10/C04): use ticket.current_stage_key/progress/owner. Kept for compatibility.
             "timing": timing,
+            "ticket": ticket,
         }
         if role in {ROLE_MANAGER, ROLE_PRINTER}:
             payload["assigned_shop_name"] = (
@@ -566,16 +576,28 @@ class JobTrackView(APIView):
         ]
         current_key = timeline.get("current_stage")
         current = next((stage for stage in stages if stage["key"] == current_key), None) or {}
+        # P10 (C04): one server-computed ticket (7 stages, real/null timestamps).
+        try:
+            from jobs.ticket_projection import build_ticket
+            ticket = build_ticket(managed_job, viewer_role="public")
+        except Exception:
+            ticket = None
+
         return {
             "code": job_code(managed_job),
             "job_status": getattr(managed_job, "get_status_display", lambda: managed_job.status)(),
             "raw_status": managed_job.status,
+            # DEPRECATED (P10/C04): use ticket.current_stage_key.
             "current_stage": current_key,
+            # DEPRECATED (P10/C04): use ticket.stages.
             "current_stage_label": current.get("label"),
+            # DEPRECATED (P10/C04): use ticket.owner.
             "who_has_the_ball": _buyer_owner_label(current.get("owner")),
+            # DEPRECATED (P10/C04): use ticket.next_action.
             "next_action": _buyer_next_action(current.get("next_action")),
             "due_date": timeline.get("due_date"),
             "is_late": timeline.get("is_late"),
+            # DEPRECATED (P10/C04): use ticket.stages (7-stage). Kept for compatibility.
             "stages": stages,
             "dates": {
                 "created_at": managed_job.created_at,
@@ -587,6 +609,7 @@ class JobTrackView(APIView):
                 "completed_at": managed_job.completed_at,
                 "due_date": getattr(managed_job, "due_date", None),
             },
+            "ticket": ticket,
         }
 
 
@@ -723,7 +746,10 @@ class ManagedJobListView(APIView):
 
     def get(self, request):
         actor = resolve_actor(request.user)
-        queryset = ManagedJob.objects.select_related("assigned_shop", "client", "broker", "created_by").prefetch_related("job_files")
+        queryset = (
+            ManagedJob.objects.select_related("assigned_shop", "client", "broker", "created_by", "source_quote", "source_quote_request")
+            .prefetch_related("job_files", "job_events")
+        )
         if actor == OPS_ACTOR:
             items = queryset.order_by("-operational_priority_level", "-created_at")
         elif actor == SHOP_ACTOR:

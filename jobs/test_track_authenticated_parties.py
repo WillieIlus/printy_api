@@ -125,6 +125,7 @@ class AuthenticatedTrackLookupTests(TestCase):
                 "due_date",
                 "is_late",
                 "stages",
+                "ticket",  # P10 (C04): additive 7-stage ticket
             },
         )
         self.assertTrue(body["stages"])
