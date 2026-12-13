@@ -729,6 +729,8 @@ def public_payload(record, *, viewer=None):
         if record.quote_request_id
         else None
     )
+    quote_request = record.quote_request if record.quote_request_id else None
+    manager_assigned = bool(quote_request and quote_request.assigned_manager_id)
     job_code_value = ""
     if job is not None:
         from jobs.job_codes import job_code
@@ -764,7 +766,9 @@ def public_payload(record, *, viewer=None):
         "quote_request_id": record.quote_request_id,
         "reference": getattr(record.quote, "quote_reference", "") if record.quote else "",
         "manager_name": _manager_public_name(manager),
-        "manager_verified": bool(profile and profile.manager_verified),
+        # "Verified" is shown only when a manager is actually assigned to the
+        # request (not inferred from creator links on unassigned rows).
+        "manager_verified": bool(profile and profile.manager_verified and manager_assigned),
         "items": _public_spec_items(record),
         "price": {"amount": str(record.client_price), "currency": "KES"},
         "ready_at": record.ready_by.isoformat() if record.ready_by else None,

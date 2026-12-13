@@ -2083,7 +2083,7 @@ class QuoteRequestListView(APIView):
             Shop.objects.filter(owner=request.user).values_list("id", flat=True)
         )
         shop_requests = QuoteRequest.objects.filter(shop_id__in=managed_shop_ids)
-        combined = (customer_requests | shop_requests).distinct().select_related("shop", "source_draft").order_by("-created_at")
+        combined = (customer_requests | shop_requests).distinct().select_related("shop", "source_draft", "assigned_manager", "created_by_manager").order_by("-created_at")
         return Response(QuoteRequestReadSerializer(combined, many=True, context={"request": request}).data)
 
 
