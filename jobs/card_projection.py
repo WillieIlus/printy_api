@@ -599,22 +599,36 @@ def build_job_card(job, *, viewer_role: str, user) -> dict[str, Any]:
         "params": action.get("params") or {"job_id": job.id},
     }
 
+    # P10 (C04): one server-computed ticket for this job (7 stages, real/null
+    # timestamps, server progress). Existing fields below remain for compatibility.
+    try:
+        from jobs.ticket_projection import build_ticket
+        ticket = build_ticket(job, viewer_role=viewer_role, viewer_user=user)
+    except Exception:
+        ticket = None
+
     item: dict[str, Any] = {
         "id": job.id,
         "code": job_code(job),
         "title": job.title,
+        # DEPRECATED (P10/C04): use ticket.current_stage_key/stages/owner. Kept for compatibility.
         "stage": {"key": stage_key, "label": STAGE_LABELS[stage_key]},
+        # DEPRECATED (P10/C04): use ticket.owner. Kept for compatibility.
         "owner": {
             "role": str(step.get("owner_role") or "none"),
             "label": _owner_label(step, viewer_role),
         },
+        # DEPRECATED (P10/C04): use ticket.next_action. Kept for compatibility.
         "next_action": next_action,
+        # DEPRECATED (P10/C04): use ticket.due_at/progress. Kept for compatibility.
         "due": _due_block(job, viewer_role),
+        # DEPRECATED (P10/C04): use ticket.stages. Kept for compatibility.
         "workflow": build_workflow(job, viewer_role=viewer_role),
         "thread": build_thread(job, viewer_role=viewer_role, user=user),
         "secondary_actions": SECONDARY_ACTIONS[viewer_role],
         "intake_path": _intake_path(job),
         "delivery": _delivery_payload(job),
+        "ticket": ticket,
     }
 
     if viewer_role in {"manager", "admin"}:

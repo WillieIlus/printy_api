@@ -149,7 +149,7 @@ SITE_ID = 1
 # enforced for requests authenticated via session, never for JWT.
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
+        "accounts.authentication.CookieJWTAuthentication",
         "rest_framework.authentication.SessionAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
@@ -227,6 +227,33 @@ SIMPLE_JWT = {
     "USER_ID_CLAIM": "user_id",
     "TOKEN_OBTAIN_SERIALIZER": "accounts.serializers.CustomTokenObtainPairSerializer",
 }
+
+# =============================================================================
+# Auth cookies (P08) — HttpOnly JWT transport
+# =============================================================================
+# Access/refresh tokens are stored in HttpOnly cookies (never readable by JS).
+# A non-secret "printy_logged_in=1" hint cookie (NOT HttpOnly, NOT a token) lets
+# the SPA skip pointless /auth/me calls when clearly signed out; the server is
+# always the source of truth. Domain is configurable; in prod it should cover
+# printy.ke + api.printy.ke (e.g. "printy.ke").
+AUTH_COOKIE_ACCESS_NAME = os.environ.get("AUTH_COOKIE_ACCESS_NAME", "printy_access")
+AUTH_COOKIE_REFRESH_NAME = os.environ.get("AUTH_COOKIE_REFRESH_NAME", "printy_refresh")
+AUTH_COOKIE_HINT_NAME = os.environ.get("AUTH_COOKIE_HINT_NAME", "printy_logged_in")
+AUTH_COOKIE_DOMAIN = os.environ.get("AUTH_COOKIE_DOMAIN", "printy.ke" if not DEBUG else "") or None
+AUTH_COOKIE_SECURE = os.environ.get("AUTH_COOKIE_SECURE", "false" if DEBUG else "true").lower() in ("1", "true", "yes")
+AUTH_COOKIE_SAMESITE = os.environ.get("AUTH_COOKIE_SAMESITE", "Lax")
+AUTH_COOKIE_PATH = os.environ.get("AUTH_COOKIE_PATH", "/")
+# Refresh cookie is scoped to auth endpoints as well as the full API by using
+# Path=/ (the browser only sends it to the same domain; Path=/ keeps the
+# implementation small and SSR forwarding simple).
+AUTH_COOKIE_REFRESH_PATH = os.environ.get("AUTH_COOKIE_REFRESH_PATH", "/")
+AUTH_COOKIE_ACCESS_MAX_AGE = int(os.environ.get("AUTH_COOKIE_ACCESS_MAX_AGE", str(30 * 60)))
+AUTH_COOKIE_REFRESH_MAX_AGE = int(os.environ.get("AUTH_COOKIE_REFRESH_MAX_AGE", str(REFRESH_TOKEN_DAYS * 24 * 60 * 60)))
+# Short reuse window for concurrent refresh races (two tabs / parallel SSR).
+# A blacklisted refresh token presented again within this window is treated as
+# a rotated-race loser and reissued safely (same user, fresh pair) instead of
+# bouncing the user out.
+AUTH_COOKIE_REFRESH_REUSE_WINDOW_SECONDS = int(os.environ.get("AUTH_COOKIE_REFRESH_REUSE_WINDOW_SECONDS", "30"))
 
 # =============================================================================
 # Django Allauth
@@ -477,8 +504,10 @@ CORS_ALLOWED_ORIGINS = _get_env_list(
     default="https://printy.ke,https://www.printy.ke,http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001,http://localhost:5173,http://127.0.0.1:5173",
 )
 
-# JWT in header: no cookies needed for API. Set False for cross-site SPA.
-CORS_ALLOW_CREDENTIALS = False
+# Credentialed CORS is required for HttpOnly auth cookies (P08): the browser
+# calls api.printy.ke from printy.ke with credentials: 'include'. Origins are
+# explicit (never '*') which is required when credentials are allowed.
+CORS_ALLOW_CREDENTIALS = True
 
 CORS_ALLOW_HEADERS = [
     "accept",

@@ -44,6 +44,7 @@ from .visibility import (
     CLIENT_ACTOR,
     OPS_ACTOR,
     PARTNER_ACTOR,
+    PUBLIC_ACTOR,
     SHOP_ACTOR,
     project_client_counterparty_name,
     project_client_identity,
@@ -557,6 +558,9 @@ class QuoteRequestCustomerListSerializer(serializers.ModelSerializer):
     status = serializers.SerializerMethodField()
     status_label = serializers.SerializerMethodField()
 
+    # P10 (C04): one server-computed ticket (7 stages).
+    ticket = serializers.SerializerMethodField()
+
     class Meta:
         model = QuoteRequest
         fields = [
@@ -569,6 +573,7 @@ class QuoteRequestCustomerListSerializer(serializers.ModelSerializer):
             "latest_sent_quote",
             "created_at",
             "updated_at",
+            "ticket",
         ]
 
     def get_shop_name(self, obj):
@@ -597,6 +602,18 @@ class QuoteRequestCustomerListSerializer(serializers.ModelSerializer):
         return quote_request_status_label(self.get_status(obj))
 
 
+    def get_ticket(self, obj):
+        # P10 (C04): one server-computed ticket (7 stages).
+        try:
+            from jobs.ticket_projection import build_ticket
+            request = self.context.get("request")
+            user = getattr(request, "user", None)
+            actor = resolve_actor(user)
+            role = {CLIENT_ACTOR: "buyer", PARTNER_ACTOR: "manager", SHOP_ACTOR: "printer", OPS_ACTOR: "admin", PUBLIC_ACTOR: "public"}.get(actor, "buyer")
+            return build_ticket(obj, viewer_role=role, viewer_user=user)
+        except Exception:
+            return None
+
 class QuoteRequestCustomerDetailSerializer(serializers.ModelSerializer):
     """Customer: detail for own quote request — items + latest sent quote, no pricing breakdown."""
 
@@ -621,6 +638,9 @@ class QuoteRequestCustomerDetailSerializer(serializers.ModelSerializer):
     raw_status = serializers.CharField(source="status", read_only=True)
     status = serializers.SerializerMethodField()
     status_label = serializers.SerializerMethodField()
+
+    # P10 (C04): one server-computed ticket (7 stages).
+    ticket = serializers.SerializerMethodField()
 
     class Meta:
         model = QuoteRequest
@@ -649,6 +669,7 @@ class QuoteRequestCustomerDetailSerializer(serializers.ModelSerializer):
             "price_updated_new_total",
             "created_at",
             "updated_at",
+            "ticket",
         ]
 
     def get_shop_name(self, obj):
@@ -671,6 +692,18 @@ class QuoteRequestCustomerDetailSerializer(serializers.ModelSerializer):
                 text = text.replace(full_name, first_name_from_text(full_name))
         return text
 
+
+    def get_ticket(self, obj):
+        # P10 (C04): one server-computed ticket (7 stages).
+        try:
+            from jobs.ticket_projection import build_ticket
+            request = self.context.get("request")
+            user = getattr(request, "user", None)
+            actor = resolve_actor(user)
+            role = {CLIENT_ACTOR: "buyer", PARTNER_ACTOR: "manager", SHOP_ACTOR: "printer", OPS_ACTOR: "admin", PUBLIC_ACTOR: "public"}.get(actor, "buyer")
+            return build_ticket(obj, viewer_role=role, viewer_user=user)
+        except Exception:
+            return None
     def to_representation(self, instance):
         return _redact_quote_request_contact(
             super().to_representation(instance),
@@ -706,6 +739,9 @@ class QuoteRequestShopListSerializer(serializers.ModelSerializer):
     status = serializers.SerializerMethodField()
     status_label = serializers.SerializerMethodField()
 
+    # P10 (C04): one server-computed ticket (7 stages).
+    ticket = serializers.SerializerMethodField()
+
     class Meta:
         model = QuoteRequest
         fields = [
@@ -723,11 +759,24 @@ class QuoteRequestShopListSerializer(serializers.ModelSerializer):
             "items_count",
             "has_sent_quote",
             "created_at",
+            "ticket",
         ]
 
     def get_items_count(self, obj):
         return obj.items.count()
 
+
+    def get_ticket(self, obj):
+        # P10 (C04): one server-computed ticket (7 stages).
+        try:
+            from jobs.ticket_projection import build_ticket
+            request = self.context.get("request")
+            user = getattr(request, "user", None)
+            actor = resolve_actor(user)
+            role = {CLIENT_ACTOR: "buyer", PARTNER_ACTOR: "manager", SHOP_ACTOR: "printer", OPS_ACTOR: "admin", PUBLIC_ACTOR: "public"}.get(actor, "buyer")
+            return build_ticket(obj, viewer_role=role, viewer_user=user)
+        except Exception:
+            return None
     def to_representation(self, instance):
         return _redact_quote_request_contact(
             super().to_representation(instance),
@@ -762,6 +811,9 @@ class QuoteRequestShopDetailSerializer(serializers.ModelSerializer):
     status = serializers.SerializerMethodField()
     status_label = serializers.SerializerMethodField()
 
+    # P10 (C04): one server-computed ticket (7 stages).
+    ticket = serializers.SerializerMethodField()
+
     class Meta:
         model = QuoteRequest
         fields = [
@@ -792,6 +844,7 @@ class QuoteRequestShopDetailSerializer(serializers.ModelSerializer):
             "whatsapp_summary",
             "created_at",
             "updated_at",
+            "ticket",
         ]
 
     def get_whatsapp_summary(self, obj):
@@ -804,6 +857,18 @@ class QuoteRequestShopDetailSerializer(serializers.ModelSerializer):
                 text = text.replace(full_name, first_name_from_text(full_name))
         return text
 
+
+    def get_ticket(self, obj):
+        # P10 (C04): one server-computed ticket (7 stages).
+        try:
+            from jobs.ticket_projection import build_ticket
+            request = self.context.get("request")
+            user = getattr(request, "user", None)
+            actor = resolve_actor(user)
+            role = {CLIENT_ACTOR: "buyer", PARTNER_ACTOR: "manager", SHOP_ACTOR: "printer", OPS_ACTOR: "admin", PUBLIC_ACTOR: "public"}.get(actor, "buyer")
+            return build_ticket(obj, viewer_role=role, viewer_user=user)
+        except Exception:
+            return None
     def to_representation(self, instance):
         return _redact_quote_request_contact(
             super().to_representation(instance),

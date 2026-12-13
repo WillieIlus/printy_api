@@ -91,8 +91,11 @@ class PhoneFirstOnboardingTests(TestCase):
 
         claim = self._claim(token)
         self.assertEqual(claim.status_code, 201, claim.data)
-        self.assertTrue(claim.data["access"])
-        self.assertTrue(claim.data["refresh"])
+        # P08: tokens are HttpOnly cookies, not JSON fields.
+        self.assertNotIn("access", claim.data)
+        self.assertNotIn("refresh", claim.data)
+        self.assertIn("printy_access", claim.cookies)
+        self.assertIn("printy_refresh", claim.cookies)
         self.assertIsNone(claim.data["user"]["email"])
 
         user = get_user_model().objects.get(pk=claim.data["user"]["id"])
@@ -114,7 +117,9 @@ class PhoneFirstOnboardingTests(TestCase):
             format="json",
         )
         self.assertEqual(login.status_code, 200, login.data)
-        self.assertTrue(login.data["access"])
+        self.assertNotIn("access", login.data)
+        self.assertIn("printy_access", login.cookies)
+        self.assertIn("printy_refresh", login.cookies)
 
         wrong = api.post(
             "/api/auth/login/",
@@ -360,7 +365,7 @@ class PhoneFirstOnboardingTests(TestCase):
         self.assertEqual(claim.status_code, 201, claim.data)
 
         api = APIClient()
-        api.credentials(HTTP_AUTHORIZATION=f"Bearer {claim.data['access']}")
+        api.credentials(HTTP_AUTHORIZATION=f"Bearer {claim.cookies['printy_access'].value}")
         patched = api.patch(
             "/api/auth/me/", {"email": "added-later@test.com"}, format="json"
         )

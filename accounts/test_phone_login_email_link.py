@@ -54,7 +54,8 @@ class PhoneLoginEmailLinkTests(TestCase):
         response = self._login("0700100001")
 
         self.assertEqual(response.status_code, 200, response.data)
-        self.assertTrue(response.data["access"])
+        self.assertNotIn("access", response.data)
+        self.assertIn("printy_access", response.cookies)
         self.assertEqual(response.data["user"]["id"], user.id)
         self.assertEqual(response.data["user"]["email"], user.email)
 

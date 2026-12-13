@@ -448,7 +448,7 @@ class ClientDashboardHomeView(BaseDashboardHomeView):
     def get(self, request):
         jobs = ManagedJob.objects.filter(
             Q(client=request.user) | Q(created_by=request.user)
-        ).select_related("assigned_shop").order_by("-updated_at", "-created_at").distinct()
+        ).select_related("assigned_shop", "source_quote_request", "source_quote").prefetch_related("job_events").order_by("-updated_at", "-created_at").distinct()
         payments = Payment.objects.filter(managed_job__in=jobs).order_by("-created_at")
         recent_jobs = [
             {
@@ -1205,6 +1205,17 @@ class BaseRoleDetailView(BaseDashboardHomeView):
             viewer_role="buyer" if client_view else "manager",
         )
         managed_job = quote_request.managed_jobs.order_by("-id").first()
+        # P10 (C04): ticket for the quote-request stage (pre-job) or its job.
+        ticket_source = managed_job or quote_request
+        ticket_role = (
+            "buyer" if client_view else
+            ("manager" if request is not None and CANONICAL_PARTNER_ROLE in set(resolve_user_roles(request.user)) else "buyer")
+        )
+        try:
+            from jobs.ticket_projection import build_ticket
+            row["ticket"] = build_ticket(ticket_source, viewer_role=ticket_role)
+        except Exception:
+            row["ticket"] = None
         row["managed_job"] = {
             "id": managed_job.id,
             "job_reference": managed_job.managed_reference,
@@ -1218,8 +1229,23 @@ class BaseRoleDetailView(BaseDashboardHomeView):
             "assignment_status": managed_job.assignment_status,
             "dispatched_at": managed_job.dispatched_at,
             **self._client_tracking_payload(managed_job),
+            "ticket": row["ticket"],
         } if managed_job else None
         return row
+
+    def _ticket_for_job(self, job: ManagedJob, role: str):
+        # P10 (C04): one server-computed ticket (7 stages).
+        try:
+            from jobs.ticket_projection import build_ticket
+            viewer_role = {
+                CANONICAL_CLIENT_ROLE: "buyer",
+                CANONICAL_PARTNER_ROLE: "manager",
+                CANONICAL_PRODUCTION_ROLE: "printer",
+                CANONICAL_OPS_ROLE: "admin",
+            }.get(role, "buyer")
+            return build_ticket(job, viewer_role=viewer_role)
+        except Exception:
+            return None
 
     def _job_row(self, job: ManagedJob, *, role: str, viewer_read_at=None) -> dict[str, object]:
         artwork_state = managed_job_artwork_state(managed_job=job)
@@ -1271,6 +1297,8 @@ class BaseRoleDetailView(BaseDashboardHomeView):
             # remaining and (per role) SLAs, timestamps and revisions. The role
             # allowlist decides exactly which timeliness fields are exposed.
             "timing": project_canonical(timing_fields(job), projection_role_for_actor(role)),
+            # P10 (C04): one server-computed ticket (7 stages, real/null timestamps).
+            "ticket": self._ticket_for_job(job, role),
             # Law 7.5: the server decides the section, whether the viewer must
             # act now, and whether the row is a muted (finished/complete) one.
             **job_flags(job=job, role=role),
@@ -1349,7 +1377,13 @@ class ClientJobListView(BaseRoleDetailView):
     allowed_roles = (CANONICAL_CLIENT_ROLE,)
 
     def get(self, request):
-        jobs = ManagedJob.objects.filter(Q(client=request.user) | Q(created_by=request.user)).select_related("assigned_shop").order_by("-updated_at", "-created_at").distinct()
+        jobs = (
+            ManagedJob.objects.filter(Q(client=request.user) | Q(created_by=request.user))
+            .select_related("assigned_shop", "source_quote", "source_quote_request", "client", "broker", "created_by")
+            .prefetch_related("job_events", "assignments")
+            .order_by("-updated_at", "-created_at")
+            .distinct()
+        )
         rows = [self._job_row(job, role=CANONICAL_CLIENT_ROLE) for job in jobs]
         read_states = read_map(viewer=request.user, item_type=READ_STATE_JOB, item_ids=[row["id"] for row in rows])
         for row in rows:
