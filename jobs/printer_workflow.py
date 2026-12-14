@@ -24,7 +24,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from jobs.buyer_tracking import finishing_labels
+from jobs.finishing import finishing_labels
 from jobs.choices import (
     JobAssignmentStatus,
     ManagedJobPaymentStatus,

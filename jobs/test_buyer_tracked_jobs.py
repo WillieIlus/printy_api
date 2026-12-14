@@ -78,12 +78,12 @@ class BuyerTrackedJobsTestCase(TestCase):
                 "Payment received",
                 "Artwork check",
                 "Printing",
-                "Finishing",
                 "Quality check",
                 "Out for delivery",
                 "Delivered",
             ],
         )
+        self.assertEqual(row["stage_count"], 6)
         self.assertEqual(row["stages"][0]["status"], "done")
         self.assertEqual(row["stages"][1]["status"], "current")
         self.assertIn("estimated_remaining_minutes", row)
@@ -328,7 +328,7 @@ class BuyerTrackedJobsTestCase(TestCase):
         row = self._get().json()["results"][0]
         self.assertEqual(row["stage_note"], "Printing")
         self.assertEqual(row["stage_number"], 3)
-        self.assertEqual(row["stage_count"], 7)
+        self.assertEqual(row["stage_count"], 6)
         self.assertEqual(row["state"], "on_track")
 
     def test_finishing_stage_note_names_the_actual_finishing_step(self):

@@ -16,6 +16,7 @@ from jobs.artwork_workflow import get_artwork_workflow_payload
 from jobs.action_resolver import resolve_next_step
 from jobs.choices import ManagedJobPaymentStatus, ManagedJobStatus
 from jobs.file_services import managed_job_artwork_state
+from jobs.finishing import finishing_labels
 from jobs.job_codes import job_code
 from jobs.models import ManagedJob
 from jobs.timing_config import STAGES_BY_KEY
@@ -105,15 +106,30 @@ def buyer_tracked_jobs(*, user, now: datetime | None = None) -> list[dict[str, A
 def build_tracked_job(job: ManagedJob, *, now: datetime | None = None) -> dict[str, Any]:
     now = now or timezone.now()
     events = list(job.job_events.all())
-    finishing_started_at = _finishing_started_at(job, events)
-    milestones = _milestones(job=job, finishing_started_at=finishing_started_at)
-    stages = _buyer_stages(milestones=milestones)
-    current_key = _current_key(milestones=milestones)
-    current_label = dict(BUYER_STAGES)[current_key]
     finishing_names = finishing_labels(job)
-    finishing_status = next(stage["status"] for stage in stages if stage["key"] == "finishing")
-    finishing_started = next(stage["started_at"] for stage in stages if stage["key"] == "finishing")
-    finishing_completed = next(stage["completed_at"] for stage in stages if stage["key"] == "finishing")
+    finishing_starts, finishing_completions = _finishing_event_times(job, events)
+    has_finishing_events = bool(finishing_starts or finishing_completions)
+    if has_finishing_events:
+        finishing_started_at = min(finishing_starts) if finishing_starts else None
+        finishing_completed_at = max(finishing_completions) if finishing_completions else None
+    else:
+        # Legacy rows without printer events keep the ready_at fallback.
+        finishing_started_at = job.ready_at
+        finishing_completed_at = job.ready_at
+    include_finishing = bool(finishing_names or has_finishing_events)
+    milestones = _milestones(
+        job=job,
+        finishing_started_at=finishing_started_at,
+        finishing_completed_at=finishing_completed_at,
+        include_finishing=include_finishing,
+    )
+    stages = _buyer_stages(milestones=milestones, include_finishing=include_finishing)
+    current_key = _current_key(milestones=milestones, include_finishing=include_finishing)
+    current_label = dict(BUYER_STAGES)[current_key]
+    finishing_stage = next((stage for stage in stages if stage["key"] == "finishing"), None)
+    finishing_status = finishing_stage["status"] if finishing_stage else "upcoming"
+    finishing_started = finishing_stage["started_at"] if finishing_stage else None
+    finishing_completed = finishing_stage["completed_at"] if finishing_stage else None
     finishing_steps = [
         {
             "key": _slug(label),
@@ -159,8 +175,8 @@ def build_tracked_job(job: ManagedJob, *, now: datetime | None = None) -> dict[s
             finishing_labels=finishing_names,
             delivered=milestones["delivered"],
         ),
-        "stage_number": _stage_number(current_key),
-        "stage_count": len(BUYER_STAGES),
+        "stage_number": _stage_number(current_key, stages),
+        "stage_count": len(stages),
         "delivery_address": getattr(job, "delivery_address", "") or "",
         "handover_code": (
             str(job.handover_code)
@@ -199,17 +215,29 @@ def build_tracked_job(job: ManagedJob, *, now: datetime | None = None) -> dict[s
     }
 
 
-def _milestones(*, job: ManagedJob, finishing_started_at: datetime | None) -> dict[str, Any]:
+def _milestones(
+    *,
+    job: ManagedJob,
+    finishing_started_at: datetime | None,
+    finishing_completed_at: datetime | None,
+    include_finishing: bool,
+) -> dict[str, Any]:
     status = job.status
     payment_received_at = job.payment_confirmed_at or job.accepted_at or job.created_at
     artwork_done_at = job.production_started_at
     artwork_done = bool(artwork_done_at) or status in _PRODUCTION_STATUSES
     printing_started_at = job.production_started_at
     printing_started = bool(printing_started_at) or status in _PRODUCTION_STATUSES
-    finishing_started = bool(finishing_started_at) or status in _FINISHING_STATUSES
-    printing_done = finishing_started
-    finishing_done_at = job.ready_at
-    finishing_done = bool(finishing_done_at) or status in _READY_STATUSES
+    if include_finishing:
+        finishing_started = bool(finishing_started_at) or status in _FINISHING_STATUSES
+        printing_done = finishing_started
+        finishing_done_at = finishing_completed_at
+        finishing_done = bool(finishing_done_at) or status in _READY_STATUSES
+    else:
+        finishing_started = False
+        finishing_done_at = None
+        finishing_done = bool(job.ready_at) or status in _READY_STATUSES
+        printing_done = bool(job.ready_at) or status in _FINISHING_STATUSES or status in _READY_STATUSES
     qc_done_at = job.ready_at
     qc_done = bool(qc_done_at) or status in _READY_STATUSES
     delivered_at = job.delivered_at
@@ -297,8 +325,8 @@ def _stage_note(*, current_key: str, finishing_labels: list[str], delivered: boo
     }.get(current_key, "In progress")
 
 
-def _stage_number(current_key: str) -> int:
-    keys = [key for key, _label in BUYER_STAGES]
+def _stage_number(current_key: str, stages: list[dict[str, Any]] | None = None) -> int:
+    keys = [stage["key"] for stage in stages] if stages is not None else [key for key, _label in BUYER_STAGES]
     return keys.index(current_key) + 1 if current_key in keys else 1
 
 
@@ -310,22 +338,24 @@ def _buyer_state(*, is_late: bool, delivered: bool) -> str:
     return "on_track"
 
 
-def _current_key(*, milestones: dict[str, Any]) -> str:
+def _current_key(*, milestones: dict[str, Any], include_finishing: bool = True) -> str:
     if milestones["completed"]:
         return "delivered"
     if milestones["delivered"]:
         return "delivered"
     if milestones["qc_done"]:
         return "out_for_delivery"
-    if milestones["finishing_started"]:
+    if include_finishing and milestones["finishing_started"]:
         return "finishing"
     if milestones["printing_started"]:
+        if not include_finishing and milestones["printing_done"]:
+            return "quality_check"
         return "printing"
     return "artwork_check"
 
 
-def _buyer_stages(*, milestones: dict[str, Any]) -> list[dict[str, Any]]:
-    current = _current_key(milestones=milestones)
+def _buyer_stages(*, milestones: dict[str, Any], include_finishing: bool = True) -> list[dict[str, Any]]:
+    current = _current_key(milestones=milestones, include_finishing=include_finishing)
     printing_started_at = milestones["printing_started_at"]
     finishing_started_at = milestones["finishing_started_at"]
     finishing_done_at = milestones["finishing_done_at"]
@@ -351,15 +381,21 @@ def _buyer_stages(*, milestones: dict[str, Any]) -> list[dict[str, Any]]:
     else:
         add("artwork_check", "current" if current == "artwork_check" else "upcoming", milestones["payment_received_at"])
 
-    if milestones["finishing_started"] or milestones["finishing_done"]:
-        add("printing", "done", printing_started_at, finishing_started_at or finishing_done_at)
-    else:
-        add("printing", "current" if current == "printing" else "upcoming", printing_started_at)
+    if include_finishing:
+        if milestones["finishing_started"] or milestones["finishing_done"]:
+            add("printing", "done", printing_started_at, finishing_started_at or finishing_done_at)
+        else:
+            add("printing", "current" if current == "printing" else "upcoming", printing_started_at)
 
-    if milestones["finishing_done"]:
-        add("finishing", "done", finishing_started_at or finishing_done_at, finishing_done_at)
+        if milestones["finishing_done"]:
+            add("finishing", "done", finishing_started_at or finishing_done_at, finishing_done_at)
+        else:
+            add("finishing", "current" if current == "finishing" else "upcoming", finishing_started_at)
     else:
-        add("finishing", "current" if current == "finishing" else "upcoming", finishing_started_at)
+        if milestones["printing_done"]:
+            add("printing", "done", printing_started_at, ready_at)
+        else:
+            add("printing", "current" if current == "printing" else "upcoming", printing_started_at)
 
     if milestones["qc_done"]:
         add("quality_check", "done", finishing_done_at or ready_at, ready_at)
@@ -380,61 +416,44 @@ def _buyer_stages(*, milestones: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
-def _finishing_started_at(job: ManagedJob, events: Iterable[Any]) -> datetime | None:
-    values: list[datetime] = []
-    for assignment in job.assignments.all():
-        snapshot = assignment.operational_snapshot if isinstance(assignment.operational_snapshot, dict) else {}
-        value = _as_datetime(snapshot.get("finishing_started_at"))
-        if value is not None:
-            values.append(value)
-    for event in events:
-        metadata = event.metadata if isinstance(event.metadata, dict) else {}
-        value = _as_datetime(metadata.get("finishing_started_at"))
-        if value is not None:
-            values.append(value)
-    return max(values) if values else None
-
-
-def finishing_labels(job: ManagedJob) -> list[str]:
-    quote_request = job.source_quote_request
-    root = quote_request.request_snapshot if quote_request and isinstance(quote_request.request_snapshot, dict) else {}
-    snapshot = root.get("request_snapshot") if isinstance(root.get("request_snapshot"), dict) else root
-    values: list[str] = []
-
-    raw_finishings = snapshot.get("finishings")
-    if isinstance(raw_finishings, list):
-        for entry in raw_finishings:
-            if isinstance(entry, dict):
-                label = entry.get("label") or entry.get("name") or entry.get("value") or entry.get("slug")
-            else:
-                label = entry
-            label = str(label or "").strip()
-            if label and label.lower() not in {"none", "no", "no-lamination", "no_lamination"}:
-                values.append(label)
-
-    for key in ("lamination", "cover_lamination", "cover_lamination_mode", "binding_type"):
-        label = str(snapshot.get(key) or "").strip()
-        if label and label.lower() not in {"none", "no", "no-lamination", "no_lamination"}:
-            values.append(label)
-
-    if quote_request is not None:
-        quote_item = quote_request.items.all().first()
-        if quote_item is not None:
-            for finishing in quote_item.finishings.all():
-                rate = getattr(finishing, "finishing_rate", None)
-                label = str(getattr(rate, "name", "") or "").strip()
-                if label:
-                    values.append(label)
-
-    unique: list[str] = []
-    seen: set[str] = set()
-    for value in values:
-        key = value.lower()
-        if key in seen:
+def _finishing_event_times(
+    job: ManagedJob, events: Iterable[Any]
+) -> tuple[list[datetime], list[datetime]]:
+    """Earliest start and latest completion from printer finishing JobEvents."""
+    event_list = list(events)
+    reverted_ids: set[int] = set()
+    for event in event_list:
+        if getattr(event, "event", None) == "correction" and getattr(event, "references_id", None):
+            metadata = event.metadata if isinstance(event.metadata, dict) else {}
+            if metadata.get("revert"):
+                reverted_ids.add(event.references_id)
+    starts: list[datetime] = []
+    completions: list[datetime] = []
+    for event in event_list:
+        if getattr(event, "id", None) in reverted_ids:
             continue
-        seen.add(key)
-        unique.append(value)
-    return unique
+        metadata = event.metadata if isinstance(event.metadata, dict) else {}
+        occurred_at = _as_datetime(getattr(event, "occurred_at", None))
+        if occurred_at is None:
+            continue
+        printer_stage = str(metadata.get("printer_stage") or "")
+        printer_action = str(metadata.get("printer_action") or "")
+        if printer_stage.startswith("finishing:"):
+            if printer_action == "completed" or getattr(event, "event", None) == "stage_completed":
+                completions.append(occurred_at)
+            elif printer_action == "started" or getattr(event, "event", None) == "stage_started":
+                starts.append(occurred_at)
+            continue
+        # Legacy assignment-service events recorded finishing start metadata.
+        legacy_start = _as_datetime(metadata.get("finishing_started_at"))
+        if legacy_start is not None:
+            starts.append(legacy_start)
+    return starts, completions
+
+
+def _finishing_started_at(job: ManagedJob, events: Iterable[Any]) -> datetime | None:
+    starts, _completions = _finishing_event_times(job, events)
+    return min(starts) if starts else None
 
 
 def _slug(value: str) -> str:
