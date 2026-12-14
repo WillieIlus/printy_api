@@ -1556,6 +1556,7 @@ class PartnerQuoteListDetailView(ManagerCapablePartnerQuoteView):
                 payload["client_name"] = _manager_quote_client_name(quote_request, request.user)
                 payload["client_email"] = ""
                 payload["client_phone"] = ""
+            payload["client_has_account"] = client_user_for_quote_request(quote_request) is not None
             payload["on_behalf_of_user_id"] = quote_request.on_behalf_of_id
             payload["latest_response"] = QuoteResponseReadSerializer(latest_response, context={"request": request}).data if latest_response else None
             managed_job = quote_request.managed_jobs.select_related("assigned_shop").order_by("-id").first()
@@ -1713,12 +1714,16 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
         fee_waived = fee_waived_for_quote_request(quote_request)
         request_snapshot = dict(quote_request.request_snapshot or {})
         pending_client = dict(request_snapshot.get("pending_client") or {})
+        # A client-created request belongs to an account client through
+        # created_by even when on_behalf_of is null. Only a request with neither
+        # link is an offline (manager-led) quote that needs captured contacts.
+        account_client = client_user_for_quote_request(quote_request)
         # LAW 8: the send step carries its own client section - name and phone
         # (WhatsApp), email optional. Writing it into pending_client here means the
         # first-touch resolution further down creates or links the client record on
         # this same request, for a quote that is no longer a draft. Nothing is
         # touched once the request already has a client.
-        if quote_request.on_behalf_of_id is None:
+        if quote_request.on_behalf_of_id is None and account_client is None:
             for body_key, snapshot_key in (
                 ("client_name", "name"),
                 ("client_phone", "phone"),
@@ -1737,7 +1742,7 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
             quote_request.save(
                 update_fields=["on_behalf_of", "customer_name", "customer_email", "customer_phone", "request_snapshot", "updated_at"]
             )
-        is_offline_quote = quote_request.on_behalf_of_id is None
+        is_offline_quote = quote_request.on_behalf_of_id is None and account_client is None
         if is_offline_quote and not _pending_client_has_offline_contact(pending_client, quote_request):
             return Response({"detail": "Client phone, email, or name is required for offline partner quote requests."}, status=400)
         if is_offline_quote:
@@ -1791,7 +1796,7 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
             # A captured phone that resolved to an existing client account is no longer an
             # offline client: they pay from their own account, so this request must not push
             # an anonymous STK below.
-            is_offline_quote = quote_request.on_behalf_of_id is None
+            is_offline_quote = quote_request.on_behalf_of_id is None and account_client is None
         # The client section can link the client on this very request, and the client is
         # what decides the fee. Re-derive once the pair is settled so the pricing shown to
         # the client and the split persisted below use one decision, not two.
