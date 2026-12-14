@@ -19,6 +19,7 @@ from .permissions import IsBuyerActor, IsQuoteRequestBuyer, IsQuoteRequestSeller
 from rest_framework.response import Response
 
 from api.services.actor_serializer import select_actor_serializer
+from common.renderers import ForceJSONNegotiationMixin
 from notifications.models import Notification
 from notifications.services import notify_quote_event
 from jobs.managed_services import (
@@ -96,12 +97,13 @@ def _create_request_message(*, quote_request, sender=None, sender_role="system",
     )
 
 
-def _quote_request_brief_response(*, quote_request, viewer_role: str, include_buyer_contact: bool):
+def _quote_request_brief_response(*, quote_request, viewer_role: str, include_buyer_contact: bool, request=None):
     return Response(
         build_quote_request_brief(
             quote_request,
             include_buyer_contact=include_buyer_contact,
             viewer_role=viewer_role,
+            request=request,
         )
     )
 
@@ -206,6 +208,7 @@ class CustomerQuoteRequestViewSet(viewsets.ModelViewSet):
             quote_request=qr,
             viewer_role="buyer",
             include_buyer_contact=True,
+            request=request,
         )
 
     @action(detail=True, methods=["get"], url_path="whatsapp-handoff")
@@ -490,6 +493,7 @@ class IncomingRequestViewSet(viewsets.ReadOnlyModelViewSet):
             quote_request=qr,
             viewer_role="shop",
             include_buyer_contact=False,
+            request=request,
         )
 
     @action(detail=True, methods=["get"], url_path="whatsapp-handoff")
@@ -1011,7 +1015,7 @@ class QuoteRequestAttachmentViewSet(viewsets.ModelViewSet):
             payload={"file_id": att.id, "file_name": att.name},
         )
         return Response(
-            QuoteRequestAttachmentSerializer(att).data,
+            QuoteRequestAttachmentSerializer(att, context={"request": request}).data,
             status=status.HTTP_201_CREATED,
         )
 
@@ -1049,7 +1053,7 @@ def _can_access_quote_request_attachment(*, user, quote_request: QuoteRequest) -
     return False
 
 
-class QuoteRequestAttachmentDownloadView(APIView):
+class QuoteRequestAttachmentDownloadView(ForceJSONNegotiationMixin, APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from urllib.parse import quote
 
+from django.urls import reverse
+
 from quotes.choices import QuoteOfferStatus
 from api.visibility import CLIENT_ACTOR, project_identity
 
@@ -158,7 +160,7 @@ def _needs_confirmation(quote_request) -> list[str]:
     return deduped
 
 
-def _artwork_files(quote_request) -> list[dict]:
+def _artwork_files(quote_request, *, request=None) -> list[dict]:
     custom_snapshot = _custom_snapshot(quote_request)
     request_details = _request_details(quote_request)
     artwork_files = []
@@ -172,11 +174,17 @@ def _artwork_files(quote_request) -> list[dict]:
 
     for attachment in quote_request.attachments.all():
         url = ""
-        try:
-            url = attachment.file.url if attachment.file else ""
-        except Exception:
-            url = ""
-        artwork_files.append({"name": attachment.name or attachment.file.name.rsplit("/", 1)[-1], "url": url})
+        if attachment.file:
+            # Private artwork is never served from /media/; use the authenticated
+            # download endpoint (absolute when the request is available).
+            path = reverse("quote-request-attachment-download", kwargs={"pk": attachment.pk})
+            url = request.build_absolute_uri(path) if request is not None else path
+        fallback_name = (
+            attachment.file.name.rsplit("/", 1)[-1]
+            if attachment.file
+            else f"attachment-{attachment.pk}"
+        )
+        artwork_files.append({"name": attachment.name or fallback_name, "url": url})
 
     deduped = []
     seen = set()
@@ -343,7 +351,13 @@ def format_quote_request_brief_text(brief: dict) -> str:
     return "\n".join(lines)
 
 
-def build_quote_request_brief(quote_request, *, include_buyer_contact: bool, viewer_role: str) -> dict:
+def build_quote_request_brief(
+    quote_request,
+    *,
+    include_buyer_contact: bool,
+    viewer_role: str,
+    request=None,
+) -> dict:
     # LAW 37-41: a manager viewer never gets buyer contact from a brief,
     # whatever the caller asked for - first name only (no escrow/origin
     # check is possible here without a viewer, so default deny).
@@ -383,7 +397,7 @@ def build_quote_request_brief(quote_request, *, include_buyer_contact: bool, vie
         "paper_material": _paper_label(quote_request),
         "finishing": _finishing_labels(quote_request),
         "notes": _first(_request_details(quote_request).get("notes"), quote_request.notes),
-        "artwork_files": _artwork_files(quote_request),
+        "artwork_files": _artwork_files(quote_request, request=request),
         "production_preview": _production_summary(quote_request),
         "matched_shops": matched_shops,
         "needs_confirmation": _needs_confirmation(quote_request),
