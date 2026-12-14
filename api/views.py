@@ -11,6 +11,7 @@ from django.core.files.storage import default_storage
 from django.db.models import Q
 
 from common.geo import haversine_km
+from common.media import absolute_media_url
 from rest_framework import generics, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -137,7 +138,7 @@ class PublicShopViewSet(viewsets.ReadOnlyModelViewSet):
         products_data = CatalogProductSerializer(
             products, many=True, context={"request": request, "shop": shop}
         ).data
-        shop_data = PublicShopListSerializer(shop).data
+        shop_data = PublicShopListSerializer(shop, context={"request": request}).data
         return Response({"shop": shop_data, "products": products_data})
 
 class ShopRateCardView(APIView):
@@ -444,7 +445,7 @@ class ShopsNearbyView(APIView):
 
         data = []
         for shop, dist_km in results_with_distance:
-            item = PublicShopListSerializer(shop).data
+            item = PublicShopListSerializer(shop, context={"request": request}).data
             item["distance_km"] = dist_km
             data.append(item)
 
@@ -466,15 +467,15 @@ class ProfileMeView(APIView):
         return profile
 
     def get(self, request):
-        serializer = ProfileSerializer(self._get_profile(request.user))
+        serializer = ProfileSerializer(self._get_profile(request.user), context={"request": request})
         return Response(serializer.data)
 
     def patch(self, request):
         profile = self._get_profile(request.user)
-        serializer = ProfileSerializer(profile, data=request.data, partial=True)
+        serializer = ProfileSerializer(profile, data=request.data, partial=True, context={"request": request})
         serializer.is_valid(raise_exception=True)
         serializer.save()
-        return Response(ProfileSerializer(profile).data)
+        return Response(ProfileSerializer(profile, context={"request": request}).data)
 
 
 def _sync_avatar_from_manager_photo(profile: UserProfile) -> None:
@@ -528,7 +529,7 @@ class ProfileAvatarUploadView(APIView):
             profile.manager_photo = manager_photo
             profile.save(update_fields=["manager_photo", "updated_at"])
             _sync_avatar_from_manager_photo(profile)
-            return Response(ProfileSerializer(profile).data, status=status.HTTP_200_OK)
+            return Response(ProfileSerializer(profile, context={"request": request}).data, status=status.HTTP_200_OK)
 
         # Audit #9: extension allowlist, 5MB cap and a magic-byte check. The
         # old code trusted the client's Content-Type and renamed any unknown
@@ -547,16 +548,13 @@ class ProfileAvatarUploadView(APIView):
         profile.avatar = default_storage.url(saved_path)
         profile.save(update_fields=["avatar", "updated_at"])
 
-        return Response(ProfileSerializer(profile).data, status=status.HTTP_200_OK)
+        return Response(ProfileSerializer(profile, context={"request": request}).data, status=status.HTTP_200_OK)
 
 
 def _manager_profile_bundle(request, profile: UserProfile) -> dict:
     photos = []
     if profile.manager_photo:
-        try:
-            headshot_url = request.build_absolute_uri(profile.manager_photo.url)
-        except ValueError:
-            headshot_url = ""
+        headshot_url = absolute_media_url(request, profile.manager_photo) or ""
         photos.append(
             {
                 "id": "headshot",
@@ -571,9 +569,8 @@ def _manager_profile_bundle(request, profile: UserProfile) -> dict:
             }
         )
     for photo in ManagerWorkPhoto.objects.filter(user=profile.user).order_by("position", "id"):
-        try:
-            url = request.build_absolute_uri(photo.image.url)
-        except ValueError:
+        url = absolute_media_url(request, photo.image)
+        if not url:
             continue
         photos.append(
             {
@@ -750,7 +747,7 @@ class ProfileCreateView(APIView):
 
     def post(self, request):
         profile, created = UserProfile.objects.get_or_create(user=request.user)
-        serializer = ProfileSerializer(profile)
+        serializer = ProfileSerializer(profile, context={"request": request})
         return Response(
             serializer.data,
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
@@ -2412,5 +2409,5 @@ class GalleryProductDetailView(APIView):
                 .prefetch_related("finishing_options__finishing_rate", "images"),
             pk=pk,
         )
-        serializer = GalleryProductOptionsSerializer(product)
+        serializer = GalleryProductOptionsSerializer(product, context={"request": request})
         return Response(serializer.data)

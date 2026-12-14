@@ -144,6 +144,20 @@ SITE_ID = 1
 # REST Framework
 # =============================================================================
 
+def _default_renderer_classes(debug: bool) -> list[str]:
+    """JSON-only in production; keep the browsable API in DEBUG only.
+
+    A browser opening a file/API URL sends Accept: text/html. If
+    BrowsableAPIRenderer is active in production, every 401/403/404 from DRF is
+    rendered as an HTML API page instead of JSON (or a file). Production must
+    never render HTML API pages.
+    """
+    renderers = ["rest_framework.renderers.JSONRenderer"]
+    if debug:
+        renderers.append("rest_framework.renderers.BrowsableAPIRenderer")
+    return renderers
+
+
 # JWT-first (Bearer token) for the SPA (printy.ke); SessionAuthentication is
 # added so the DRF browsable interface's Log in / Log out works. CSRF is only
 # enforced for requests authenticated via session, never for JWT.
@@ -155,6 +169,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
     ],
+    "DEFAULT_RENDERER_CLASSES": _default_renderer_classes(DEBUG),
     "EXCEPTION_HANDLER": "api.exception_handlers.api_exception_handler",
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
     "PAGE_SIZE": 20,

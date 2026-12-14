@@ -106,9 +106,11 @@ class QuoteItemFinishingReadSerializer(serializers.ModelSerializer):
 
 
 class QuoteItemAttachmentSerializer(serializers.ModelSerializer):
+    """Deprecated model: never expose a file URL."""
+
     class Meta:
         model = QuoteItemAttachment
-        fields = ["id", "file", "name", "created_at"]
+        fields = ["id", "name", "created_at"]
 
 
 class QuoteItemCustomerSerializer(serializers.ModelSerializer):
@@ -460,11 +462,11 @@ class QuoteInboxMessageSerializer(serializers.ModelSerializer):
 
 
 class QuoteAttachmentSerializer(serializers.ModelSerializer):
-    """Read attachment — id, file URL, name."""
+    """Deprecated model: never expose a file URL."""
 
     class Meta:
         model = QuoteAttachment
-        fields = ["id", "file", "name", "created_at"]
+        fields = ["id", "name", "created_at"]
 
 
 class QuoteAttachmentUploadSerializer(serializers.ModelSerializer):

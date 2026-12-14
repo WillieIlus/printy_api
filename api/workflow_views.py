@@ -20,10 +20,12 @@ from .permissions import IsBuyerActor, IsBuyerActorOrGuest
 
 from accounts.models import User, UserProfile
 from accounts.throttling import AuthScopedRateThrottle
+from common.media import absolute_media_url
 from accounts.services.capabilities import has_capability
 from accounts.services.client_visibility import first_name_from_text, manager_can_see_client_identity
 from accounts.services.roles import CANONICAL_PARTNER_ROLE, get_actor_role, is_client, is_shop_owner, resolve_user_roles
 from accounts.services.system_accounts import ensure_printy_manager_user, get_printy_manager_user, is_system_account
+from common.renderers import ForceJSONNegotiationMixin
 from jobs.listing import order_quotes, quote_flags
 from jobs.quote_next_step import resolve_quote_next_step
 from jobs.ticket_projection import build_ticket
@@ -1370,7 +1372,7 @@ class GuestArtworkUploadDetailView(APIView):
         return Response(serialize_pending_artwork_upload(request=request, upload=upload))
 
 
-class GuestArtworkUploadPreviewView(APIView):
+class GuestArtworkUploadPreviewView(ForceJSONNegotiationMixin, APIView):
     permission_classes = [AllowAny]
 
     def get(self, request, token):
@@ -1588,7 +1590,7 @@ class PublicRecommendedPrintManagerListView(APIView):
 FEATURED_MANAGER_MINIMUM = 3
 
 
-def _featured_manager_rows() -> list[dict[str, object]]:
+def _featured_manager_rows(request=None) -> list[dict[str, object]]:
     """LAW 14: only verified, opted-in managers with a complete public profile.
 
     Route-level independence from the intake ranking above is deliberate: no score, no
@@ -1610,14 +1612,9 @@ def _featured_manager_rows() -> list[dict[str, object]]:
         first_name = str(profile.user.first_name or "").strip()
         if not first_name:
             first_name = (str(profile.user.name or "").strip().split() or [""])[0]
-        photo = ""
-        if profile.manager_photo:
-            try:
-                photo = profile.manager_photo.url
-            except ValueError:
-                photo = ""
+        photo = absolute_media_url(request, getattr(profile, "manager_photo", None)) or ""
         if not photo:
-            photo = str(profile.avatar or "").strip()
+            photo = absolute_media_url(request, getattr(profile, "avatar", "")) or ""
         speciality = str(profile.manager_speciality or "").strip()
         if not first_name or not photo or not speciality:
             continue
@@ -1642,7 +1639,7 @@ class PublicFeaturedManagersView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
-        rows = _featured_manager_rows()
+        rows = _featured_manager_rows(request=request)
         if len(rows) < FEATURED_MANAGER_MINIMUM:
             return Response({"results": [], "count": 0})
         random.shuffle(rows)

@@ -11,6 +11,7 @@ staff; no manager/printer/buyer ownership mapping exists for these prototype row
 """
 from decimal import Decimal
 
+from django.conf import settings
 from django.db import transaction
 from django.urls import NoReverseMatch, reverse
 from rest_framework import status, viewsets
@@ -144,7 +145,12 @@ class WorkflowJobViewSet(viewsets.ModelViewSet):
     serializer_class = WorkflowJobSerializer
     permission_classes = [IsAuthenticated, IsStaffUser]
     pagination_class = None
-    renderer_classes = [JSONRenderer, WorkflowBrowsableAPIRenderer]
+    renderer_classes = [JSONRenderer]
+
+    def get_renderers(self):
+        if settings.DEBUG:
+            return [JSONRenderer(), WorkflowBrowsableAPIRenderer()]
+        return [JSONRenderer()]
 
     def _run_transition(self, request, fn):
         job = self.get_object()

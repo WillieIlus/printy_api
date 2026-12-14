@@ -21,6 +21,8 @@ from __future__ import annotations
 
 from django.db.models import Count, Max
 
+from common.media import absolute_media_url
+
 PAID_PAYMENT_STATUSES = (
     "confirmed",
     "release_ready",
@@ -44,8 +46,8 @@ SOURCE_ORDER = (
 SOURCE_PRIORITY = {source: index for index, source in enumerate(SOURCE_ORDER)}
 
 
-def _manager_photo(profile) -> str:
-    return str(getattr(profile, "avatar", "") or "").strip()
+def _manager_photo(profile, *, request=None) -> str:
+    return absolute_media_url(request, getattr(profile, "avatar", "")) or ""
 
 
 def _first_name(user) -> str:
@@ -56,12 +58,12 @@ def _first_name(user) -> str:
     return name.split()[0] if name else ""
 
 
-def _manager_row(user, profile) -> dict[str, object]:
+def _manager_row(user, profile, *, request=None) -> dict[str, object]:
     return {
         "id": user.id,
         "first_name": _first_name(user),
         "name": str(getattr(user, "name", "") or "").strip(),
-        "photo": _manager_photo(profile),
+        "photo": _manager_photo(profile, request=request),
         "speciality": str(getattr(profile, "manager_speciality", "") or "").strip(),
         "verified": bool(getattr(profile, "manager_verified", False)),
         "is_printy": bool(getattr(profile, "is_system_account", False)),
@@ -72,7 +74,7 @@ def _relationship_priority(sources: set[str]) -> int:
     return min(SOURCE_PRIORITY[source] for source in sources)
 
 
-def managers_for_client(client_user) -> list[dict[str, object]]:
+def managers_for_client(client_user, *, request=None) -> list[dict[str, object]]:
     """The managers a client is related to, origin first then active work.
 
     A manager related for more than one reason appears once, with every source
@@ -161,7 +163,7 @@ def managers_for_client(client_user) -> list[dict[str, object]]:
         # actually holding the client's request.
         if is_printy and SOURCE_QUOTE_REQUEST not in manager_sources:
             continue
-        row = _manager_row(manager_user, manager_profile)
+        row = _manager_row(manager_user, manager_profile, request=request)
         row["sources"] = [source for source in SOURCE_ORDER if source in manager_sources]
         row["paid_jobs"] = paid_job_counts.get(manager_user.id, 0)
         row["last_paid_job_at"] = last_paid_job_at.get(manager_user.id)

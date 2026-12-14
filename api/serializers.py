@@ -15,6 +15,7 @@ from accounts.models import User, UserProfile
 from accounts.validators import validate_manager_photo
 from catalog.choices import PricingMode, ProductStatus
 from catalog.models import Product, ProductCategory, ProductFinishingOption, ProductImage
+from common.media import absolute_media_url
 from inventory.models import Machine, Paper
 from pricing.choices import ChargeUnit, ColorMode, FinishingBillingBasis, FinishingSideMode, FinishingSides, Sides
 from pricing.models import FinishingRate, PrintingRate, VolumeDiscount
@@ -213,7 +214,9 @@ class PublicShopListSerializer(serializers.ModelSerializer):
 
     def get_logo(self, obj):
         profile = getattr(getattr(obj, "owner", None), "profile", None)
-        return getattr(profile, "avatar", None) or None
+        if profile is None:
+            return None
+        return absolute_media_url(self.context.get("request"), getattr(profile, "avatar", "")) or None
 
     def get_social_links(self, obj):
         profile = getattr(getattr(obj, "owner", None), "profile", None)
@@ -373,7 +376,7 @@ class FinishingOptionSerializer(serializers.ModelSerializer):
 
 
 class ProductImageSerializer(serializers.ModelSerializer):
-    """Product image for catalog. Returns image path for frontend getMediaUrl."""
+    """Product image for catalog. Returns an absolute public media URL."""
 
     image = serializers.SerializerMethodField()
 
@@ -382,9 +385,9 @@ class ProductImageSerializer(serializers.ModelSerializer):
         fields = ["id", "image", "is_primary", "display_order"]
 
     def get_image(self, obj):
-        """Return path relative to MEDIA_ROOT for frontend."""
+        """Return a full public media URL (public products/ only)."""
         if obj.image:
-            return obj.image.name
+            return absolute_media_url(self.context.get("request"), obj.image)
         return None
 
 
@@ -473,14 +476,14 @@ class CatalogProductSerializer(serializers.ModelSerializer):
         # When shop is in context (catalog view), add shop to product for edit URL
         shop = self.context.get("shop")
         if shop and "shop" not in data:
-            data["shop"] = PublicShopListSerializer(shop).data
+            data["shop"] = PublicShopListSerializer(shop, context=self.context).data
         return data
 
     def get_primary_image(self, obj):
-        """Path of primary or first image for card display (frontend prepends mediaBase)."""
+        """Full URL of the primary/first public product image."""
         img = obj.get_primary_image()
         if img and img.image:
-            return img.image.name
+            return absolute_media_url(self.context.get("request"), img.image)
         return None
 
     def get_category(self, obj):
@@ -608,9 +611,11 @@ class QuoteItemFinishingWriteSerializer(serializers.ModelSerializer):
 
 
 class QuoteItemAttachmentSerializer(serializers.ModelSerializer):
+    """Deprecated model: never expose a file URL."""
+
     class Meta:
         model = QuoteItemAttachment
-        fields = ["id", "file", "name", "created_at"]
+        fields = ["id", "name", "created_at"]
 
 
 class QuoteItemAttachmentUploadSerializer(serializers.ModelSerializer):
@@ -1873,6 +1878,14 @@ class ProfileSerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ["id", "user", "public_id", "created_at", "updated_at"]
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get("request")
+        data["manager_photo"] = absolute_media_url(request, getattr(instance, "manager_photo", None))
+        if instance.avatar:
+            data["avatar"] = absolute_media_url(request, instance.avatar) or ""
+        return data
+
     def update(self, instance, validated_data):
         for attr, value in validated_data.items():
             if isinstance(value, str):
@@ -2209,7 +2222,7 @@ class GalleryProductOptionsSerializer(serializers.ModelSerializer):
 
     def get_primary_image(self, obj):
         img = obj.get_primary_image()
-        return img.image.name if img and img.image else None
+        return absolute_media_url(self.context.get("request"), img.image) if img and img.image else None
 
     def get_imposition_summary(self, obj):
         if obj.pricing_mode != "SHEET":

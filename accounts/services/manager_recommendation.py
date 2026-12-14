@@ -203,15 +203,11 @@ def _photo_url(profile: UserProfile, *, request=None) -> str | None:
     try:
         if not storage.exists(photo.name):
             return None
-        url = photo.url
     except (OSError, ValueError, NotImplementedError):
         return None
-    if request is not None:
-        try:
-            return request.build_absolute_uri(url)
-        except Exception:
-            return url
-    return url
+    from common.media import absolute_media_url
+
+    return absolute_media_url(request, photo)
 
 
 def manager_photo_url(profile: UserProfile, *, request=None) -> str | None:

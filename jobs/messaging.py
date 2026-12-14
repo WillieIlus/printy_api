@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from django.core.exceptions import ValidationError
 from django.db.models import Q
+from django.urls import reverse
 from rest_framework.exceptions import PermissionDenied
 
 from accounts.services.client_visibility import (
@@ -22,7 +23,7 @@ from jobs.timing_config import STAGES_BY_KEY, STAGE_ORDER, stage_for_status
 from notifications.models import Notification
 from notifications.services import notify
 from quotes.messaging import create_quote_message
-from quotes.models import QuoteRequestMessage
+from quotes.models import QuoteRequestAttachment, QuoteRequestMessage
 
 
 CLIENT = "client"
@@ -267,14 +268,20 @@ def sender_label(message: QuoteRequestMessage, viewer_role: str, user) -> str:
 def _file_payload(files, request):
     rows = []
     for item in files:
-        try:
-            url = request.build_absolute_uri(item.file.url) if request else item.file.url
-        except Exception:
-            url = ""
+        url = ""
+        if isinstance(item, QuoteRequestAttachment) and item.file:
+            # Private quote-request artwork is only reachable through the
+            # authenticated download endpoint, never a /media/ URL.
+            path = reverse("quote-request-attachment-download", kwargs={"pk": item.pk})
+            url = request.build_absolute_uri(path) if request else path
+        file_name = ""
+        file_field = getattr(item, "file", None)
+        if file_field is not None and getattr(file_field, "name", ""):
+            file_name = str(file_field.name).rsplit("/", 1)[-1]
         rows.append(
             {
                 "id": item.id,
-                "name": item.name or str(item.file.name).rsplit("/", 1)[-1],
+                "name": item.name or file_name,
                 "url": url,
             }
         )
