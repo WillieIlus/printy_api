@@ -158,6 +158,12 @@ def resolve_assigned_manager(candidate):
     ):
         raise ValueError("Selected manager is not eligible to manage client requests.")
 
+    if not is_system_account(manager):
+        from api.permissions import is_verified_active_manager
+
+        if not is_verified_active_manager(manager):
+            raise ValueError("Selected manager is not verified yet.")
+
     return manager
 
 

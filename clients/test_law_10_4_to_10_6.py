@@ -22,7 +22,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from accounts.models import User
+from accounts.models import User, UserProfile
 from accounts.services.phone import normalize_phone
 from clients.models import (
     ClientContactPreference,
@@ -59,6 +59,11 @@ class ClientFlowBase(TestCase):
         self.manager2 = User.objects.create_user(
             email="manager2@example.com", password="pw12345678", name="Manager Two", role=User.Role.PARTNER
         )
+        for manager in (self.manager, self.manager2):
+            profile, _ = UserProfile.objects.get_or_create(user=manager)
+            profile.manager_verified = True
+            profile.broker_profile_active = True
+            profile.save(update_fields=["manager_verified", "broker_profile_active", "updated_at"])
         self.printer = User.objects.create_user(
             email="printer@example.com", password="pw12345678", role=User.Role.PRODUCTION
         )

@@ -4,7 +4,7 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
-from accounts.models import User
+from accounts.models import User, UserProfile
 from jobs.artwork_confirmation import request_client_artwork_confirmation
 from jobs.choices import ManagedJobPaymentStatus, ManagedJobStatus
 from jobs.models import JobAssignment, ManagedJob
@@ -41,6 +41,11 @@ class Phase9ArtworkConfirmationTestCase(TestCase):
             role=User.Role.PARTNER,
             capability_overrides={"can_source_jobs": True, "can_manage_clients": True},
         )
+        for manager in (self.manager, self.other_manager):
+            profile, _ = UserProfile.objects.get_or_create(user=manager)
+            profile.manager_verified = True
+            profile.broker_profile_active = True
+            profile.save(update_fields=["manager_verified", "broker_profile_active", "updated_at"])
         self.shop_owner = User.objects.create_user(
             email="phase9-shop@example.com",
             password="pass12345",

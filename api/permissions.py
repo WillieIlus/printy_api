@@ -207,6 +207,40 @@ def is_verified_active_manager(user) -> bool:
     return bool(profile and profile.manager_verified and profile.broker_profile_active)
 
 
+MANAGER_NOT_VERIFIED_CODE = "manager_not_verified"
+MANAGER_NOT_VERIFIED_DETAIL = "Your account is pending verification."
+
+
+def manager_not_verified_response():
+    """Standard 403 body for unverified-manager write/action gates."""
+    from rest_framework import status
+    from rest_framework.response import Response
+
+    return Response(
+        {
+            "code": MANAGER_NOT_VERIFIED_CODE,
+            "detail": MANAGER_NOT_VERIFIED_DETAIL,
+        },
+        status=status.HTTP_403_FORBIDDEN,
+    )
+
+
+def manager_verification_block(user):
+    """Return the 403 response for an unverified manager, or None if allowed.
+
+    Staff/superusers keep access. Verified active managers keep access. Any
+    other authenticated non-staff manager applicant is pending verification and
+    cannot perform money/client-facing actions.
+    """
+    if user is None or not getattr(user, "is_authenticated", False):
+        return None
+    if getattr(user, "is_staff", False) or getattr(user, "is_superuser", False):
+        return None
+    if is_verified_active_manager(user):
+        return None
+    return manager_not_verified_response()
+
+
 def _owns_shop_in_view(user, view) -> bool:
     slug = view.kwargs.get("shop_slug") or view.kwargs.get("slug")
     if not slug:

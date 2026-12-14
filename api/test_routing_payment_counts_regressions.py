@@ -8,6 +8,7 @@ from django.utils import timezone
 from allauth.account.models import EmailAddress
 from rest_framework.test import APIClient
 
+from accounts.models import UserProfile
 from accounts.services.system_accounts import ensure_printy_manager_user
 from jobs.choices import ManagedJobPaymentStatus, ManagedJobStatus
 from jobs.assignment_services import accept_assignment, mark_assignment_in_production
@@ -44,6 +45,10 @@ class ManagerSelectionRegressionTestCase(TestCase):
             partner_profile_enabled=True,
             name="Routing Manager",
         )
+        UserProfile.objects.update_or_create(
+            user=self.manager,
+            defaults={"manager_verified": True, "broker_profile_active": True},
+        )
 
     def _draft(self):
         return CalculatorDraft.objects.create(
@@ -59,6 +64,8 @@ class ManagerSelectionRegressionTestCase(TestCase):
 
     def test_auto_choose_assigns_printy_manager_and_mode(self):
         printy_manager, _profile, _created = ensure_printy_manager_user(email="ops-routing@example.com")
+        # No manager is available for auto-assignment, so Printy holds it.
+        UserProfile.objects.filter(user=self.manager).update(accepts_new_jobs=False)
         self.client.force_authenticate(user=self.client_user)
 
         response = self.client.post(
@@ -159,6 +166,10 @@ class AdminPaymentConfirmationRegressionTestCase(TestCase):
             password="pass",
             role=User.Role.PARTNER,
             partner_profile_enabled=True,
+        )
+        UserProfile.objects.update_or_create(
+            user=self.manager,
+            defaults={"manager_verified": True, "broker_profile_active": True},
         )
         self.shop_owner = User.objects.create_user(email="pay-shop@example.com", password="pass", role=User.Role.PRODUCTION)
         self.shop = Shop.objects.create(name="Pay Shop", slug="pay-shop", owner=self.shop_owner, is_active=True)

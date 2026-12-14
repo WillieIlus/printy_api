@@ -58,7 +58,7 @@ def _manager_lock_block_reason(profile: UserProfile) -> tuple[str, str] | None:
         return "manager_unavailable", "This manager is not accepting new jobs."
     if not (manager.is_broker_role or getattr(manager, "partner_profile_enabled", False)):
         return "manager_unavailable", "This profile is not a manager account."
-    if not profile.manager_verified:
+    if not (profile.manager_verified and profile.broker_profile_active):
         return "manager_not_verified", "This manager has not been verified yet."
     if not profile.manager_public_opt_in:
         return "manager_unavailable", "This manager is not accepting new jobs."

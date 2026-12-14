@@ -26,7 +26,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from accounts.models import User
+from accounts.models import User, UserProfile
 from jobs.choices import ManagedJobStatus
 from jobs.models import JobAssignment, ManagedJob
 from payments.models import Payment
@@ -68,6 +68,11 @@ class E2EJobSimulation(TestCase):
             name="Other Manager",
             capability_overrides={"can_source_jobs": True, "can_manage_clients": True},
         )
+        for manager in (self.manager, self.other_manager):
+            profile, _ = UserProfile.objects.get_or_create(user=manager)
+            profile.manager_verified = True
+            profile.broker_profile_active = True
+            profile.save(update_fields=["manager_verified", "broker_profile_active", "updated_at"])
         self.printer = User.objects.create_user(
             email="kito-sim@example.com", password="pass12345", role=User.Role.PRODUCTION,
             name="Kito Owner",

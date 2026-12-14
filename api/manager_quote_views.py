@@ -16,6 +16,7 @@ from rest_framework.views import APIView
 from rest_framework.throttling import AnonRateThrottle
 
 from accounts.services.roles import CANONICAL_PARTNER_ROLE, resolve_user_roles
+from api.permissions import manager_verification_block
 from common.throttling import TrustedIdentMixin
 from quotes.manager_calculator_quotes import (
     DailySendLimitExceeded,
@@ -136,6 +137,9 @@ class ManagerCalculatorQuoteCreateView(APIView):
     def post(self, request):
         if not _is_manager_user(request.user):
             return Response({"detail": "Only managers can create calculator quotes."}, status=status.HTTP_403_FORBIDDEN)
+        blocked = manager_verification_block(request.user)
+        if blocked is not None:
+            return blocked
         serializer = ManagerCalculatorQuoteCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
@@ -254,6 +258,9 @@ class ManagerCalculatorQuoteSendView(APIView):
     def post(self, request, pk):
         if not _is_manager_user(request.user):
             return Response({"detail": "Only managers can send calculator quotes."}, status=status.HTTP_403_FORBIDDEN)
+        blocked = manager_verification_block(request.user)
+        if blocked is not None:
+            return blocked
         record = _own_record(request, pk)
         try:
             record = send_manager_calculator_quote(record, actor=request.user)
@@ -271,6 +278,9 @@ class ManagerCalculatorQuoteResendView(APIView):
     def post(self, request, pk):
         if not _is_manager_user(request.user):
             return Response({"detail": "Only managers can resend calculator quotes."}, status=status.HTTP_403_FORBIDDEN)
+        blocked = manager_verification_block(request.user)
+        if blocked is not None:
+            return blocked
         record = _own_record(request, pk)
         try:
             record = resend_manager_calculator_quote(record, actor=request.user)
@@ -307,6 +317,9 @@ class ManagerCalculatorQuoteReviseView(APIView):
     def post(self, request, pk):
         if not _is_manager_user(request.user):
             return Response({"detail": "Only managers can revise calculator quotes."}, status=status.HTTP_403_FORBIDDEN)
+        blocked = manager_verification_block(request.user)
+        if blocked is not None:
+            return blocked
         record = _own_record(request, pk)
         serializer = ManagerCalculatorQuoteReviseSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

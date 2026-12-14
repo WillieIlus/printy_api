@@ -35,6 +35,7 @@ from accounts.services.client_visibility import (
     manager_can_see_client_identity,
 )
 from accounts.models import UserProfile
+from api.permissions import manager_verification_block
 from api.services.admin_dashboard import build_admin_dashboard_payload
 from api.visibility import project_shop_identity, projection_role_for_request, scrub_response_for_role
 from jobs.choices import JobAssignmentStatus, ManagedJobAssignmentStatus, ManagedJobPaymentStatus, ManagedJobStatus
@@ -281,7 +282,7 @@ def _dashboard_color_mode(value) -> str:
 def _manager_job_client_name(job, manager) -> str:
     """Client name for a manager: full only once paid into escrow / origin."""
     client = getattr(job, "client", None)
-    if is_paid_job(job) or manager_can_see_client_identity(manager, client_user=client, job=job):
+    if manager_can_see_client_identity(manager, client_user=client, job=job):
         return getattr(client, "name", "") or getattr(client, "email", "") or "Client"
     request = getattr(job, "source_quote_request", None)
     return client_first_name(
@@ -582,6 +583,19 @@ class PartnerDashboardProfileView(BaseDashboardHomeView):
         )
         return profile
 
+    def _payload(self, profile):
+        if profile.manager_verified and profile.broker_profile_active:
+            verification_status = "verified"
+        elif not profile.broker_profile_active:
+            verification_status = "rejected"
+        else:
+            verification_status = "pending"
+        return {
+            "default_markup_rate": str(profile.default_markup_rate),
+            "manager_verified": verification_status == "verified",
+            "verification_status": verification_status,
+        }
+
     def get(self, request):
         from quotes.guardrails import (
             get_partner_markup_default_rate,
@@ -598,7 +612,7 @@ class PartnerDashboardProfileView(BaseDashboardHomeView):
             rate = get_partner_markup_default_rate()
             profile.default_markup_rate = rate
             profile.save(update_fields=["default_markup_rate", "updated_at"])
-        return Response({"default_markup_rate": str(rate)})
+        return Response(self._payload(profile))
 
     def patch(self, request):
         from quotes.guardrails import get_partner_markup_max_rate, get_partner_markup_min_rate
@@ -614,7 +628,7 @@ class PartnerDashboardProfileView(BaseDashboardHomeView):
         serializer.is_valid(raise_exception=True)
         profile.default_markup_rate = serializer.validated_data["default_markup_rate"]
         profile.save(update_fields=["default_markup_rate", "updated_at"])
-        return Response({"default_markup_rate": str(profile.default_markup_rate)})
+        return Response(self._payload(profile))
 
 
 class ProductionDashboardHomeView(BaseDashboardHomeView):
@@ -1620,6 +1634,9 @@ class PartnerQuoteDeclineView(ManagerCapablePartnerQuoteView):
         ).select_related("shop", "on_behalf_of", "assigned_manager").distinct()
 
     def post(self, request, pk):
+        blocked = manager_verification_block(request.user)
+        if blocked is not None:
+            return blocked
         quote_request = get_object_or_404(self.get_queryset(request), pk=pk)
         reason = str(request.data.get("reason") or "").strip()
         if not reason:
@@ -1678,6 +1695,9 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
 
     @transaction.atomic
     def post(self, request, pk):
+        blocked = manager_verification_block(request.user)
+        if blocked is not None:
+            return blocked
         quote_request = get_object_or_404(self.get_queryset(request), pk=pk)
         # Serialise two concurrent sends (double-click / retry). Without the
         # lock both requests saw the old response and both sent an email.
@@ -2178,6 +2198,9 @@ class PartnerQuoteAttachClientView(BaseRoleDetailView):
 
     @transaction.atomic
     def patch(self, request, pk):
+        blocked = manager_verification_block(request.user)
+        if blocked is not None:
+            return blocked
         quote_request = get_object_or_404(self.get_queryset(request), pk=pk)
         if quote_request.status != "draft":
             return Response({"detail": "Only draft partner quotes can attach a client."}, status=400)
@@ -2314,6 +2337,9 @@ class PartnerAssignedRequestQuoteCreateView(ManagerCapablePartnerQuoteView):
         ).select_related("shop", "on_behalf_of", "assigned_manager").distinct()
 
     def post(self, request, pk):
+        blocked = manager_verification_block(request.user)
+        if blocked is not None:
+            return blocked
         quote_request = get_object_or_404(self.get_queryset(request), pk=pk)
         if quote_request.assigned_manager_id != request.user.id:
             raise PermissionDenied("You cannot respond to this quote request.")
@@ -2645,6 +2671,10 @@ class ManagerJobOverrideView(BaseRoleDetailView):
         )
 
     def post(self, request, job_id):
+        if self.persist:
+            blocked = manager_verification_block(request.user)
+            if blocked is not None:
+                return blocked
         job = get_object_or_404(self.get_queryset(request), pk=job_id)
         serializer = ManagerJobOverrideSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -2773,9 +2803,9 @@ class PartnerClientListView(BaseRoleDetailView):
     allowed_roles = (CANONICAL_PARTNER_ROLE,)
 
     def _client_rows_from_quote_history(self, request):
-        rows: list[dict[str, object]] = []
-        seen: set[tuple[object, str, str]] = set()
-        quote_requests = QuoteRequest.objects.filter(created_by=request.user).select_related("on_behalf_of").order_by("-updated_at", "-created_at")[:100]
+        rows_by_key: dict[tuple[object, str, str], dict[str, object]] = {}
+        order: list[tuple[object, str, str]] = []
+        quote_requests = QuoteRequest.objects.filter(created_by=request.user).select_related("on_behalf_of").order_by("-updated_at", "-created_at", "-id")[:100]
         for quote_request in quote_requests:
             snapshot = quote_request.request_snapshot if isinstance(quote_request.request_snapshot, dict) else {}
             pending_client = snapshot.get("pending_client") if isinstance(snapshot.get("pending_client"), dict) else {}
@@ -2802,12 +2832,20 @@ class PartnerClientListView(BaseRoleDetailView):
                 is_offline=quote_request.on_behalf_of_id is None,
                 visible=visible,
             )
-            key = (row.get("client_id"), raw_phone, raw_email)
-            if key in seen or not (row.get("client_id") or row.get("phone") or row.get("email") or row.get("name")):
+            if not (row.get("client_id") or row.get("phone") or row.get("email") or row.get("name")):
                 continue
-            seen.add(key)
-            rows.append(row)
-        return rows
+            key = (
+                ("id", row.get("client_id")) if row.get("client_id") else
+                ("contact", raw_phone, raw_email)
+            )
+            if key not in rows_by_key:
+                rows_by_key[key] = row
+                order.append(key)
+            elif not visible:
+                # LAW 37-41: if any linked request is still unpaid, the client
+                # list row stays masked even when an older request was paid.
+                rows_by_key[key] = row
+        return [rows_by_key[key] for key in order]
 
     def _pending_invite_rows(self, request):
         from accounts.models import ClientInvite
@@ -2878,6 +2916,9 @@ class PartnerClientListView(BaseRoleDetailView):
 
     @transaction.atomic
     def post(self, request):
+        blocked = manager_verification_block(request.user)
+        if blocked is not None:
+            return blocked
         serializer = PartnerClientCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:

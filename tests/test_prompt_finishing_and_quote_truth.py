@@ -15,7 +15,7 @@ from django.core.management import call_command
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from accounts.models import User
+from accounts.models import User, UserProfile
 from inventory.models import Machine, Paper
 from pricing.choices import ChargeUnit, FinishingBillingBasis, FinishingSideMode
 from pricing.models import FinishingRate, PrintingRate, ShopRateCardSetup
@@ -448,6 +448,10 @@ class ManagerQuotePrepareFieldsTests(TestCase):
             role=User.Role.CLIENT,
             partner_profile_enabled=True,
             capability_overrides={"can_manage_clients": True, "can_source_jobs": True},
+        )
+        UserProfile.objects.update_or_create(
+            user=self.manager,
+            defaults={"manager_verified": True, "broker_profile_active": True},
         )
         # Owning a shop adds the production role so the same account can act as
         # the printer and prove the payload is gated by the active role header.

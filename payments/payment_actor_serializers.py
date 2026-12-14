@@ -42,14 +42,13 @@ class PaymentBrokerSerializer(serializers.Serializer):
         viewer = getattr(request, "user", None)
         if viewer is not None and getattr(viewer, "is_authenticated", False):
             manager = viewer
-        visible = (
-            str(getattr(instance, "status", "") or "").lower() == "paid"
-            or manager_can_see_client_identity(
-                manager,
-                client_user=payer,
-                job=job,
-                quote_request=getattr(job, "source_quote_request", None) if job else getattr(getattr(instance, "quote", None), "quote_request", None),
-            )
+        # LAW 37-41: default deny; the shared helper decides from escrow state
+        # (law 38) or the origin exception (law 39).
+        visible = manager_can_see_client_identity(
+            manager,
+            client_user=payer,
+            job=job,
+            quote_request=getattr(job, "source_quote_request", None) if job else getattr(getattr(instance, "quote", None), "quote_request", None),
         )
         return {
             **PaymentClientSerializer(instance).data,

@@ -16,14 +16,19 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .permissions import IsBuyerActor, IsBuyerActorOrGuest
+from .permissions import (
+    IsBuyerActor,
+    IsBuyerActorOrGuest,
+    is_verified_active_manager,
+    manager_verification_block,
+)
 
 from accounts.models import User, UserProfile
 from accounts.throttling import AuthScopedRateThrottle
 from common.media import absolute_media_url
 from accounts.services.capabilities import has_capability
 from accounts.services.client_visibility import first_name_from_text, manager_can_see_client_identity
-from accounts.services.roles import CANONICAL_PARTNER_ROLE, get_actor_role, is_client, is_shop_owner, resolve_user_roles
+from accounts.services.roles import CANONICAL_PARTNER_ROLE, get_actor_role, has_role, is_client, is_shop_owner, resolve_user_roles
 from accounts.services.system_accounts import ensure_printy_manager_user, get_printy_manager_user, is_system_account
 from common.renderers import ForceJSONNegotiationMixin
 from jobs.listing import order_quotes, quote_flags
@@ -379,6 +384,8 @@ def _eligible_manager_candidate(user: User, *, current_user=None, product_type: 
     if not user or not getattr(user, "is_active", False):
         return False
     if is_system_account(user):
+        return False
+    if not is_verified_active_manager(user):
         return False
     if current_user is not None and getattr(current_user, "id", None) == user.id:
         return False
@@ -1809,6 +1816,10 @@ class QuoteRequestArtworkView(APIView):
             str(request.data.get("action") or "").strip()
         )
         if is_manager_action:
+            if has_role(request.user, "partner"):
+                blocked = manager_verification_block(request.user)
+                if blocked is not None:
+                    return blocked
             action = str(request.data.get("action") or "").strip().lower()
             note = str(request.data.get("note") or request.data.get("reason") or "").strip()[:500]
             attachment_id = request.data.get("attachment_id")
@@ -1929,6 +1940,9 @@ class PartnerQuoteCreateView(APIView):
     def post(self, request):
         if not has_capability(request.user, "can_source_jobs"):
             return Response({"detail": "You cannot create partner quotes."}, status=status.HTTP_403_FORBIDDEN)
+        blocked = manager_verification_block(request.user)
+        if blocked is not None:
+            return blocked
         serializer = PartnerQuoteCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         if not serializer.validated_data.get("save_as_draft") and serializer.validated_data.get("client_user") is None:
@@ -2655,7 +2669,12 @@ class ClientResponseReplyView(APIView):
                 object_id=quote.id,
                 actor=request.user,
             )
-        return Response(QuoteConversationMessageSerializer(message_obj).data, status=status.HTTP_201_CREATED)
+        return Response(
+            QuoteConversationMessageSerializer(
+                message_obj, context={"request": request}
+            ).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class ShopResponseReplyView(APIView):
@@ -2697,7 +2716,12 @@ class ShopResponseReplyView(APIView):
                 object_id=quote.id,
                 actor=request.user,
             )
-        return Response(QuoteConversationMessageSerializer(message_obj).data, status=status.HTTP_201_CREATED)
+        return Response(
+            QuoteConversationMessageSerializer(
+                message_obj, context={"request": request}
+            ).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class QuoteRequestDetailView(APIView):
@@ -2716,6 +2740,7 @@ class QuoteRequestDetailView(APIView):
             conversation = QuoteConversationMessageSerializer(
                 response.messages.select_related("sender").order_by("created_at", "id"),
                 many=True,
+                context={"request": request},
             ).data
         payload = QuoteRequestReadSerializer(quote_request, context={"request": request}).data
         payload["response"] = QuoteResponseReadSerializer(response, context={"request": request}).data if response else None

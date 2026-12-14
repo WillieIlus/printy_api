@@ -4,7 +4,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from accounts.models import User
+from accounts.models import User, UserProfile
 from api.visibility import CLIENT_ACTOR
 from jobs.choices import JobFileStatus
 from jobs.file_services import (
@@ -24,6 +24,10 @@ class ManagerProofApprovalGateTestCase(TestCase):
         self.api_client = APIClient()
         self.client_user = User.objects.create_user(email="gate-client@test.com", password="pass12345", role="client")
         self.manager = User.objects.create_user(email="gate-manager@test.com", password="pass12345", role="broker")
+        UserProfile.objects.update_or_create(
+            user=self.manager,
+            defaults={"manager_verified": True, "broker_profile_active": True},
+        )
         self.owner = User.objects.create_user(email="gate-owner@test.com", password="pass12345", role="shop_owner")
         self.shop = Shop.objects.create(owner=self.owner, name="Gate Shop", slug="gate-shop", is_active=True)
         self.quote_request = QuoteRequest.objects.create(

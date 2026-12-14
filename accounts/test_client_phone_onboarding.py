@@ -10,7 +10,7 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from accounts.models import ClientInvite
+from accounts.models import ClientInvite, UserProfile
 from quotes.choices import QuoteStatus
 from quotes.models import QuoteRequest
 
@@ -33,6 +33,11 @@ class PhoneFirstOnboardingTests(TestCase):
             password="pw",
             role=User.Role.PARTNER,
         )
+        for manager in (self.manager, self.other_manager):
+            profile, _ = UserProfile.objects.get_or_create(user=manager)
+            profile.manager_verified = True
+            profile.broker_profile_active = True
+            profile.save(update_fields=["manager_verified", "broker_profile_active", "updated_at"])
         self.printer = User.objects.create_user(
             email="onboard-printer@example.com",
             password="pw",

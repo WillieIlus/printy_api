@@ -6,6 +6,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from accounts.services.roles import has_role
+from api.permissions import manager_verification_block
 from jobs.messaging import (
     create_job_message,
     job_for_user,
@@ -23,6 +25,10 @@ class ManagedJobMessagesView(APIView):
         return Response(job_message_bundle(job, request.user, request=request))
 
     def post(self, request, pk):
+        if has_role(request.user, "partner"):
+            blocked = manager_verification_block(request.user)
+            if blocked is not None:
+                return blocked
         job = job_for_user(pk, request.user)
         body = str(request.data.get("body") or "").strip()
         if not body:
