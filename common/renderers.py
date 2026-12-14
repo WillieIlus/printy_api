@@ -18,3 +18,14 @@ class ForceJSONNegotiationMixin:
 
     def perform_content_negotiation(self, request, force=False):
         return JSONRenderer(), "application/json"
+
+
+class ForceJSONNegotiationForActionsMixin:
+    """Force JSON negotiation for selected viewset actions only."""
+
+    json_only_actions: frozenset[str] = frozenset()
+
+    def perform_content_negotiation(self, request, force=False):
+        if getattr(self, "action", None) in self.json_only_actions:
+            return JSONRenderer(), "application/json"
+        return super().perform_content_negotiation(request, force=force)

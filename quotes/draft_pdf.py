@@ -7,6 +7,15 @@ from quotes.draft_files import (
 )
 from quotes.models import QuoteRequest
 
+PDF_UNAVAILABLE_CODE = "pdf_unavailable"
+PDF_UNAVAILABLE_DETAIL = (
+    "Quote PDF download is not available yet because PDF export is postponed for the MVP."
+)
+
+
+def pdf_unavailable_payload() -> dict[str, str]:
+    return {"code": PDF_UNAVAILABLE_CODE, "detail": PDF_UNAVAILABLE_DETAIL}
+
 
 def _escape_pdf_text(value: str) -> str:
     return value.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")

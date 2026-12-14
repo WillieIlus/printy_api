@@ -5,7 +5,7 @@ import math
 import uuid
 
 from django.shortcuts import get_object_or_404
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.core.exceptions import ValidationError
 from django.core.files.storage import default_storage
 from django.db.models import Q
@@ -23,6 +23,7 @@ from rest_framework.serializers import ModelSerializer
 
 from api.manager_quote_views import _PublicQuoteThrottle
 from api.permissions import PrintManagerMarketplaceAccess
+from common.renderers import ForceJSONNegotiationForActionsMixin
 from accounts.models import ManagerWorkPhoto, User, UserProfile
 from accounts.serializers import UserSerializer
 from accounts.services.roles import CANONICAL_PARTNER_ROLE, resolve_user_roles
@@ -36,7 +37,7 @@ from quotes.models import QuoteItem, QuoteItemAttachment, QuoteItemFinishing, Qu
 from quotes.services_match_shops import find_shops_for_spec
 from quotes.services import build_preview_price_response, calculate_quote_item
 from quotes.draft_files import ensure_calculator_draft_file, ensure_calculator_draft_file_for_request
-from quotes.draft_pdf import render_calculator_draft_pdf
+from quotes.draft_pdf import pdf_unavailable_payload, render_calculator_draft_pdf
 from quotes.whatsapp_formatter import format_quote_for_whatsapp
 from quotes.builder_service import send_quote_request_item_to_shop
 from shops.models import Shop
@@ -907,7 +908,9 @@ class QuoteRequestViewSet(viewsets.ModelViewSet):
         return Response(QuoteRequestReadSerializer(qr, context={"request": request}).data)
 
 
-class CalculatorDraftViewSet(viewsets.ViewSet):
+class CalculatorDraftViewSet(ForceJSONNegotiationForActionsMixin, viewsets.ViewSet):
+    json_only_actions = frozenset({"download_pdf"})
+
     """
     GET /api/quote-drafts/active/?shop=<slug> — get or create one active draft per (user, shop).
     GET /api/quote-drafts/{id}/ — retrieve draft (owner only).
@@ -983,8 +986,10 @@ class CalculatorDraftViewSet(viewsets.ViewSet):
             return Response({"detail": "Not your quote request."}, status=status.HTTP_403_FORBIDDEN)
         try:
             pdf_bytes = render_calculator_draft_pdf(draft)
-        except ImportError:
-            return Response({"detail": "PDF export dependency is not installed."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        except Exception:
+            return JsonResponse(pdf_unavailable_payload(), status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        if not pdf_bytes:
+            return JsonResponse(pdf_unavailable_payload(), status=status.HTTP_503_SERVICE_UNAVAILABLE)
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
         response["Content-Disposition"] = f'attachment; filename="quote-draft-shop-{draft.shop.slug}-{draft.id}.pdf"'
         return response
