@@ -38,7 +38,7 @@ def hint_cookie_name() -> str:
 
 
 def csrf_cookie_name() -> str:
-    return str(_cfg("AUTH_COOKIE_CSRF_NAME", "__Host-printy-csrf"))
+    return str(_cfg("AUTH_COOKIE_CSRF_NAME", "__Secure-printy-csrf"))
 
 
 def _common_cookie_kwargs() -> dict[str, Any]:
@@ -78,11 +78,13 @@ def new_csrf_token() -> str:
 def set_csrf_cookie(response, token: str | None = None) -> str:
     """Set the readable CSRF proof cookie and return the token."""
     value = token or new_csrf_token()
+    domain = _cfg("AUTH_COOKIE_CSRF_DOMAIN", None) or None
     response.set_cookie(
         csrf_cookie_name(),
         value,
         max_age=int(_cfg("AUTH_COOKIE_REFRESH_MAX_AGE", 30 * 24 * 60 * 60)),
         path=str(_cfg("AUTH_COOKIE_PATH", "/")),
+        domain=domain,
         httponly=False,
         **_common_cookie_kwargs(),
     )
@@ -152,7 +154,8 @@ def clear_auth_cookies(response) -> None:
         (hint_cookie_name(), str(_cfg("AUTH_COOKIE_PATH", "/")), False),
         (csrf_cookie_name(), str(_cfg("AUTH_COOKIE_PATH", "/")), False),
     ):
-        response.delete_cookie(name, path=path, samesite=common["samesite"])
+        domain = (_cfg("AUTH_COOKIE_CSRF_DOMAIN", None) or None) if name == csrf_cookie_name() else None
+        response.delete_cookie(name, path=path, domain=domain, samesite=common["samesite"])
         # Also set an expired cookie for hosts that ignore delete_cookie edge cases.
         response.set_cookie(
             name,
@@ -160,6 +163,7 @@ def clear_auth_cookies(response) -> None:
             max_age=0,
             expires="Thu, 01 Jan 1970 00:00:00 GMT",
             path=path,
+            domain=domain,
             httponly=httponly,
             **common,
         )
