@@ -1241,10 +1241,12 @@ class BaseRoleDetailView(BaseDashboardHomeView):
                 CANONICAL_CLIENT_ROLE: "buyer",
                 CANONICAL_PARTNER_ROLE: "manager",
                 CANONICAL_PRODUCTION_ROLE: "printer",
-                CANONICAL_OPS_ROLE: "admin",
+                CANONICAL_SUPER_ADMIN_ROLE: "admin",
             }.get(role, "buyer")
             return build_ticket(job, viewer_role=viewer_role)
         except Exception:
+            import logging
+            logging.getLogger("jobs.ticket").exception("ticket projection failed for job %s", getattr(job, "id", None))
             return None
 
     def _job_row(self, job: ManagedJob, *, role: str, viewer_read_at=None) -> dict[str, object]:

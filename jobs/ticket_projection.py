@@ -178,6 +178,44 @@ def _quote_request_for_job(job: Any):
     return getattr(job, "source_quote_request", None)
 
 
+def _printer_progress_for(job: Any) -> dict[str, Any]:
+    """The printer's own event-derived progress, once per ticket build."""
+    if job is None:
+        return {}
+    try:
+        from jobs.printer_workflow import build_printer_progress
+
+        assignment = (
+            job.assignments.filter(reassigned_from__isnull=True)
+            .exclude(status__in=["rejected", "cancelled"])
+            .order_by("-id")
+            .first()
+        )
+        if assignment is None:
+            return {}
+        return build_printer_progress(assignment)
+    except Exception:  # pragma: no cover - projection must never crash a read
+        return {}
+
+
+def _printer_stage_time(progress: dict[str, Any], key: str, field: str) -> datetime | None:
+    for stage in progress.get("stages") or []:
+        if str(stage.get("key") or "") == key:
+            return _dt(stage.get(field))
+    return None
+
+
+def _first_printer_stage_time(progress: dict[str, Any], prefix: str, field: str) -> datetime | None:
+    values = [
+        _dt(stage.get(field))
+        for stage in progress.get("stages") or []
+        if str(stage.get("key") or "").startswith(prefix)
+    ]
+    real = [value for value in values if value is not None]
+    return min(real) if real else None
+
+
+
 def _job_for_request(quote_request: Any):
     if quote_request is None:
         return None
@@ -238,6 +276,7 @@ def _derive_stage_timestamps(
     quote_request: Any,
     event_map: dict[str, dict[str, datetime]],
     now: datetime,
+    printer_progress: dict[str, Any] | None = None,
 ) -> tuple[datetime | None, datetime | None]:
     """Return real (entered_at, exited_at) or (None, None). Never invented."""
     status = _text(getattr(job, "status", "")) if job is not None else ""
@@ -285,18 +324,30 @@ def _derive_stage_timestamps(
             exited_at = payment_confirmed_at
     elif stage_key == "production":
         if entered_at is None:
-            entered_at = production_started_at or dispatched_at
-        # exited_at unknown (finishing/qc follow) unless explicit event exists.
+            entered_at = payment_confirmed_at or production_started_at or dispatched_at
+            if entered_at is None:
+                entered_at = _printer_stage_time(printer_progress or {}, "printing", "started_at")
+        if exited_at is None:
+            exited_at = _first_printer_stage_time(printer_progress or {}, "finishing:", "started_at")
+            if exited_at is None:
+                exited_at = _printer_stage_time(printer_progress or {}, "quality_check", "started_at")
     elif stage_key == "finishing":
-        # No real model timestamp; only event timestamps.
-        pass
+        if entered_at is None:
+            entered_at = _first_printer_stage_time(printer_progress or {}, "finishing:", "started_at")
+        if exited_at is None:
+            exited_at = _printer_stage_time(printer_progress or {}, "quality_check", "started_at")
     elif stage_key == "qc":
-        # QC ends when ready_for_dispatch/ready_at is set (real). Entry is unknown.
-        if exited_at is None and ready_at is not None and stage_state == "done":
-            exited_at = ready_at
+        if entered_at is None:
+            entered_at = _printer_stage_time(printer_progress or {}, "quality_check", "started_at")
+        if exited_at is None:
+            exited_at = _printer_stage_time(printer_progress or {}, "ready_for_dispatch", "started_at") or ready_at
     elif stage_key == "delivery":
         if entered_at is None:
-            entered_at = ready_at
+            entered_at = (
+                _printer_stage_time(printer_progress or {}, "ready_for_dispatch", "started_at")
+                or ready_at
+                or dispatched_at
+            )
         if exited_at is None:
             exited_at = delivered_at or (completed_at if status == ManagedJobStatus.COMPLETED else None)
 
@@ -617,7 +668,8 @@ def _build_job_ticket(
     is_disputed = status == ManagedJobStatus.DISPUTED
     artwork_satisfied = _artwork_satisfied(job)
     payment_done = _payment_done(job)
-    printer_stage = _printer_stage(job)
+    printer_progress = _printer_progress_for(job)
+    printer_stage = _text(printer_progress.get("current_stage")) or _printer_stage(job)
     current_key = _workflow_current_stage_key(
         job=job,
         status=status,
@@ -691,6 +743,7 @@ def _build_job_ticket(
             quote_request=quote_request,
             event_map=event_map,
             now=now,
+            printer_progress=printer_progress,
         )
         # If stage is done and we have no real entered/exited, leave null (no invention).
         # If stage is current, do not set exited_at.

@@ -515,6 +515,7 @@ class JobTrackView(APIView):
 
         payload: dict[str, object] = {
             "code": job_code(managed_job),
+            "title": managed_job.title or "Print job",
             "from_quote_ref": job_from_quote_ref(managed_job),
             "tracking_url": job_tracking_url(managed_job),
             "job_status": getattr(managed_job, "get_status_display", lambda: managed_job.status)(),
@@ -585,6 +586,7 @@ class JobTrackView(APIView):
 
         return {
             "code": job_code(managed_job),
+            "title": managed_job.title or "Print job",
             "job_status": getattr(managed_job, "get_status_display", lambda: managed_job.status)(),
             "raw_status": managed_job.status,
             # DEPRECATED (P10/C04): use ticket.current_stage_key.

@@ -26,6 +26,7 @@ from accounts.services.roles import CANONICAL_PARTNER_ROLE, get_actor_role, is_c
 from accounts.services.system_accounts import ensure_printy_manager_user, get_printy_manager_user, is_system_account
 from jobs.listing import order_quotes, quote_flags
 from jobs.quote_next_step import resolve_quote_next_step
+from jobs.ticket_projection import build_ticket
 from jobs.read_state import (
     QUOTE_REQUEST as READ_STATE_QUOTE_REQUEST,
     mark_read,
@@ -2050,11 +2051,15 @@ class BuyerQuotesListView(APIView):
         )
         for qr in request_rows:
             serialized = QuoteRequestReadSerializer(qr, context={"request": request}).data
+            ticket = build_ticket(qr, viewer_role="buyer", viewer_user=request.user)
+            serialized = dict(serialized)
+            serialized["ticket"] = ticket
             latest_response = qr.quotes.exclude(status=QuoteOfferStatus.PENDING).order_by("-created_at", "-id").first()
             request_items.append(
                 {
                     "item_type": "quote_request",
                     "quote_request": serialized,
+                    "ticket": ticket,
                     **quote_flags(
                         request_status=serialized.get("status") or qr.status,
                         latest_response_status=getattr(latest_response, "status", ""),
