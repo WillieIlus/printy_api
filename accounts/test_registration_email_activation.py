@@ -120,3 +120,4 @@ class RegistrationEmailActivationFlowTestCase(TestCase):
         self.assertIn("__Host-printy-access", login.cookies)
         self.assertIn("__Secure-printy-refresh", login.cookies)
 
+

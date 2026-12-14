@@ -700,3 +700,4 @@ class ProductionOrderTenancyTests(TestCase):
         rows = listing.get("results", listing) if isinstance(listing, dict) else listing
         self.assertEqual({row["id"] for row in rows}, {self.order_a.id, self.order_b.id})
 
+

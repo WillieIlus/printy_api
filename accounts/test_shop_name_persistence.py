@@ -163,3 +163,4 @@ class PrinterShopNamePersistenceTestCase(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["shop_name"], "Alias Press Co.")
+

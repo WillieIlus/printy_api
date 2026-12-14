@@ -103,3 +103,4 @@ class LoginEmailCaseRegressionTestCase(TestCase):
         )
         self.assertEqual(login.status_code, 200, login.json())
 
+

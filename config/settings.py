@@ -238,7 +238,8 @@ SIMPLE_JWT = {
 # printy.ke + api.printy.ke (e.g. "printy.ke").
 AUTH_COOKIE_ACCESS_NAME = os.environ.get("AUTH_COOKIE_ACCESS_NAME", "__Host-printy-access")
 AUTH_COOKIE_REFRESH_NAME = os.environ.get("AUTH_COOKIE_REFRESH_NAME", "__Secure-printy-refresh")
-AUTH_COOKIE_HINT_NAME = os.environ.get("AUTH_COOKIE_HINT_NAME", "__Host-printy-session")
+AUTH_COOKIE_HINT_NAME = os.environ.get("AUTH_COOKIE_HINT_NAME", "__Secure-printy-session")
+AUTH_COOKIE_HINT_DOMAIN = os.environ.get("AUTH_COOKIE_HINT_DOMAIN", ".printy.ke" if not DEBUG else "") or None
 AUTH_COOKIE_CSRF_NAME = os.environ.get("AUTH_COOKIE_CSRF_NAME", "__Secure-printy-csrf")
 AUTH_COOKIE_CSRF_DOMAIN = os.environ.get("AUTH_COOKIE_CSRF_DOMAIN", ".printy.ke" if not DEBUG else "") or None
 AUTH_COOKIE_DOMAIN = os.environ.get("AUTH_COOKIE_DOMAIN", "") or None

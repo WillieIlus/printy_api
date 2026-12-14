@@ -94,3 +94,4 @@ class SignupConfirmLoginCaseEndToEndTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["code"], "TOKEN_INVALID")
 
+

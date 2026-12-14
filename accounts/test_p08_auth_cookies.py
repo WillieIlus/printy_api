@@ -37,12 +37,12 @@ class P08AuthCookieTests(TestCase):
         self.assertNotIn("access", res.data)
         self.assertNotIn("refresh", res.data)
         self.assertIn("user", res.data)
-        for name in ("__Host-printy-access", "__Secure-printy-refresh", "__Host-printy-session"):
+        for name in ("__Host-printy-access", "__Secure-printy-refresh", "__Secure-printy-session"):
             self.assertIn(name, res.cookies)
         # access/refresh must be HttpOnly; hint must NOT be HttpOnly.
         self.assertTrue(res.cookies["__Host-printy-access"]["httponly"])
         self.assertTrue(res.cookies["__Secure-printy-refresh"]["httponly"])
-        self.assertFalse(res.cookies["__Host-printy-session"]["httponly"])
+        self.assertFalse(res.cookies["__Secure-printy-session"]["httponly"])
         # no JS-readable token cookie names
         self.assertNotIn("__Host-printy-access_token", res.cookies)
         self.assertNotIn("__Secure-printy-refresh_token", res.cookies)
@@ -91,9 +91,9 @@ class P08AuthCookieTests(TestCase):
         tab_a = APIClient()
         tab_b = APIClient()
         tab_a.cookies["__Secure-printy-refresh"] = r1
-        tab_a.cookies["__Host-printy-session"] = "persistent"
+        tab_a.cookies["__Secure-printy-session"] = "persistent"
         tab_b.cookies["__Secure-printy-refresh"] = r1
-        tab_b.cookies["__Host-printy-session"] = "persistent"
+        tab_b.cookies["__Secure-printy-session"] = "persistent"
 
         res_a = tab_a.post("/api/auth/token/refresh/", {}, format="json")
         res_b = tab_b.post("/api/auth/token/refresh/", {}, format="json")
@@ -142,4 +142,5 @@ class P08AuthCookieTests(TestCase):
         c = APIClient()
         res = c.get("/api/auth/me/", HTTP_AUTHORIZATION=f"Bearer {token}")
         self.assertEqual(res.status_code, 200, res.content)
+
 

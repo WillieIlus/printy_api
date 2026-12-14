@@ -230,3 +230,4 @@ class AttachEmailToPhoneAccountTests(_Base):
         self.phone_user.refresh_from_db()
         self.assertEqual(self.phone_user.email, "phone-owner@example.com")
 
+

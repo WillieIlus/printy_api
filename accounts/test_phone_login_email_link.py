@@ -113,3 +113,4 @@ class PhoneLoginWithoutEmailVerificationTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data["user"]["id"], user.id)
 
+

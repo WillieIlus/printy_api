@@ -34,7 +34,7 @@ def refresh_cookie_name() -> str:
 
 
 def hint_cookie_name() -> str:
-    return str(_cfg("AUTH_COOKIE_HINT_NAME", "__Host-printy-session"))
+    return str(_cfg("AUTH_COOKIE_HINT_NAME", "__Secure-printy-session"))
 
 
 def csrf_cookie_name() -> str:
@@ -134,11 +134,14 @@ def set_auth_cookies(response, *, access: str, refresh: str, remember_me: bool =
         **common,
     )
     # Non-secret hint for SPA boot optimization (NOT a token, NOT HttpOnly).
+    # It must be readable on the static site's host, so it uses the shared
+    # printy.ke domain rather than a host-only __Host- cookie.
     response.set_cookie(
         hint_cookie_name(),
         hint_value(remember_me=remember_me),
         max_age=refresh_age,
         path=str(_cfg("AUTH_COOKIE_PATH", "/")),
+        domain=_cfg("AUTH_COOKIE_HINT_DOMAIN", None) or None,
         httponly=False,
         **common,
     )
@@ -154,7 +157,11 @@ def clear_auth_cookies(response) -> None:
         (hint_cookie_name(), str(_cfg("AUTH_COOKIE_PATH", "/")), False),
         (csrf_cookie_name(), str(_cfg("AUTH_COOKIE_PATH", "/")), False),
     ):
-        domain = (_cfg("AUTH_COOKIE_CSRF_DOMAIN", None) or None) if name == csrf_cookie_name() else None
+        domain = (
+            (_cfg("AUTH_COOKIE_CSRF_DOMAIN", None) or None) if name == csrf_cookie_name()
+            else (_cfg("AUTH_COOKIE_HINT_DOMAIN", None) or None) if name == hint_cookie_name()
+            else None
+        )
         response.delete_cookie(name, path=path, domain=domain, samesite=common["samesite"])
         # Also set an expired cookie for hosts that ignore delete_cookie edge cases.
         response.set_cookie(
