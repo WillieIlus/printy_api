@@ -19,6 +19,7 @@ from accounts.services.client_visibility import (
     manager_can_see_client_identity,
 )
 from api.visibility import CLIENT_ACTOR, OPS_ACTOR, PARTNER_ACTOR, SHOP_ACTOR, resolve_actor
+from common.renderers import ForceJSONNegotiationMixin
 from api.services.actor_serializer import select_actor_serializer
 from pricing.choices import ColorMode, Sides
 from jobs.artwork_confirmation import (
@@ -1322,7 +1323,7 @@ class JobAssignmentUndoView(APIView):
         return Response(JobAssignmentSerializer(assignment, context={"request": request}).data)
 
 
-class JobFileDownloadView(APIView):
+class JobFileDownloadView(ForceJSONNegotiationMixin, APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
