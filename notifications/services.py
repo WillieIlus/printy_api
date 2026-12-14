@@ -9,6 +9,7 @@ duplicate notifications.
 from __future__ import annotations
 
 import logging
+import threading
 from functools import partial
 
 from django.conf import settings
@@ -157,6 +158,20 @@ def send_mail_after_commit(*, subject, message, recipient_list, from_email=None)
         "from_email": from_email or getattr(settings, "DEFAULT_FROM_EMAIL", None),
         "recipient_list": recipients,
     }
+    if getattr(settings, "EMAIL_OUTBOX_SEND_ASYNC", False):
+        # Same rule as the EmailOutbox path: outside local/test a slow or
+        # blocked SMTP host must not hold up the request that triggered the
+        # email (e.g. a buyer sending a quote request without artwork).
+        transaction.on_commit(
+            lambda: threading.Thread(
+                target=_send_notification_email,
+                kwargs=email_kwargs,
+                daemon=True,
+                name="printy-notification-email",
+            ).start(),
+            robust=True,
+        )
+        return
     transaction.on_commit(partial(_send_notification_email, **email_kwargs), robust=True)
 
 

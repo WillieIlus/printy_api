@@ -18,6 +18,8 @@ import os
 import subprocess
 import sys
 import textwrap
+import threading
+import time
 from pathlib import Path
 from unittest import mock
 
@@ -422,3 +424,21 @@ class MissingArtworkReminderAfterCommitTests(TestCase):
         with self.captureOnCommitCallbacks(execute=True):
             self._send()
         self.assertEqual([m.to for m in self._reminders()], [["reminder-client@test.com"]])
+
+    def test_reminder_does_not_block_the_request_when_async_delivery_is_on(self):
+        started = threading.Event()
+        release = threading.Event()
+
+        def slow_send(**kwargs):
+            started.set()
+            release.wait(2)
+
+        with override_settings(EMAIL_OUTBOX_SEND_ASYNC=True):
+            with mock.patch("notifications.services.send_mail", side_effect=slow_send):
+                began = time.monotonic()
+                with self.captureOnCommitCallbacks(execute=True):
+                    self._send()
+                elapsed = time.monotonic() - began
+                self.assertLess(elapsed, 0.5)
+                self.assertTrue(started.wait(1))
+                release.set()
