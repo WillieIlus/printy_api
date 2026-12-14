@@ -374,6 +374,7 @@ def _candidate_profiles() -> list[UserProfile]:
             # agreed to be shown publicly must never reach this endpoint.
             manager_public_opt_in=True,
             manager_verified=True,
+            broker_profile_active=True,
             accepts_new_jobs=True,
             user__is_active=True,
             is_system_account=False,
