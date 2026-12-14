@@ -22,10 +22,12 @@ from rest_framework.views import APIView
 
 from api.visibility import projection_role_for_request
 from catalog.models import Product
-from pricing.services.platform_fee_policy import create_quote_financial_split
+from pricing.services.fee_waiver import fee_waived_for_quote_request
+from pricing.services.platform_fee_policy import calculate_financial_split, create_quote_financial_split
 from quotes.choices import QuoteOfferStatus
+from quotes.guardrails import validate_partner_markup_amount
 from quotes.models import Quote, QuoteFinancialSplit, QuoteRequest
-from quotes.speed_offer import buyer_speed_from_snapshot
+from quotes.speed_offer import build_speed_offer_rows, buyer_speed_from_snapshot
 from pricing.models import ShopSpeedTierOptIn, SpeedTier
 from services.pricing.role_projection import ROLE_MANAGER, ROLE_PRINTER
 from services.pricing.speed_config import (
@@ -107,6 +109,79 @@ def _request_production_shop(quote_request: QuoteRequest) -> Shop | None:
     return None
 
 
+def _manager_priced_speed_options(*, options, base, markup_pct, fee_waived):
+    """Price every printer timeline with the manager's margin.
+
+    Uses the exact same steps as PartnerQuoteSendToClientView: the base margin
+    is rounded once, then the same ratio prices each tier through
+    build_speed_offer_rows and the active fee policy. ``price`` stays the
+    printer's cost for the tier and ``client_price`` is what the client pays.
+    """
+    markup_amount = (base * markup_pct / Decimal("100")).quantize(Decimal("0.01"))
+    validate_partner_markup_amount(base_price=base, markup_amount=markup_amount)
+    base_split = calculate_financial_split(
+        production_cost=base,
+        broker_client_price=base + markup_amount,
+        fee_waived=fee_waived,
+    )
+    ratio = (base_split.gross_margin / base) if base > 0 else Decimal("0")
+    rows = build_speed_offer_rows(
+        options=options,
+        gross_margin_type="percent",
+        gross_margin_amount=Decimal("0"),
+        markup_ratio=ratio,
+        fee_waived=fee_waived,
+        policy=base_split.policy,
+    )
+    priced = []
+    for row in rows:
+        tier = row.get("tier") or {}
+        estimate = row.get("estimate") or {}
+        priced.append(
+            {
+                "key": tier.get("key") or row.get("key"),
+                "label": tier.get("label") or row.get("label"),
+                "price": str(row.get("production_total") or ""),
+                "client_price": str(row.get("price") or ""),
+                "price_change_percent": float((Decimal(str(row.get("multiplier") or "1")) - 1) * 100),
+                "surcharge_percent": float(row.get("surcharge_percent") or 0),
+                "turnaround_hours": row.get("turnaround_hours"),
+                "ready_by": row.get("ready_by"),
+                "ready_label": row.get("ready_label"),
+                "is_estimate": True,
+                "estimate_source": estimate.get("source", "declared"),
+                "surcharge_line": row.get("surcharge_line", ""),
+                "markup_pct": str(markup_pct),
+                "fee_waived": bool(fee_waived),
+            }
+        )
+    return priced, base_split
+
+
+def _speed_quote_request(request, raw_id):
+    """The quote request named by the query, only when this user may see it."""
+    user = getattr(request, "user", None)
+    if not raw_id or user is None or not getattr(user, "is_authenticated", False):
+        return None
+    try:
+        pk = int(str(raw_id))
+    except (TypeError, ValueError):
+        return None
+    queryset = QuoteRequest.objects.filter(pk=pk)
+    if getattr(user, "is_staff", False) or getattr(user, "is_superuser", False):
+        return queryset.first()
+    return (
+        queryset.filter(
+            Q(assigned_manager=user)
+            | Q(created_by=user)
+            | Q(created_by_manager=user)
+            | Q(managed_jobs__broker=user)
+        )
+        .distinct()
+        .first()
+    )
+
+
 class SpeedOptionsView(APIView):
     """GET /api/pricing/speed-options/?shop=&product=&quantity=&base_production_cost="""
 
@@ -141,6 +216,31 @@ class SpeedOptionsView(APIView):
         if role in MANAGER_ROLES:
             payload["options_detail"] = options
             payload["shop"] = {"id": shop.id, "name": shop.name}
+        raw_markup = request.query_params.get("markup_pct")
+        if role == ROLE_MANAGER and raw_markup not in (None, ""):
+            try:
+                markup_pct = _decimal(raw_markup, field="markup_pct")
+                quote_request = _speed_quote_request(
+                    request,
+                    request.query_params.get("quote_request") or request.query_params.get("quote_request_id"),
+                )
+                fee_waived = bool(fee_waived_for_quote_request(quote_request)) if quote_request is not None else False
+                priced_options, base_split = _manager_priced_speed_options(
+                    options=options,
+                    base=base,
+                    markup_pct=markup_pct,
+                    fee_waived=fee_waived,
+                )
+            except (ValueError, ValidationError) as error:
+                messages = getattr(error, "messages", None)
+                detail = messages[0] if messages else str(error)
+                return Response({"detail": detail}, status=status.HTTP_400_BAD_REQUEST)
+
+
+            payload["options"] = priced_options
+            payload["markup_pct"] = str(markup_pct)
+            payload["fee_waived"] = fee_waived
+            payload["base_client_price"] = str(base_split.client_total)
         return Response(payload)
 
 
