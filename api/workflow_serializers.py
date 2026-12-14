@@ -1665,7 +1665,9 @@ class QuoteResponseReadSerializer(serializers.ModelSerializer):
 
     def get_conversation(self, obj):
         messages = obj.messages.select_related("sender").order_by("created_at", "id")
-        return QuoteConversationMessageSerializer(messages, many=True).data
+        return QuoteConversationMessageSerializer(
+            messages, many=True, context=self.context
+        ).data
 
 
 class QuoteConversationMessageSerializer(serializers.ModelSerializer):
@@ -1709,7 +1711,34 @@ class QuoteConversationMessageSerializer(serializers.ModelSerializer):
         sender = obj.sender
         if not sender:
             return "System"
-        return getattr(sender, "name", "") or getattr(sender, "email", "") or "User"
+        full_name = getattr(sender, "name", "") or getattr(sender, "email", "") or "User"
+        # LAW 37-41: a client sender's name is masked on manager/shop/unknown
+        # projections until escrow/origin. The client's own view and staff keep
+        # the full name.
+        if obj.sender_role == QuoteRequestMessage.SenderRole.CLIENT:
+            request = self.context.get("request")
+            user = getattr(request, "user", None)
+            actor = resolve_actor(user)
+            if actor == OPS_ACTOR:
+                return full_name
+            if actor == CLIENT_ACTOR:
+                owner_ids = {
+                    getattr(getattr(obj, "quote_request", None), "created_by_id", None),
+                    getattr(getattr(obj, "quote_request", None), "on_behalf_of_id", None),
+                }
+                if getattr(user, "id", None) == sender.id or getattr(user, "id", None) in owner_ids:
+                    return full_name
+            if actor == SHOP_ACTOR:
+                return "Client"
+            if actor == PARTNER_ACTOR and manager_can_see_client_identity(
+                user,
+                client_user=sender,
+                job=getattr(obj, "managed_job", None),
+                quote_request=getattr(obj, "quote_request", None),
+            ):
+                return full_name
+            return first_name_from_text(full_name, fallback="Client")
+        return full_name
 
     def get_sender_role(self, obj):
         if obj.sender_role == QuoteRequestMessage.SenderRole.SHOP:
