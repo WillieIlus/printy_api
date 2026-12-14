@@ -8,7 +8,7 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from accounts.models import User
+from accounts.models import User, UserProfile
 from pricing.models import PlatformFeePolicy
 from pricing.services.platform_fee_policy import create_quote_financial_split
 from quotes.choices import QuoteOfferStatus
@@ -43,6 +43,11 @@ class QuoteArtworkReviewGateTests(TestCase):
         self.other_manager = User.objects.create_user(
             email="review-other@example.com", password="pass", role=User.Role.PARTNER
         )
+        for manager in (self.manager, self.other_manager):
+            profile, _ = UserProfile.objects.get_or_create(user=manager)
+            profile.manager_verified = True
+            profile.broker_profile_active = True
+            profile.save(update_fields=["manager_verified", "broker_profile_active", "updated_at"])
         self.request = QuoteRequest.objects.create(
             created_by=self.buyer,
             assigned_manager=self.manager,
@@ -170,6 +175,10 @@ class QuotePaymentArtworkGateTests(TestCase):
         )
         self.manager = User.objects.create_user(
             email="pay-review-manager@example.com", password="pass", role=User.Role.PARTNER
+        )
+        UserProfile.objects.update_or_create(
+            user=self.manager,
+            defaults={"manager_verified": True, "broker_profile_active": True},
         )
         self.shop_owner = User.objects.create_user(
             email="pay-review-shop@example.com", password="pass", role=User.Role.PRODUCTION

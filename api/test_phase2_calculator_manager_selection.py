@@ -3,7 +3,7 @@ import json
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from accounts.models import User
+from accounts.models import User, UserProfile
 from shops.models import Shop
 
 
@@ -34,6 +34,10 @@ class Phase2CalculatorManagerSelectionAPITestCase(TestCase):
             role=User.Role.PARTNER,
             name="Genuine Manager",
             partner_profile_enabled=True,
+        )
+        UserProfile.objects.update_or_create(
+            user=self.manager,
+            defaults={"manager_verified": True, "broker_profile_active": True},
         )
         self.client.force_authenticate(user=self.client_user)
 
@@ -206,6 +210,10 @@ class Phase2CalculatorManagerSelectionAPITestCase(TestCase):
             role=User.Role.PARTNER,
             name="Other Manager",
             partner_profile_enabled=True,
+        )
+        UserProfile.objects.update_or_create(
+            user=other_manager,
+            defaults={"manager_verified": True, "broker_profile_active": True},
         )
         profile, _ = UserProfile.objects.get_or_create(user=self.manager)
         draft = self._create_intake_draft()

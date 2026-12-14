@@ -3,7 +3,7 @@
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
-from accounts.models import User
+from accounts.models import User, UserProfile
 from jobs.choices import ManagedJobStatus
 from jobs.models import ManagedJob
 from notifications.models import Notification
@@ -19,6 +19,10 @@ class JobMessagingTests(TestCase):
         )
         self.manager = User.objects.create_user(
             email="job-manager@example.com", password="pass", role=User.Role.PARTNER, name="Amina Manager"
+        )
+        UserProfile.objects.update_or_create(
+            user=self.manager,
+            defaults={"manager_verified": True, "broker_profile_active": True},
         )
         self.printer = User.objects.create_user(
             email="job-printer@example.com", password="pass", role=User.Role.PRODUCTION, name="Press Owner"

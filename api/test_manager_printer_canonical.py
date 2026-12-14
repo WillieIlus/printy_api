@@ -16,6 +16,7 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIRequestFactory
 
+from accounts.models import UserProfile
 from api.canonical_jobs import build_job_canonical, build_job_projection
 from jobs.choices import (
     JobAssignmentStatus,
@@ -73,6 +74,10 @@ class ManagerPrinterCanonicalTestCase(TestCase):
     def setUp(self):
         self.manager = User.objects.create_user(
             email="law13-manager@example.com", password="pass", role=User.Role.PARTNER
+        )
+        UserProfile.objects.update_or_create(
+            user=self.manager,
+            defaults={"manager_verified": True, "broker_profile_active": True},
         )
         self.client_user = User.objects.create_user(
             email="law13-client@example.com", password="pass", role=User.Role.CLIENT

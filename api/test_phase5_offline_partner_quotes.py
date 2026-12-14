@@ -4,6 +4,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
+from accounts.models import UserProfile
 from payments.models import Payment
 from pricing.services.platform_fee_policy import calculate_financial_split
 from quotes.models import QuoteRequest
@@ -19,6 +20,10 @@ class OfflinePartnerQuoteFlowTests(TestCase):
             email="phase5-manager@example.com",
             password="pw",
             role=User.Role.PARTNER,
+        )
+        UserProfile.objects.update_or_create(
+            user=self.manager,
+            defaults={"manager_verified": True, "broker_profile_active": True},
         )
         self.shop_owner = User.objects.create_user(
             username="phase5-shop",

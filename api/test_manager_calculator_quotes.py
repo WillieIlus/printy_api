@@ -62,6 +62,10 @@ class ManagerCalculatorQuoteTests(TestCase):
             role=User.Role.PARTNER,
             name="Other Manager",
         )
+        other_profile, _ = UserProfile.objects.get_or_create(user=self.other_manager)
+        other_profile.manager_verified = True
+        other_profile.broker_profile_active = True
+        other_profile.save(update_fields=["manager_verified", "broker_profile_active", "updated_at"])
         self.shop_owner = User.objects.create_user(
             email="calc-shop@example.test",
             password="pass",
