@@ -291,7 +291,7 @@ class ClientMyManagersView(APIView):
 
         from accounts.services.manager_relationships import managers_for_client
 
-        results = managers_for_client(request.user)
+        results = managers_for_client(request.user, request=request)
         response = Response({"results": results, "count": len(results)})
         # Per-client data: never cache it in a shared proxy.
         response["Cache-Control"] = "private, no-store"
