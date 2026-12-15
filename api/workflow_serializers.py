@@ -305,6 +305,9 @@ class CalculatorConfigProductSerializer(serializers.Serializer):
     allow_custom_size = serializers.BooleanField(required=False)
     allow_custom_paper_request = serializers.BooleanField(required=False)
     color_mode_options = serializers.JSONField(required=False)
+    available = serializers.BooleanField(required=False, default=True)
+    muted = serializers.BooleanField(required=False, default=False)
+    unavailable_reason = serializers.CharField(required=False, allow_blank=True)
 
 
 class CalculatorConfigSerializer(serializers.Serializer):
