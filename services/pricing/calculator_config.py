@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import hashlib
+import logging
 import re
 from collections import OrderedDict
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from django.db.models import Q
+from django.core.cache import cache
+from django.db.models import Count, Max, Q
 from django.utils.text import slugify
 
 from inventory.choices import PaperCategory
@@ -19,6 +22,10 @@ from services.pricing.speed_config import (
     surcharge_percent_for_tier,
 )
 from shops.models import Shop
+
+logger = logging.getLogger(__name__)
+
+NO_PRICEABLE_PRINTER_REASON = "No printer on Printy can price this product yet."
 
 
 DIGITAL_GSM_CHOICES = [60, 70, 80, 100, 115, 130, 150, 170, 200, 220, 250, 300, 350, 400]
@@ -397,12 +404,107 @@ def _field_definitions(
     return fields
 
 
+def _sample_calculator_payload(product_key: str, definition: dict[str, Any]) -> dict[str, Any] | None:
+    """The default spec the calculator opens on for this product.
+
+    Returns None when a required choice has no selectable default (for example
+    large_format has no material options yet), which means the product cannot
+    be priced in the calculator at all.
+    """
+    payload: dict[str, Any] = {"product_type": product_key, **(definition.get("defaults") or {})}
+    for field in definition.get("required_fields") or []:
+        if field in {"finished_size", "cover_stock", "insert_stock"}:
+            continue
+        if payload.get(field) in (None, "", []):
+            return None
+    if "finished_size" in (definition.get("required_fields") or []) and not payload.get("finished_size"):
+        return None
+    return payload
+
+
+def calculator_product_availability(product_key: str, definition: dict[str, Any]) -> dict[str, Any]:
+    """Whether any active printer can price this product in the calculator.
+
+    Runs the same public preview the calculator calls with the product's own
+    default spec. The config still lists every product so historical quotes
+    and jobs keep their labels; the calculator uses these fields to mute a
+    product that has no priceable production path for buyers or managers.
+    """
+    payload = _sample_calculator_payload(product_key, definition)
+    if payload is None:
+        return {"available": False, "muted": True, "unavailable_reason": NO_PRICEABLE_PRINTER_REASON}
+    from .calculator_preview import build_public_calculator_preview
+
+    try:
+        preview = build_public_calculator_preview(payload)
+    except Exception:  # pragma: no cover - a pricing error must not hide the catalogue
+        logger.exception("calculator product availability check failed product=%s", product_key)
+        return {"available": True, "muted": False, "unavailable_reason": ""}
+    matches_count = preview.get("matches_count")
+    available = bool(preview.get("can_calculate")) and (matches_count is None or bool(matches_count))
+    if available:
+        return {"available": True, "muted": False, "unavailable_reason": ""}
+    reason = str(preview.get("summary") or "").strip()
+    return {
+        "available": False,
+        "muted": True,
+        "unavailable_reason": reason or NO_PRICEABLE_PRINTER_REASON,
+    }
+
+
+def _availability_fingerprint() -> str:
+    """Cheap stamp of every table that can change product priceability."""
+    from inventory.models import Machine
+    from pricing.models import PrintingRate
+
+    public_shops = Shop.objects.filter(is_active=True, is_public=True)
+    querysets = (
+        public_shops,
+        Paper.objects.filter(shop__in=public_shops, is_active=True, selling_price__gt=0),
+        Machine.objects.filter(shop__in=public_shops, is_active=True),
+        PrintingRate.objects.filter(machine__shop__in=public_shops, is_active=True),
+        FinishingRate.objects.filter(shop__in=public_shops, is_active=True),
+    )
+    parts = []
+    for queryset in querysets:
+        aggregate = queryset.aggregate(count=Count("id"), latest=Max("updated_at"))
+        latest = aggregate["latest"].timestamp() if aggregate["latest"] else 0
+        parts.append(f"{aggregate['count']}:{latest:.6f}")
+    return "|".join(parts)
+
+
+def calculator_product_availability_map() -> dict[str, dict[str, Any]]:
+    """Product availability map, cached briefly against rate-card changes."""
+    key = None
+    try:
+        fingerprint = _availability_fingerprint()
+        digest = hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()[:24]
+        key = f"calculator:product-availability:v1:{digest}"
+        cached = cache.get(key)
+        if isinstance(cached, dict):
+            return cached
+    except Exception:
+        key = None
+    availability = {
+        product_key: calculator_product_availability(product_key, definition)
+        for product_key, definition in PRODUCT_DEFINITIONS.items()
+    }
+    if key:
+        try:
+            cache.set(key, availability, 60)
+        except Exception:
+            pass
+    return availability
+
+
 def get_calculator_config() -> dict[str, Any]:
     material_types = _aggregate_material_types()
     finishings = _aggregate_finishings()
+    availability_map = calculator_product_availability_map()
     products = []
     for product_key, definition in PRODUCT_DEFINITIONS.items():
         fields = _field_definitions(product_key, definition, material_types)
+        availability = availability_map.get(product_key) or calculator_product_availability(product_key, definition)
         products.append(
             {
                 "key": product_key,
@@ -421,6 +523,7 @@ def get_calculator_config() -> dict[str, Any]:
                 "allow_custom_size": True,
                 "allow_custom_paper_request": product_key != "large_format",
                 "color_mode_options": BOOKLET_COLOR_MODES if product_key == "booklet" else ([] if product_key == "large_format" else COLOR_MODES),
+                **availability,
             }
         )
     return {
