@@ -316,6 +316,22 @@ class CustomerQuoteRequestViewSet(ForceJSONNegotiationForActionsMixin, viewsets.
             actor=request.user,
             extra={"cycle": f"submitted:{qr.id}"},
         )
+        # Legacy shop-queue notice for quote requests that have no assigned
+        # manager yet (existing marketplace submit flow). The structured 1.3
+        # manager event above is the authoritative role-scoped notice.
+        if (
+            qr.assigned_manager_id is None
+            and qr.shop_id
+            and qr.shop.owner_id != request.user.id
+        ):
+            notify_quote_event(
+                recipient=qr.shop.owner,
+                notification_type=Notification.QUOTE_REQUEST_SUBMITTED,
+                message=f"New quote request #{qr.id} from a client.",
+                object_type="quote_request",
+                object_id=qr.id,
+                actor=request.user,
+            )
         notify_quote_event(
             recipient=request.user,
             notification_type=Notification.QUOTE_REQUEST_SENT,
