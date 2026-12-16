@@ -564,7 +564,7 @@ def upload_proof_for_managed_job(
         status=JobFileStatus.MANAGER_REVIEW,
         notes=notes,
     )
-    from notifications.fanout import emit_event
+    from notifications.fanout import emit_event, resolve_actions
 
     emit_event(
         "proof_uploaded",
@@ -572,6 +572,7 @@ def upload_proof_for_managed_job(
         actor=uploaded_by,
         extra={"file_id": job_file.id, "cycle": f"proof:{job_file.id}"},
     )
+    resolve_actions(managed_job, ["upload_proof"], user=uploaded_by)
     return job_file
 
 

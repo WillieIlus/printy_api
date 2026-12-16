@@ -121,6 +121,14 @@ def approve_artwork(
             recipient_roles=("buyer",),
             payload={"file_id": attachment.id, "file_name": attachment.name or "", "note": note or ""},
         )
+        from notifications.fanout import emit_event
+
+        emit_event(
+            "artwork_approved",
+            quote_request=quote_request,
+            actor=actor,
+            extra={"file_id": attachment.id, "cycle": f"request-art:{attachment.id}"},
+        )
         return saved
 
     claim = _claim(quote_request)
@@ -150,6 +158,14 @@ def approve_artwork(
         quote_request=quote_request,
         recipient_roles=("buyer",),
         payload={"file_id": None, "file_name": "With manager", "note": note or ""},
+    )
+    from notifications.fanout import emit_event
+
+    emit_event(
+        "artwork_approved",
+        quote_request=quote_request,
+        actor=actor,
+        extra={"cycle": f"request-claim-approved:{snapshot['artwork_claim'].get('accepted_at') or ''}"},
     )
     return saved
 
@@ -193,6 +209,14 @@ def mark_manager_holds(
         recipient_roles=("buyer",),
         payload={"file_id": None, "file_name": "With manager", "note": note or ""},
     )
+    from notifications.fanout import emit_event
+
+    emit_event(
+        "artwork_approved",
+        quote_request=quote_request,
+        actor=actor,
+        extra={"cycle": f"request-holds:{now}"},
+    )
     return saved
 
 
@@ -232,6 +256,14 @@ def request_changes(
         quote_request=quote_request,
         recipient_roles=("buyer",),
         payload={"file_id": getattr(attachment, "id", None), "note": note or ""},
+    )
+    from notifications.fanout import emit_event
+
+    emit_event(
+        "artwork_changes_requested",
+        quote_request=quote_request,
+        actor=actor,
+        extra={"cycle": f"request-changes:{snapshot[REVIEW_KEY].get('reviewed_at') or ''}"},
     )
     return saved
 

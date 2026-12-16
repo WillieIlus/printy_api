@@ -282,6 +282,12 @@ def acknowledge_date_update(*, quote_request, user) -> QuoteDateRevision | None:
             source=JobEvent.SOURCE_BUYER,
             metadata={"acknowledged": True, "due_date": new_date.isoformat() if new_date else None},
         )
+    try:
+        from notifications.fanout import resolve_actions
+
+        resolve_actions(quote_request, ["confirm_date"], user=user)
+    except Exception:
+        pass
     return quote_request.date_revisions.order_by("-created_at", "-id").first()
 
 

@@ -143,7 +143,7 @@ def mark_managed_job_delivered(*, managed_job: ManagedJob, actor=None, note: str
         recipient_roles=("buyer",),
         payload={"status": managed_job.status, "delivered_at": managed_job.delivered_at.isoformat()},
     )
-    from notifications.fanout import emit_event
+    from notifications.fanout import emit_event, resolve_actions
 
     emit_event(
         "delivered",
@@ -151,6 +151,7 @@ def mark_managed_job_delivered(*, managed_job: ManagedJob, actor=None, note: str
         actor=actor,
         extra={"cycle": f"delivered:{managed_job.handover_code or ''}:{managed_job.delivered_at.isoformat() if managed_job.delivered_at else ''}"},
     )
+    resolve_actions(managed_job, ["coordinate_delivery", "mark_dispatched"], user=actor)
     return managed_job
 
 

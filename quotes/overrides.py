@@ -231,6 +231,12 @@ def acknowledge_price_update(*, quote_request: QuoteRequest, user) -> QuoteReque
             "updated_at",
         ]
     )
+    try:
+        from notifications.fanout import resolve_actions
+
+        resolve_actions(quote_request, ["confirm_price"], user=user)
+    except Exception:
+        pass
     return quote_request
 
 

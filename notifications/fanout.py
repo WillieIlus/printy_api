@@ -80,6 +80,9 @@ QUOTE_EVENT_TYPES = {
 EVENT_ACTION_HINTS: dict[str, dict[str, str]] = {
     "quote_price_updated": {"buyer": "confirm_price"},
     "quote_date_updated": {"buyer": "confirm_date"},
+    "artwork_changes_requested": {"buyer": "upload_artwork"},
+    "artwork_claim_created": {"manager": "review_artwork_claim"},
+    "artwork_uploaded": {"manager": "review_artwork"},
 }
 
 _ALLOWED_EXTRA_KEYS = {

@@ -285,7 +285,7 @@ def record_artwork_uploaded(managed_job: ManagedJob, *, actor=None) -> ManagedJo
         recipient_roles=("manager",),
         payload={"file_id": getattr(latest, "id", None), "file_name": getattr(latest, "original_filename", "")},
     )
-    from notifications.fanout import emit_event
+    from notifications.fanout import emit_event, resolve_actions
 
     emit_event(
         "artwork_uploaded",
@@ -293,6 +293,7 @@ def record_artwork_uploaded(managed_job: ManagedJob, *, actor=None) -> ManagedJo
         actor=actor,
         extra={"file_id": getattr(latest, "id", None), "cycle": f"file:{getattr(latest, 'id', None)}"},
     )
+    resolve_actions(managed_job, ["upload_artwork"], user=actor)
     return managed_job
 
 
@@ -326,7 +327,7 @@ def claim_artwork_with_manager(managed_job: ManagedJob, *, actor=None, note: str
         summary="Buyer states the artwork is already with the manager/printer.",
         metadata={"note": note or ""},
     )
-    from notifications.fanout import emit_event
+    from notifications.fanout import emit_event, resolve_actions
 
     emit_event(
         "artwork_claim_created",
@@ -334,6 +335,7 @@ def claim_artwork_with_manager(managed_job: ManagedJob, *, actor=None, note: str
         actor=actor,
         extra={"cycle": f"claim:{raw.get('claimed_at') or ''}"},
     )
+    resolve_actions(managed_job, ["upload_artwork"], user=actor)
     return managed_job
 
 

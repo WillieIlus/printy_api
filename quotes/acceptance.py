@@ -146,13 +146,18 @@ def accept_quote_for_payment(*, quote: Quote, accepted_by, payer_phone: str = ""
     quote_request.save(update_fields=["due_date", "updated_at"])
 
     payment = create_payment_for_quote(quote=quote, payer=accepted_by, payer_phone=payer_phone)
-    from notifications.fanout import emit_event
+    from notifications.fanout import emit_event, resolve_actions
 
     emit_event(
         "quote_accepted",
         quote_request=quote_request,
         actor=accepted_by,
         extra={"quote_id": quote.id, "cycle": f"accepted:{quote.id}:{quote.accepted_at or now}"},
+    )
+    resolve_actions(
+        quote,
+        ["review_quote", "confirm_price", "confirm_date", "pay_quote"],
+        user=accepted_by,
     )
     return quote, payment
 

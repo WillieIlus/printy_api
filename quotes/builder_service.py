@@ -141,13 +141,13 @@ def send_quote_request_item_to_shop(*, draft: QuoteRequest, item: QuoteItem, use
             },
         )
         if draft.shop.owner_id and draft.shop.owner_id != user.id:
-            notify(
-                recipient=draft.shop.owner,
-                notification_type=Notification.QUOTE_REQUEST_SUBMITTED,
-                message=f"New quote request #{single_request.id} from a client",
-                object_type="quote_request",
-                object_id=single_request.id,
+            from notifications.fanout import emit_event
+
+            emit_event(
+                "quote_request_submitted",
+                quote_request=single_request,
                 actor=user,
+                extra={"cycle": f"submitted:{single_request.id}"},
             )
         item.delete()
         draft.save(update_fields=["updated_at"])
