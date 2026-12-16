@@ -58,6 +58,16 @@ _STATUS_OWNER = {
 # manager owns the approval/forward step; once a claim is pending, the manager
 # owns the acceptance step too.
 def _active_assignment(job: ManagedJob):
+    cache = getattr(job, "_prefetched_objects_cache", None)
+    if isinstance(cache, dict) and "assignments" in cache:
+        active = [
+            row
+            for row in cache["assignments"]
+            if getattr(row, "reassigned_from_id", None) is None
+            and row.status
+            not in [JobAssignmentStatus.REJECTED, JobAssignmentStatus.CANCELLED]
+        ]
+        return max(active, key=lambda row: int(getattr(row, "id", 0) or 0)) if active else None
     return (
         job.assignments.filter(reassigned_from__isnull=True)
         .exclude(status__in=[JobAssignmentStatus.REJECTED, JobAssignmentStatus.CANCELLED])
@@ -66,12 +76,45 @@ def _active_assignment(job: ManagedJob):
     )
 
 
+def _artwork_workflow_state(job: ManagedJob) -> dict:
+    """Existing artwork workflow fields without adding a query or model."""
+    meta = getattr(job, "workflow_metadata", None)
+    raw = meta.get("artwork_workflow") if isinstance(meta, dict) else None
+    if not isinstance(raw, dict):
+        raw = {}
+    file_present = _artwork_file_present(job)
+    source = str(raw.get("source") or "").strip()
+    if source not in {"buyer_upload", "manager_holds"}:
+        source = "buyer_upload" if file_present else ""
+    review_state = str(raw.get("review_state") or "pending").strip().lower()
+    if review_state not in {"pending", "approved", "changes_requested"}:
+        review_state = "pending"
+    claim_state = str(raw.get("claim_state") or "none").strip().lower()
+    if claim_state not in {"none", "claimed", "accepted", "declined"}:
+        claim_state = "none"
+    return {
+        "source": source or None,
+        "claim_state": claim_state,
+        "review_state": review_state,
+        "file_present": file_present,
+        "raw": raw,
+    }
+
+
 def _status_owner(job: ManagedJob) -> str:
     status = getattr(job, "status", None)
     owner = _STATUS_OWNER.get(status, NONE)
     if status in (ManagedJobStatus.PAYMENT_CONFIRMED, ManagedJobStatus.ASSIGNED):
         if not _artwork_satisfied(job):
-            return BUYER  # buyer must upload or claim
+            # Law 7.2: manager owns the artwork step while a buyer claim or
+            # an uploaded file is awaiting their review; otherwise the buyer
+            # must upload/replace/claim the artwork.
+            artwork = _artwork_workflow_state(job)
+            if artwork["claim_state"] == "claimed":
+                return MANAGER
+            if artwork["file_present"] and artwork["review_state"] != "changes_requested":
+                return MANAGER
+            return BUYER
         confirmation_state = _artwork_confirmation_state(job)
         if confirmation_state in ("requested", "rejected"):
             return BUYER  # buyer must approve/re-upload
@@ -148,6 +191,13 @@ def _artwork_file_present(job: ManagedJob) -> bool:
     try:
         from jobs.choices import JobFileStatus, JobFileType
 
+        cache = getattr(job, "_prefetched_objects_cache", None)
+        if isinstance(cache, dict) and "job_files" in cache:
+            return any(
+                row.file_type in [JobFileType.ARTWORK, JobFileType.CUSTOMER_UPLOAD]
+                and row.status != JobFileStatus.REPLACED
+                for row in cache["job_files"]
+            )
         return job.job_files.filter(
             file_type__in=[JobFileType.ARTWORK, JobFileType.CUSTOMER_UPLOAD],
         ).exclude(status=JobFileStatus.REPLACED).exists()
@@ -167,20 +217,32 @@ def _next_action_key(stage_key: str, owner_role: str, job: ManagedJob, viewer_ro
             ManagedJobStatus.FINISHING,
         )
     ):
-        # printer_workflow.py is the authority for the printer's real stage.
-        # The assignment status says "accepted" for the whole run, so it cannot
-        # decide between artwork check, printing, finishing and QC on its own.
+        # printer_workflow.py is the authority for the printer's real stage
+        # and action. The assignment status says "accepted" for the whole run,
+        # so it cannot decide between artwork check, printing, finishing and
+        # QC on its own. The action field distinguishes "Start printing" from
+        # the in-progress "Printing done" step.
         printer_action = _printer_next_action(job)
         printer_stage = str(printer_action.get("stage_key") or "")
+        printer_step = str(printer_action.get("action") or "").lower()
         if printer_stage == "accept":
             return "accept_job"
         if printer_stage == "printing":
-            return "start_printing"
+            return "advance_production" if printer_step == "completed" else "start_printing"
+        if printer_stage.startswith("finishing:"):
+            return "advance_production"
         if printer_stage == "quality_check":
             return "pass_qc"
         if printer_stage == "ready_for_dispatch":
+            # Trace: the card's mark_dispatched action calls
+            # mark_managed_job_delivered (handover code optional/server-
+            # generated) and moves the job out of the printer's desk. The
+            # legacy assignment.advance path only marks this stage done and
+            # leaves dispatch to the manager; dispatch flow is unchanged.
             return "mark_dispatched"
-        if printer_stage:
+        if printer_stage == "artwork_check":
+            return "advance_production"
+        if printer_stage and printer_step != "none":
             return "advance_production"
         if stage_key in (ManagedJobStatus.IN_PRODUCTION, ManagedJobStatus.FINISHING):
             return "advance_production"
@@ -190,7 +252,9 @@ def _next_action_key(stage_key: str, owner_role: str, job: ManagedJob, viewer_ro
     if stage_key in (ManagedJobStatus.PAYMENT_CONFIRMED, ManagedJobStatus.ASSIGNED):
         if owner_role == BUYER:
             if not _artwork_satisfied_flag(job):
-                return "none" if _artwork_file_present(job) else "upload_artwork"
+                # Buyer ownership here means no file is awaiting manager
+                # review and no claim is pending: upload/replace is required.
+                return "upload_artwork"
             if _artwork_confirmation_state(job) == "requested":
                 return "approve_artwork"
             if _artwork_confirmation_state(job) == "rejected":
@@ -198,7 +262,14 @@ def _next_action_key(stage_key: str, owner_role: str, job: ManagedJob, viewer_ro
             return "none"
         if owner_role == MANAGER:
             if not _artwork_satisfied_flag(job):
-                return "review_artwork" if _artwork_file_present(job) else "none"
+                artwork = _artwork_workflow_state(job)
+                if artwork["claim_state"] == "claimed":
+                    # Accept/decline claim is a detail action; attention adds
+                    # the role-scoped reason for it.
+                    return "none"
+                if artwork["file_present"] and artwork["review_state"] != "changes_requested":
+                    return "review_artwork"
+                return "none"
             if _artwork_confirmation_state(job) in ("requested", "rejected"):
                 return "none"  # waiting on the buyer
             assignment = _active_assignment(job)
@@ -394,8 +465,12 @@ def resolve_next_step(job: ManagedJob, viewer_role: str) -> dict[str, Any]:
     completed = status == ManagedJobStatus.COMPLETED
     printer_action = _printer_next_action(job) if viewer_role == PRINTER else {}
     label = _next_action_label(key, status, viewer_role)
-    if key != "none" and printer_action.get("label"):
-        label = str(printer_action["label"])
+    if key != "none" and viewer_role == PRINTER:
+        if key == "mark_dispatched":
+            # The next physical step is dispatch, not just advancing a stage.
+            label = _next_action_label("mark_dispatched", status, viewer_role)
+        elif printer_action.get("label"):
+            label = str(printer_action["label"])
     headline = ("Your job is complete." if viewer_role == BUYER else "Job completed") if completed else label
     explanation = (
         "Payout released per the escrow rules."

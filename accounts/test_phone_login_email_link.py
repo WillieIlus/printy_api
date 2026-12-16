@@ -1,4 +1,4 @@
-﻿"""Phone sign-in resolves to the account's email identity when it can.
+"""Phone sign-in resolves to the account's email identity when it can.
 
 A phone captured during self-signup is never verified on its own. It may
 still identify an account whose email address is already trusted, so the

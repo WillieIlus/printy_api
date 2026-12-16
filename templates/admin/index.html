@@ -1,0 +1,104 @@
+{% extends "admin/base_site.html" %}
+{% load i18n static log printy_admin %}
+
+{% block bodyclass %}{{ block.super }} dashboard pi-dashboard-page{% endblock %}
+
+{% block content_title %}{% endblock %}
+{% block content_subtitle %}{% endblock %}
+
+{% block content %}
+<div id="content-main" class="pi-dashboard">
+  <div class="pi-dashboard-grid">
+    <div class="pi-dashboard-main">
+      <section class="pi-hero">
+        <div class="pi-hero-text">
+          <p class="pi-eyebrow">Printy operations</p>
+          <h1>{% firstof site_title "Printy Backend Admin" %}</h1>
+          <p class="pi-hero-sub">One workspace for accounts, printing partners, quotes, managed jobs, payments and platform configuration.</p>
+        </div>
+        <div class="pi-hero-badge" aria-hidden="true">
+          <img src="{% static 'printy_admin/img/printy-mark.svg' %}" alt="">
+        </div>
+      </section>
+
+      {% dashboard_sections app_list as sections %}
+      {% for section in sections %}
+        <section class="pi-card pi-section" aria-labelledby="section-{{ section.key }}">
+          <header class="pi-section-head">
+            <span class="pi-section-icon">{% icon section.icon %}</span>
+            <div class="pi-section-heading">
+              <h2 id="section-{{ section.key }}">{{ section.title }}</h2>
+              <p>{{ section.description }}</p>
+            </div>
+          </header>
+          <div class="pi-model-grid">
+            {% for app in section.apps %}
+              {% for model in app.models %}
+                {% include "admin/includes/model_card.html" with app=app model=model %}
+              {% endfor %}
+            {% endfor %}
+          </div>
+        </section>
+      {% empty %}
+        <div class="pi-empty pi-card">
+          <h2>No administration modules available</h2>
+          <p>{% translate "You don't have permission to view or edit anything." %}</p>
+        </div>
+      {% endfor %}
+    </div>
+
+    <aside class="pi-dashboard-aside">
+      <section class="pi-card pi-aside-card">
+        <header class="pi-aside-head">
+          <h2>{% translate 'Recent actions' %}</h2>
+          <span class="pi-muted">{% translate 'My actions' %}</span>
+        </header>
+        {% get_admin_log 8 as admin_log for_user user %}
+        {% if not admin_log %}
+          <div class="pi-empty pi-empty-sm">
+            <p>{% translate 'No recent activity yet.' %}</p>
+          </div>
+        {% else %}
+          <ul class="pi-timeline">
+            {% for entry in admin_log %}
+              <li class="pi-timeline-item">
+                <span class="pi-timeline-dot {% if entry.is_addition %}is-add{% elif entry.is_change %}is-change{% elif entry.is_deletion %}is-delete{% endif %}"></span>
+                <div class="pi-timeline-body">
+                  <div class="pi-timeline-text">
+                    {% if entry.is_deletion or not entry.get_admin_url %}
+                      <span>{{ entry.object_repr }}</span>
+                    {% else %}
+                      <a href="{{ entry.get_admin_url }}">{{ entry.object_repr }}</a>
+                    {% endif %}
+                  </div>
+                  <div class="pi-timeline-meta">
+                    <span class="pi-badge pi-badge-neutral">{% if entry.is_addition %}Added{% elif entry.is_change %}Changed{% elif entry.is_deletion %}Deleted{% else %}Updated{% endif %}</span>
+                    {% if entry.content_type %}<span>{{ entry.content_type.name|capfirst }}</span>{% endif %}
+                    <span>{{ entry.action_time|date:"M j, H:i" }}</span>
+                  </div>
+                </div>
+              </li>
+            {% endfor %}
+          </ul>
+        {% endif %}
+      </section>
+
+      <section class="pi-card pi-aside-card pi-account-card">
+        <span class="pi-avatar pi-avatar-lg" aria-hidden="true">{{ user.name|default:user.email|default:user.get_username|initials }}</span>
+        <div>
+          <p class="pi-account-name">{% firstof user.name user.get_full_name user.get_username %}</p>
+          <p class="pi-muted">{{ user.email }}</p>
+        </div>
+        <div class="pi-account-actions">
+          {% if perms.accounts.change_user and user.pk %}
+            <a href="{% url 'admin:accounts_user_change' user.pk %}" class="pi-btn pi-btn-sm pi-btn-soft">My profile</a>
+          {% endif %}
+          <a href="{% url 'admin:password_change' %}" class="pi-btn pi-btn-sm pi-btn-soft">Account security</a>
+        </div>
+      </section>
+    </aside>
+  </div>
+</div>
+{% endblock %}
+
+{% block sidebar %}{% endblock %}

@@ -259,7 +259,6 @@ def mark_payment_paid(
             from jobs.services.managed_job_creation import create_managed_job_from_payment
 
             managed_job = create_managed_job_from_payment(payment=payment)
-            _notify_payment_confirmed(payment, managed_job)
         return payment
 
     expected = _money(payment.expected_amount or payment.amount)
@@ -300,7 +299,8 @@ def mark_payment_paid(
             "receipt_number": payment.mpesa_receipt_number or "",
         },
     )
-    _notify_payment_confirmed(payment, managed_job)
+    # jobs.services.managed_job_creation.create_managed_job_from_payment emits
+    # the single payment_confirmed fan-out event.
     return payment
 
 

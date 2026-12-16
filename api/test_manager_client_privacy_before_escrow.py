@@ -74,6 +74,11 @@ class ManagerClientPrivacyBeforeEscrowTests(TestCase):
             name="Other Manager",
             capability_overrides={"can_source_jobs": True, "can_manage_clients": True},
         )
+        for manager in (self.manager, self.other_manager):
+            manager_profile, _ = UserProfile.objects.get_or_create(user=manager)
+            manager_profile.manager_verified = True
+            manager_profile.broker_profile_active = True
+            manager_profile.save(update_fields=["manager_verified", "broker_profile_active", "updated_at"])
         self.admin = User.objects.create_superuser(email="privacy-admin@example.test", password="pass")
         self.printer = User.objects.create_user(
             email="privacy-printer@example.test", password="pass", role=User.Role.PRODUCTION

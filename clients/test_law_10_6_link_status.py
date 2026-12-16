@@ -12,7 +12,7 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from accounts.models import User
+from accounts.models import User, UserProfile
 from quotes.models import QuoteRequest
 
 MANAGER_CREATE_URL = "/api/client-portal/manager/quote-requests/"
@@ -33,6 +33,11 @@ class LinkStatusTests(TestCase):
         self.manager2 = User.objects.create_user(
             email="m2@example.com", password="pw12345678", name="Manager Two", role=User.Role.PARTNER
         )
+        for manager in (self.manager, self.manager2):
+            profile, _ = UserProfile.objects.get_or_create(user=manager)
+            profile.manager_verified = True
+            profile.broker_profile_active = True
+            profile.save(update_fields=["manager_verified", "broker_profile_active", "updated_at"])
 
     def api(self, user=None):
         client = APIClient()

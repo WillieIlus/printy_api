@@ -7,12 +7,92 @@ from django.core.exceptions import ValidationError
 from django.shortcuts import render
 from django.urls import path
 from django.utils import timezone
+from django.utils.html import format_html
 
+from core.templatetags.printy_admin import badge_tone
 from jobs.audit_services import record_job_status_event
 from jobs.models import JobAssignment, JobFile, ManagedJob, ManagedJobPayout, JobStatusEvent
 from jobs.payment_services import initialize_settlement_for_managed_job
 from jobs.payout_services import release_managed_job_payouts
 from jobs.timing_services import record_lateness
+
+
+def _status_badge(value, label=None):
+    if value in (None, ""):
+        return "—"
+    text = label or value
+    return format_html(
+        '<span class="pi-badge pi-badge-{}">{}</span>', badge_tone(value), text
+    )
+
+
+class JobAssignmentInline(admin.TabularInline):
+    model = JobAssignment
+    extra = 0
+    fields = [
+        "assigned_shop",
+        "status",
+        "due_at",
+        "urgency_type",
+        "accepted_at",
+        "rejected_at",
+        "assignment_notes",
+    ]
+    show_change_link = True
+    verbose_name_plural = "Shop assignments"
+
+
+class JobFileInline(admin.TabularInline):
+    model = JobFile
+    extra = 0
+    fields = [
+        "file",
+        "original_filename",
+        "file_type",
+        "visibility",
+        "status",
+        "version",
+        "assignment",
+    ]
+    show_change_link = True
+    verbose_name_plural = "Job files"
+
+
+class JobStatusEventInline(admin.TabularInline):
+    model = JobStatusEvent
+    extra = 0
+    can_delete = False
+    fields = ["created_at", "event_type", "actor", "assignment", "job_file", "summary"]
+    readonly_fields = fields
+    show_change_link = True
+    verbose_name_plural = "Job status events"
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+class ManagedJobPayoutInline(admin.TabularInline):
+    model = ManagedJobPayout
+    extra = 0
+    fields = [
+        "recipient_role",
+        "recipient",
+        "amount",
+        "currency",
+        "status",
+        "disbursement_mode",
+        "transfer_reference",
+        "released_at",
+    ]
+    readonly_fields = ["released_at"]
+    show_change_link = True
+    verbose_name_plural = "Payouts"
 
 
 def _active_assignment(managed_job: ManagedJob) -> JobAssignment | None:
@@ -29,14 +109,21 @@ class ManagedJobAdmin(admin.ModelAdmin):
         "managed_reference",
         "title",
         "assigned_shop",
-        "status",
-        "payment_status",
-        "assignment_status",
+        "status_badge",
+        "payment_status_badge",
+        "assignment_status_badge",
         "payout_hold",
         "created_at",
     ]
     list_filter = ["status", "payment_status", "assignment_status", "payout_hold", "assigned_shop"]
-    search_fields = ["managed_reference", "title"]
+    search_fields = [
+        "managed_reference",
+        "title",
+        "client__email",
+        "broker__email",
+        "assigned_shop__name",
+    ]
+    list_select_related = ["assigned_shop", "client", "broker"]
     actions = ["release_payouts", "flag_late_sla_hold", "clear_payout_hold"]
     # Prompt 7: status and the delivery/handover trail move only through the
     # workflow services (buyer handover confirmation, dispute resolution), so
@@ -53,7 +140,129 @@ class ManagedJobAdmin(admin.ModelAdmin):
         "handover_confirmed_at",
         "handover_confirmed_by",
         "completion_method",
+        "created_at",
+        "updated_at",
     ]
+    inlines = [
+        JobAssignmentInline,
+        JobFileInline,
+        JobStatusEventInline,
+        ManagedJobPayoutInline,
+    ]
+    fieldsets = (
+        (
+            "Job overview",
+            {
+                "fields": (
+                    ("managed_reference", "title"),
+                    ("client", "broker"),
+                    "assigned_shop",
+                    "delivery_address",
+                )
+            },
+        ),
+        (
+            "Source records",
+            {
+                "fields": (
+                    ("source_quote_request", "source_quote"),
+                    ("source_production_order", "created_by"),
+                )
+            },
+        ),
+        (
+            "Workflow and status",
+            {
+                "fields": (
+                    ("payment_status", "assignment_status"),
+                    ("exception_status", "current_stage"),
+                    ("stage_owner", "operational_priority_level"),
+                    ("urgency_type", "fulfillment_mode"),
+                    ("topology_type", "speed_tier"),
+                )
+            },
+        ),
+        (
+            "Financials",
+            {
+                "fields": (
+                    ("client_total", "printy_fee"),
+                    ("broker_payout", "fee_waived"),
+                    "payout_hold",
+                    ("urgency_multiplier", "urgency_fee"),
+                    ("after_hours_fee", "rush_premium"),
+                    "rush_premium_status",
+                )
+            },
+        ),
+        (
+            "Delivery and deadlines",
+            {
+                "fields": (
+                    ("requested_deadline", "requested_delivery_time"),
+                    ("due_date", "due_date_acknowledged_at"),
+                    ("due_date_revision_count", "lateness_minutes"),
+                    ("is_late", "artwork_required"),
+                    "artwork_reminder_sent",
+                )
+            },
+        ),
+        (
+            "Operations flags and snapshots",
+            {
+                "classes": ("collapse",),
+                "fields": (
+                    ("dispute_open", "production_issue_flag"),
+                    ("delivery_issue_flag", "ops_review_required"),
+                    ("operational_snapshot", "workflow_metadata"),
+                    "relationship_snapshot",
+                ),
+            },
+        ),
+        (
+            "Lifecycle timestamps",
+            {
+                "classes": ("collapse",),
+                "fields": (
+                    ("accepted_at", "payment_confirmed_at"),
+                    ("dispatched_at", "dispatched_by"),
+                    ("assigned_at", "production_started_at"),
+                    ("ready_at", "disputed_at"),
+                    "cancelled_at",
+                ),
+            },
+        ),
+        (
+            "Protected workflow state (read-only)",
+            {
+                "classes": ("collapse",),
+                "description": (
+                    "Status and handover fields are managed by the workflow services only. "
+                    "They are shown here for reference."
+                ),
+                "fields": (
+                    "status",
+                    ("delivered_at", "completed_at"),
+                    ("handover_code_set_at", "handover_code_set_by"),
+                    ("handover_failed_attempts", "handover_confirmed_at"),
+                    ("handover_confirmed_by", "completion_method"),
+                    ("created_at", "updated_at"),
+                ),
+            },
+        ),
+    )
+
+    @admin.display(description="Status", ordering="status")
+    def status_badge(self, obj):
+        return _status_badge(obj.status, obj.get_status_display())
+
+    @admin.display(description="Payment", ordering="payment_status")
+    def payment_status_badge(self, obj):
+        return _status_badge(obj.payment_status, obj.get_payment_status_display())
+
+    @admin.display(description="Assignment", ordering="assignment_status")
+    def assignment_status_badge(self, obj):
+        return _status_badge(obj.assignment_status, obj.get_assignment_status_display())
 
     def get_urls(self):
         urls = super().get_urls()
@@ -207,8 +416,18 @@ class ManagedJobAdmin(admin.ModelAdmin):
 
 @admin.register(JobAssignment)
 class JobAssignmentAdmin(admin.ModelAdmin):
-    list_display = ["managed_job", "assigned_shop", "status", "due_at", "created_at"]
+    list_display = ["managed_job", "assigned_shop", "status_badge", "due_at", "created_at"]
     list_filter = ["status", "assigned_shop"]
+    search_fields = [
+        "managed_job__managed_reference",
+        "managed_job__title",
+        "assigned_shop__name",
+    ]
+    list_select_related = ["managed_job", "assigned_shop"]
+
+    @admin.display(description="Status", ordering="status")
+    def status_badge(self, obj):
+        return _status_badge(obj.status, obj.get_status_display())
 
 
 @admin.register(ManagedJobPayout)
@@ -246,11 +465,19 @@ class ManagedJobPayoutAdmin(admin.ModelAdmin):
 
 @admin.register(JobFile)
 class JobFileAdmin(admin.ModelAdmin):
-    list_display = ["managed_job", "original_filename", "file_type", "visibility", "status", "created_at"]
+    list_display = ["managed_job", "original_filename", "file_type", "visibility", "status_badge", "created_at"]
     list_filter = ["file_type", "visibility", "status"]
+    search_fields = ["managed_job__managed_reference", "original_filename"]
+    list_select_related = ["managed_job"]
+
+    @admin.display(description="Status", ordering="status")
+    def status_badge(self, obj):
+        return _status_badge(obj.status, obj.get_status_display())
 
 
 @admin.register(JobStatusEvent)
 class JobStatusEventAdmin(admin.ModelAdmin):
     list_display = ["managed_job", "event_type", "actor", "created_at"]
     list_filter = ["event_type"]
+    search_fields = ["managed_job__managed_reference", "event_type", "summary"]
+    list_select_related = ["managed_job", "actor"]

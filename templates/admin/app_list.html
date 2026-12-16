@@ -1,0 +1,78 @@
+{% load i18n printy_admin %}
+{% if app_list %}
+  {% if show_changelinks %}
+    <div class="pi-app-cards">
+      {% for app in app_list %}
+        <section class="pi-card pi-app-section app-{{ app.app_label }}">
+          <header class="pi-section-head">
+            <span class="pi-section-icon">{% app_icon app.app_label %}</span>
+            <div>
+              <h2>{{ app.app_label|app_display_name|default:app.name }}</h2>
+            </div>
+          </header>
+          <div class="pi-model-grid">
+            {% for model in app.models %}
+              <article class="pi-model-card{% if model.admin_url in request.path %} is-current{% endif %}">
+                <div class="pi-model-head">
+                  <span class="pi-model-icon">{% model_icon app.app_label model.object_name|lower %}</span>
+                  <h3>
+                    {% if model.admin_url %}
+                      <a href="{{ model.admin_url }}">{{ model.name }}</a>
+                    {% else %}
+                      {{ model.name }}
+                    {% endif %}
+                  </h3>
+                </div>
+                <div class="pi-model-actions">
+                  {% if model.add_url %}
+                    <a href="{{ model.add_url }}" class="pi-btn pi-btn-sm pi-btn-primary">{% translate 'Add' %}</a>
+                  {% endif %}
+                  {% if model.admin_url %}
+                    <a href="{{ model.admin_url }}" class="pi-btn pi-btn-sm pi-btn-ghost">{% if model.view_only %}{% translate 'View' %}{% else %}{% translate 'Manage' %}{% endif %}</a>
+                  {% endif %}
+                </div>
+              </article>
+            {% endfor %}
+          </div>
+        </section>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="pi-nav-apps">
+      {% for app in app_list %}
+        {% if app.models %}
+          <details class="pi-nav-app{% if app.app_url in request.path %} is-current{% endif %}" data-nav-app="{{ app.app_label }}"{% if app.app_url in request.path %} open{% endif %}>
+            <summary class="pi-nav-app-summary">
+              <span class="pi-nav-app-icon">{% app_icon app.app_label %}</span>
+              <span class="pi-nav-app-name">{{ app.app_label|app_display_name|default:app.name }}</span>
+              <span class="pi-nav-chevron" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M6 9l6 6 6-6"/></svg>
+              </span>
+            </summary>
+            <ul class="pi-nav-models">
+              {% for model in app.models %}
+                <li>
+                  {% if model.admin_url %}
+                    <a href="{{ model.admin_url }}" class="pi-nav-link{% if model.admin_url in request.path %} is-active{% endif %}" data-nav-link="{{ model.name|lower }}"{% if model.admin_url in request.path %} aria-current="page"{% endif %}>
+                      {% model_icon app.app_label model.object_name|lower "pi-icon pi-nav-model-icon" %}
+                      <span>{{ model.name }}</span>
+                    </a>
+                  {% else %}
+                    <span class="pi-nav-link is-disabled">
+                      {% model_icon app.app_label model.object_name|lower "pi-icon pi-nav-model-icon" %}
+                      <span>{{ model.name }}</span>
+                    </span>
+                  {% endif %}
+                </li>
+              {% endfor %}
+            </ul>
+          </details>
+        {% endif %}
+      {% endfor %}
+    </div>
+  {% endif %}
+{% else %}
+  <div class="pi-empty">
+    <p>{% translate "You don't have permission to view or edit anything." %}</p>
+  </div>
+{% endif %}

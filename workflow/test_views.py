@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from accounts.models import User
@@ -371,6 +371,7 @@ class WorkflowNudgeTransitionTest(TestCase):
         self.assertEqual(j.feed[0]["who"], "Test User")
 
 
+@override_settings(DEBUG=True)
 class WorkflowBrowsableApiTest(TestCase):
     def setUp(self):
         self.client_obj = _staff_client()

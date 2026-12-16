@@ -193,5 +193,12 @@ def expire_quote(*, quote, now=None, notify_manager: bool = True) -> bool:
                 send_email_copy=bool(getattr(recipient, "email", "")),
                 create_failure_notice=True,
             )
+    from notifications.fanout import emit_event
 
+    emit_event(
+        "quote_expired",
+        quote_request=quote.quote_request,
+        actor=None,
+        extra={"quote_id": quote.id, "cycle": f"expired:{quote.id}:{quote.updated_at.isoformat() if quote.updated_at else ''}"},
+    )
     return True

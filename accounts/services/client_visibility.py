@@ -78,18 +78,23 @@ def manager_can_see_client_identity(
         if job_client is None and client_user is None and quote_request is not None:
             job_client = client_user_for_quote_request(quote_request)
         client_user = client_user or job_client
-        if is_paid_job(job):
+        if is_paid_job(job) and getattr(job, "broker_id", None) in (None, manager_id):
             return True
 
     if quote_request is not None:
         if client_user is None:
             client_user = client_user_for_quote_request(quote_request)
-        # A linked job this client paid into escrow with this manager as broker.
+        # Knockout (Fix 2): entitlement for a quote request requires a paid job
+        # linked to THIS request with this manager as broker. A past paid job on
+        # a different request must not unlock a brand-new unpaid request.
         try:
-            if quote_request.managed_jobs.filter(
+            paid_jobs = quote_request.managed_jobs.filter(
                 broker_id=manager_id,
                 payment_status__in=PAID_PAYMENT_STATUSES,
-            ).exists():
+            )
+            if client_user is not None and getattr(client_user, "pk", None):
+                paid_jobs = paid_jobs.filter(client_id=client_user.pk)
+            if paid_jobs.exists():
                 return True
         except Exception:  # pragma: no cover - unsaved/mock requests in unit reads
             pass
@@ -100,19 +105,11 @@ def manager_can_see_client_identity(
             return True
 
     if client_user is not None:
+        # LAW 39 exception only: the manager's own originated client stays
+        # visible. Generic paid-job history between the pair is NOT entitlement
+        # for a new unpaid quote request or the client list (law 37-38, 41).
         if origin_manager_id_for_client(client_user) == manager_id:
             return True
-        try:
-            from jobs.models import ManagedJob
-
-            if ManagedJob.objects.filter(
-                client_id=client_user.pk,
-                broker_id=manager_id,
-                payment_status__in=PAID_PAYMENT_STATUSES,
-            ).exists():
-                return True
-        except Exception:  # pragma: no cover - read must never fail on this check
-            pass
     return False
 
 

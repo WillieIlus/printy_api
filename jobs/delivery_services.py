@@ -143,7 +143,15 @@ def mark_managed_job_delivered(*, managed_job: ManagedJob, actor=None, note: str
         recipient_roles=("buyer",),
         payload={"status": managed_job.status, "delivered_at": managed_job.delivered_at.isoformat()},
     )
-    notify_managed_job_recipients(managed_job=managed_job, actor=actor, message=_delivery_message(managed_job))
+    from notifications.fanout import emit_event, resolve_actions
+
+    emit_event(
+        "delivered",
+        managed_job=managed_job,
+        actor=actor,
+        extra={"cycle": f"delivered:{managed_job.handover_code or ''}:{managed_job.delivered_at.isoformat() if managed_job.delivered_at else ''}"},
+    )
+    resolve_actions(managed_job, ["coordinate_delivery", "mark_dispatched"], user=actor)
     return managed_job
 
 
@@ -245,8 +253,7 @@ def _complete_after_handover(*, managed_job: ManagedJob, actor, note: str) -> No
             "completion_method": managed_job.completion_method,
         },
     )
-    notify_managed_job_recipients(
-        managed_job=managed_job,
-        actor=actor,
-        message=_completion_message(managed_job, confirmed_by_label="client"),
-    )
+    from notifications.fanout import emit_event, resolve_actions
+
+    emit_event("completed", managed_job=managed_job, actor=actor)
+    resolve_actions(managed_job, ["confirm_delivery"], user=actor)

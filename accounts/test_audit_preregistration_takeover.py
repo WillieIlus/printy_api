@@ -1,4 +1,4 @@
-﻿"""Audit #4b: pre-registration account takeover.
+"""Audit #4b: pre-registration account takeover.
 
 The attack: someone registers a local account for an address they do not own
 (``victim@example.com``, password known to them). The account stays

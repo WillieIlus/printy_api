@@ -122,6 +122,17 @@ def _settle_managed_job(payment: MpesaPayment) -> None:
             actor=payment.user,
         )
 
+    # Existing legacy notices remain for legacy MpesaPayment rows; the 1.3
+    # structured fan-out writes the matrix notification once.
+    from notifications.fanout import emit_event
+
+    emit_event(
+        "payment_confirmed",
+        managed_job=managed_job,
+        actor=None,
+        extra={"cycle": f"mpesa:{payment.id}"},
+    )
+
     if not managed_job.events.filter(
         event_type=EVENT_PAYMENT_CONFIRMED, metadata__payment_id=payment.id
     ).exists():

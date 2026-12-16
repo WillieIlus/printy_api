@@ -70,6 +70,9 @@ class ManagerAssignmentAlertTests(TestCase):
             name="Alert Manager",
         )
         profile, _ = UserProfile.objects.get_or_create(user=manager)
+        profile.manager_verified = True
+        profile.broker_profile_active = True
+        profile.save(update_fields=["manager_verified", "broker_profile_active", "updated_at"])
         if phone:
             set_profile_phone(manager, phone)
         if system:

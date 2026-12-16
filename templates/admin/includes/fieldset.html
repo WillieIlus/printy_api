@@ -1,0 +1,79 @@
+<fieldset class="module aligned {{ fieldset.classes }} pi-fieldset"{% if fieldset.name %} aria-labelledby="{{ prefix }}-{{ id_prefix}}-{{ id_suffix }}-heading"{% endif %}>
+  {% if fieldset.name %}
+    <details class="pi-fieldset-details"{% if not fieldset.is_collapsible %} open{% endif %}>
+      <summary class="pi-fieldset-summary">
+        <h{{ heading_level|default:2 }} id="{{ prefix }}-{{ id_prefix}}-{{ id_suffix }}-heading" class="fieldset-heading">{{ fieldset.name }}</h{{ heading_level|default:2 }}>
+        <span class="pi-fieldset-chevron" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M6 9l6 6 6-6"/></svg>
+        </span>
+      </summary>
+      <div class="pi-fieldset-body">
+      {% if fieldset.description %}
+        <div class="description pi-fieldset-desc">{{ fieldset.description|safe }}</div>
+      {% endif %}
+      {% for line in fieldset %}
+        <div class="form-row pi-form-row{% if line.fields|length == 1 and line.errors %} errors{% endif %}{% if not line.has_visible_field %} hidden{% endif %}{% for field in line %}{% if field.field.name %} field-{{ field.field.name }}{% endif %}{% endfor %}">
+          {% if line.fields|length == 1 %}{{ line.errors }}{% else %}<div class="flex-container form-multiline pi-field-row">{% endif %}
+          {% for field in line %}
+            <div class="pi-field-cell">
+              {% if not line.fields|length == 1 and not field.is_readonly %}{{ field.errors }}{% endif %}
+              <div class="flex-container{% if not line.fields|length == 1 %} fieldBox{% if field.field.name %} field-{{ field.field.name }}{% endif %}{% if not field.is_readonly and field.errors %} errors{% endif %}{% if field.field.is_hidden %} hidden{% endif %}{% endif %}{% if field.is_checkbox %} checkbox-row{% endif %}">
+                {% if field.is_checkbox %}
+                  <label class="pi-checkbox-label">{{ field.field }}<span>{{ field.label_tag }}</span></label>
+                {% else %}
+                  {{ field.label_tag }}
+                  {% if field.is_readonly %}
+                    <div class="readonly pi-readonly">{{ field.contents }}</div>
+                  {% else %}
+                    {{ field.field }}
+                  {% endif %}
+                {% endif %}
+              </div>
+              {% if field.field.help_text %}
+                <div class="help pi-help{% if field.field.is_hidden %} hidden{% endif %}"{% if field.field.id_for_label %} id="{{ field.field.id_for_label }}_helptext"{% endif %}>
+                  <div>{{ field.field.help_text|safe }}</div>
+                </div>
+              {% endif %}
+            </div>
+          {% endfor %}
+          {% if not line.fields|length == 1 %}</div>{% endif %}
+        </div>
+      {% endfor %}
+      </div>
+    </details>
+  {% else %}
+    <div class="pi-fieldset-body pi-fieldset-body-bare">
+      {% if fieldset.description %}
+        <div class="description pi-fieldset-desc">{{ fieldset.description|safe }}</div>
+      {% endif %}
+      {% for line in fieldset %}
+        <div class="form-row pi-form-row{% if line.fields|length == 1 and line.errors %} errors{% endif %}{% if not line.has_visible_field %} hidden{% endif %}{% for field in line %}{% if field.field.name %} field-{{ field.field.name }}{% endif %}{% endfor %}">
+          {% if line.fields|length == 1 %}{{ line.errors }}{% else %}<div class="flex-container form-multiline pi-field-row">{% endif %}
+          {% for field in line %}
+            <div class="pi-field-cell">
+              {% if not line.fields|length == 1 and not field.is_readonly %}{{ field.errors }}{% endif %}
+              <div class="flex-container{% if not line.fields|length == 1 %} fieldBox{% if field.field.name %} field-{{ field.field.name }}{% endif %}{% if not field.is_readonly and field.errors %} errors{% endif %}{% if field.field.is_hidden %} hidden{% endif %}{% endif %}{% if field.is_checkbox %} checkbox-row{% endif %}">
+                {% if field.is_checkbox %}
+                  <label class="pi-checkbox-label">{{ field.field }}<span>{{ field.label_tag }}</span></label>
+                {% else %}
+                  {{ field.label_tag }}
+                  {% if field.is_readonly %}
+                    <div class="readonly pi-readonly">{{ field.contents }}</div>
+                  {% else %}
+                    {{ field.field }}
+                  {% endif %}
+                {% endif %}
+              </div>
+              {% if field.field.help_text %}
+                <div class="help pi-help{% if field.field.is_hidden %} hidden{% endif %}"{% if field.field.id_for_label %} id="{{ field.field.id_for_label }}_helptext"{% endif %}>
+                  <div>{{ field.field.help_text|safe }}</div>
+                </div>
+              {% endif %}
+            </div>
+          {% endfor %}
+          {% if not line.fields|length == 1 %}</div>{% endif %}
+        </div>
+      {% endfor %}
+    </div>
+  {% endif %}
+</fieldset>

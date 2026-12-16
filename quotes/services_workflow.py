@@ -158,6 +158,12 @@ def resolve_assigned_manager(candidate):
     ):
         raise ValueError("Selected manager is not eligible to manage client requests.")
 
+    if not is_system_account(manager):
+        from api.permissions import is_verified_active_manager
+
+        if not is_verified_active_manager(manager):
+            raise ValueError("Selected manager is not verified yet.")
+
     return manager
 
 
@@ -823,13 +829,13 @@ def send_calculator_draft_to_shops(*, draft: CalculatorDraft, shops: list[Shop],
                     claimed_by=draft.user,
                 )
             if assigned_manager and assigned_manager.id != draft.user.id:
-                notify_quote_event(
-                    recipient=assigned_manager,
-                    notification_type=Notification.QUOTE_REQUEST_SUBMITTED,
-                    message=f"New client intake request #{quote_request.id} has been assigned to you.",
-                    object_type="quote_request",
-                    object_id=quote_request.id,
+                from notifications.fanout import emit_event
+
+                emit_event(
+                    "quote_request_submitted",
+                    quote_request=quote_request,
                     actor=draft.user,
+                    extra={"cycle": f"submitted:{quote_request.id}"},
                 )
                 # LAW 42-44: Printy also emails (EmailOutbox) + SMSes the
                 # assigned manager the job summary and their desk link.
@@ -932,13 +938,22 @@ def send_calculator_draft_to_shops(*, draft: CalculatorDraft, shops: list[Shop],
                 metadata={"status": QuoteStatus.SUBMITTED, "source": "calculator_draft_send"},
             )
             if shop.owner_id and shop.owner_id != draft.user.id:
-                notify_quote_event(
-                    recipient=shop.owner,
-                    notification_type=Notification.QUOTE_REQUEST_SUBMITTED,
-                    message=f"New quote request #{quote_request.id} from a client.",
-                    object_type="quote_request",
-                    object_id=quote_request.id,
+                from notifications.fanout import emit_event
+
+                emit_event(
+                    "quote_request_submitted",
+                    quote_request=quote_request,
                     actor=draft.user,
+                    extra={"cycle": f"submitted:{quote_request.id}"},
+                )
+            elif assigned_manager and assigned_manager.id != draft.user.id:
+                from notifications.fanout import emit_event
+
+                emit_event(
+                    "quote_request_submitted",
+                    quote_request=quote_request,
+                    actor=draft.user,
+                    extra={"cycle": f"submitted:{quote_request.id}"},
                 )
             if assigned_manager is not None:
                 # LAW 42-44: email + SMS to the assigned manager, if any.
@@ -1159,6 +1174,17 @@ def create_quote_response(*, quote_request: QuoteRequest, shop, user, status: st
             body=note or "You sent a quote from Printy.",
             metadata={"status": quote_request.status, "quote_status": status, "total": str(total or "")},
         )
+        from notifications.fanout import emit_event
+
+        emit_event(
+            "quote_revised" if status in {QuoteOfferStatus.REVISED, QuoteOfferStatus.MODIFIED} else "quote_sent",
+            quote_request=quote_request,
+            actor=user,
+            extra={
+                "quote_id": response.id,
+                "cycle": f"quote:{response.id}:{status}:{response.updated_at.isoformat() if response.updated_at else ''}",
+            },
+        )
     return response
 
 
@@ -1174,6 +1200,7 @@ def update_quote_response(
     turnaround_hours=None,
 ) -> Quote:
     _assert_response_transition(response.status, status)
+    previous_status = response.status
 
     response.status = status
     if response_snapshot is not None:
@@ -1261,5 +1288,16 @@ def update_quote_response(
             subject="Quote sent to your client",
             body=response.note or "You updated a quote in Printy.",
             metadata={"status": quote_request.status, "quote_status": status, "total": str(response.total or "")},
+        )
+        from notifications.fanout import emit_event
+
+        emit_event(
+            "quote_sent" if previous_status == QuoteOfferStatus.PENDING else "quote_revised",
+            quote_request=quote_request,
+            actor=response.created_by,
+            extra={
+                "quote_id": response.id,
+                "cycle": f"quote:{response.id}:{status}:{response.updated_at.isoformat() if response.updated_at else ''}",
+            },
         )
     return response

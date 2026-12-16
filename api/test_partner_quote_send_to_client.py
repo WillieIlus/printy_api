@@ -8,7 +8,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from accounts.models import User
+from accounts.models import User, UserProfile
 from pricing.models import QuantityPricingTier, ShopSpeedTierOptIn, SpeedTier
 from quotes.choices import QuoteOfferStatus, QuoteStatus
 from payments.models import Payment
@@ -27,6 +27,10 @@ class PartnerQuoteSendToClientTestCase(TestCase):
             role="broker",
             partner_profile_enabled=True,
             name="Send Quote Partner",
+        )
+        UserProfile.objects.update_or_create(
+            user=self.partner,
+            defaults={"manager_verified": True, "broker_profile_active": True},
         )
         self.end_client = User.objects.create_user(
             email="send-quote-client@test.com",

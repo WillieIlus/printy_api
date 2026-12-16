@@ -1,0 +1,140 @@
+{% load i18n admin_urls printy_admin %}
+<div class="js-inline-admin-formset inline-group pi-inline-group pi-items-group"
+     id="{{ inline_admin_formset.formset.prefix }}-group"
+     data-inline-type="stacked"
+     data-inline-formset="{{ inline_admin_formset.inline_formset_data }}">
+  <div class="stacked pi-inline-card pi-items-card">
+    <fieldset class="module {{ inline_admin_formset.classes }} pi-inline-fieldset" aria-labelledby="{{ inline_admin_formset.formset.prefix }}-heading">
+      <div class="pi-inline-head">
+        <div>
+          <h2 id="{{ inline_admin_formset.formset.prefix }}-heading" class="inline-heading">Quote items</h2>
+          <p class="pi-inline-hint">Manage requested products, print specifications and their finishing options.</p>
+        </div>
+      </div>
+      {{ inline_admin_formset.formset.management_form }}
+      {{ inline_admin_formset.formset.non_form_errors }}
+
+      {% for inline_admin_form in inline_admin_formset %}
+        {% with nested=inline_admin_formset.printy_nested_formsets|nested_at:forloop.counter0 %}
+        <div class="inline-related pi-item-card{% if inline_admin_form.original or inline_admin_form.show_url %} has_original{% endif %}{% if forloop.last and inline_admin_formset.has_add_permission %} empty-form last-related{% endif %}"
+             id="{{ inline_admin_formset.formset.prefix }}-{% if forloop.last and inline_admin_formset.has_add_permission %}empty{% else %}{{ forloop.counter0 }}{% endif %}">
+          <div class="pi-item-head">
+            <h3 class="pi-item-title">
+              <span class="pi-item-badge">#{{ forloop.counter }}</span>
+              <span class="inline_label">{% if inline_admin_form.original %}{{ inline_admin_form.original }}{% if inline_admin_form.model_admin.show_change_link and inline_admin_form.model_admin.has_registered_model %} <a href="{% url inline_admin_form.model_admin.opts|admin_urlname:'change' inline_admin_form.original.pk|admin_urlquote %}" class="{{ inline_admin_formset.has_change_permission|yesno:'inlinechangelink,inlineviewlink' }}">{% if inline_admin_formset.has_change_permission %}{% translate "Open" %}{% else %}{% translate "View" %}{% endif %}</a>{% endif %}{% else %}New item{% endif %}</span>
+            </h3>
+            {% if inline_admin_form.show_url %}<a href="{{ inline_admin_form.absolute_url }}">{% translate "View on site" %}</a>{% endif %}
+            {% if inline_admin_formset.formset.can_delete and inline_admin_formset.has_delete_permission and inline_admin_form.original %}
+              <span class="delete pi-item-delete">{{ inline_admin_form.deletion_field.field }} {{ inline_admin_form.deletion_field.label_tag }}</span>
+            {% endif %}
+            {% if inline_admin_form.needs_explicit_pk_field %}{{ inline_admin_form.pk_field.field }}{% endif %}
+            {% if inline_admin_form.fk_field %}{{ inline_admin_form.fk_field.field }}{% endif %}
+          </div>
+          {% if inline_admin_form.form.non_field_errors %}<div class="pi-alert pi-alert-danger">{{ inline_admin_form.form.non_field_errors }}</div>{% endif %}
+
+          <div class="pi-item-grid">
+            {% for fieldset in inline_admin_form %}
+              {% for line in fieldset %}
+                {% for field in line %}
+                  <div class="pi-item-field{% if field.field.name %} field-{{ field.field.name }}{% endif %}{% if field.is_readonly %} is-readonly{% endif %}{% if field.field.is_hidden %} hidden{% endif %}">
+                    {% if not field.is_readonly %}{{ field.errors }}{% endif %}
+                    {% if field.is_checkbox %}
+                      <label class="pi-checkbox-label">{{ field.field }}<span>{{ field.label_tag }}</span></label>
+                    {% else %}
+                      {{ field.label_tag }}
+                      {% if field.is_readonly %}
+                        <div class="readonly pi-readonly">{{ field.contents }}</div>
+                      {% else %}
+                        {{ field.field }}
+                      {% endif %}
+                    {% endif %}
+                    {% if field.field.help_text %}<div class="help pi-help">{{ field.field.help_text|safe }}</div>{% endif %}
+                  </div>
+                {% endfor %}
+              {% endfor %}
+            {% endfor %}
+          </div>
+
+          {% if nested %}
+            <div class="pi-nested" data-nested>
+              <div class="pi-nested-head">
+                <div>
+                  <h4 class="pi-nested-title">Finishings</h4>
+                  <p class="pi-nested-hint">Finishing options applied to this quote item.</p>
+                </div>
+                {% if inline_admin_formset.printy_nested_can_add %}
+                  <button type="button" class="pi-btn pi-btn-sm pi-btn-soft pi-nested-add" data-nested-add>+ Add finishing</button>
+                {% endif %}
+              </div>
+              {{ nested.management_form }}
+              {{ nested.non_form_errors }}
+              <div class="pi-table-wrap">
+                <table class="pi-table pi-nested-table">
+                  <thead>
+                    <tr>
+                      <th>Finishing rate</th>
+                      <th>Apply to sides</th>
+                      <th>Coverage qty</th>
+                      <th>Price override</th>
+                      <th class="pi-nested-action-col"></th>
+                    </tr>
+                  </thead>
+                  <tbody data-nested-rows>
+                    {% for form in nested.forms %}
+                      <tr class="pi-nested-row{% if form.errors %} has-errors{% endif %}" data-nested-row>
+                        {% if form.non_field_errors %}
+                          <td colspan="5">{{ form.non_field_errors }}</td>
+                        {% endif %}
+                        {% for field in form %}
+                          {% if not field.is_hidden and field.name != "DELETE" %}
+                            <td class="{% if field.name %}field-{{ field.name }}{% endif %}">
+                              {{ field.errors }}
+                              {% if inline_admin_formset.printy_nested_can_change %}
+                                {{ field }}
+                              {% else %}
+                                <span class="pi-readonly">{{ field.value|default_if_none:"—" }}</span>
+                              {% endif %}
+                            </td>
+                          {% endif %}
+                        {% endfor %}
+                        <td class="pi-nested-delete">
+                          {% for hidden in form %}{% if hidden.is_hidden %}{{ hidden }}{% endif %}{% endfor %}
+                          {% if inline_admin_formset.printy_nested_can_delete %}
+                            <span class="pi-delete-toggle">{{ form.DELETE }}</span>
+                            <button type="button" class="pi-btn pi-btn-sm pi-btn-danger-soft pi-nested-remove" data-nested-remove>Remove</button>
+                          {% endif %}
+                        </td>
+                      </tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+              {% if inline_admin_formset.printy_nested_can_add %}
+                <template class="pi-nested-empty">
+                  <tr class="pi-nested-row" data-nested-row>
+                    {% for field in nested.empty_form %}
+                      {% if not field.is_hidden and field.name != "DELETE" %}
+                        <td class="{% if field.name %}field-{{ field.name }}{% endif %}">
+                          {{ field }}
+                        </td>
+                      {% endif %}
+                    {% endfor %}
+                    <td class="pi-nested-delete">
+                      {% for hidden in nested.empty_form %}{% if hidden.is_hidden %}{{ hidden }}{% endif %}{% endfor %}
+                      {% if inline_admin_formset.printy_nested_can_delete %}
+                        <span class="pi-delete-toggle">{{ nested.empty_form.DELETE }}</span>
+                        <button type="button" class="pi-btn pi-btn-sm pi-btn-danger-soft pi-nested-remove" data-nested-remove>Remove</button>
+                      {% endif %}
+                    </td>
+                  </tr>
+                </template>
+              {% endif %}
+              <p class="pi-nested-empty-note"{% if nested.forms %} hidden{% endif %}>No finishings added yet.</p>
+            </div>
+          {% endif %}
+        </div>
+        {% endwith %}
+      {% endfor %}
+    </fieldset>
+  </div>
+</div>

@@ -183,6 +183,15 @@ def accept_assignment(*, assignment: JobAssignment, actor=None, note: str = "") 
         note=note,
     )
     _notify_progress(assignment=assignment, actor=actor, message=f"{assignment.managed_job.managed_reference or 'Managed job'} was accepted by production.")
+    from notifications.fanout import emit_event, resolve_actions
+
+    emit_event(
+        "printer_accepted",
+        managed_job=assignment.managed_job,
+        actor=actor,
+        extra={"assignment_id": assignment.id, "cycle": f"accept:{assignment.id}"},
+    )
+    resolve_actions(assignment.managed_job, ["accept_job"], user=actor)
     return assignment
 
 
@@ -211,6 +220,15 @@ def reject_assignment(*, assignment: JobAssignment, actor=None, note: str = "") 
     managed_job.dispatched_by = None
     managed_job.assigned_shop = None
     managed_job.save(update_fields=["dispatched_at", "dispatched_by", "assigned_shop", "updated_at"])
+    from notifications.fanout import emit_event, resolve_actions
+
+    emit_event(
+        "printer_rejected",
+        managed_job=managed_job,
+        actor=actor,
+        extra={"assignment_id": assignment.id, "cycle": f"reject:{assignment.id}"},
+    )
+    resolve_actions(managed_job, ["accept_job"], user=actor)
     return assignment
 
 
@@ -228,7 +246,15 @@ def mark_assignment_in_production(*, assignment: JobAssignment, actor=None, note
         summary="Assignment moved into production.",
         note=note,
     )
-    _notify_progress(assignment=assignment, actor=actor, message=f"{assignment.managed_job.managed_reference or 'Managed job'} moved into printing.")
+    from notifications.fanout import emit_event, resolve_actions
+
+    emit_event(
+        "printing_started",
+        managed_job=assignment.managed_job,
+        actor=actor,
+        extra={"assignment_id": assignment.id, "cycle": f"inprod:{assignment.id}"},
+    )
+    resolve_actions(assignment.managed_job, ["start_printing", "advance_production"], user=actor)
     return assignment
 
 
@@ -270,7 +296,15 @@ def mark_assignment_ready(*, assignment: JobAssignment, actor=None, note: str = 
         summary="Assignment marked ready.",
         note=note,
     )
-    _notify_progress(assignment=assignment, actor=actor, message=f"{assignment.managed_job.managed_reference or 'Managed job'} is ready for collection.")
+    from notifications.fanout import emit_event, resolve_actions
+
+    emit_event(
+        "ready",
+        managed_job=assignment.managed_job,
+        actor=actor,
+        extra={"assignment_id": assignment.id, "cycle": f"ready:{assignment.id}"},
+    )
+    resolve_actions(assignment.managed_job, ["mark_dispatched"], user=actor)
     return assignment
 
 
@@ -297,7 +331,8 @@ def mark_assignment_completed(*, assignment: JobAssignment, actor=None, note: st
     )
     managed_job = assignment.managed_job
     initialize_settlement_for_managed_job(managed_job=managed_job)
-    _notify_progress(assignment=assignment, actor=actor, message=f"{managed_job.managed_reference or 'Managed job'} is marked completed.")
+    # Completion fan-out is emitted once by delivery_services after the job is
+    # fully completed (this helper only closes an already-completed job).
     return assignment
 
 
@@ -322,13 +357,12 @@ def report_assignment_issue(*, assignment: JobAssignment, actor=None, note: str 
         summary="Production issue reported.",
         metadata={"note": note, "status": assignment.status},
     )
-    if managed_job.created_by and getattr(managed_job.created_by, "id", None) != getattr(actor, "id", None):
-        notify_quote_event(
-            recipient=managed_job.created_by,
-            notification_type=Notification.JOB_STATUS_UPDATED,
-            message=f"{managed_job.managed_reference or 'Managed job'} has a reported production issue.",
-            object_type="managed_job",
-            object_id=managed_job.id,
-            actor=actor,
-        )
+    from notifications.fanout import emit_event
+
+    emit_event(
+        "issue_reported",
+        managed_job=managed_job,
+        actor=actor,
+        extra={"assignment_id": assignment.id, "cycle": f"issue:{assignment.id}:{timezone.now().isoformat()}"},
+    )
     return assignment

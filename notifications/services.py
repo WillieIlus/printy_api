@@ -70,6 +70,11 @@ def notify(
     send_email_notification=False,
     email_subject="",
     email_message="",
+    role=None,
+    managed_job=None,
+    quote_request=None,
+    action_key="",
+    resolved_at=None,
 ):
     """Create (or return) an in-app notification.
 
@@ -107,6 +112,11 @@ def notify(
         "template_key": template_key,
         "params": params or {},
         "priority": priority,
+        "role": role,
+        "managed_job": managed_job,
+        "quote_request": quote_request,
+        "action_key": action_key or "",
+        "resolved_at": resolved_at,
     }
 
     if key:
@@ -123,6 +133,7 @@ def notify(
         )
         created = True
 
+    notification._created = created
     if created and send_email_notification and getattr(recipient, "email", ""):
         # Audit #8: notify() is called from inside @transaction.atomic
         # services (e.g. payments.services.mark_payment_paid). Sending SMTP

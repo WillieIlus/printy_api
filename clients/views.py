@@ -23,6 +23,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.services.phone import normalize_phone
+from api.permissions import manager_verification_block
 from accounts.services.roles import (
     CANONICAL_PARTNER_ROLE,
     ActiveRoleNotHeld,
@@ -127,6 +128,9 @@ class ManagerCreateClientRequestView(APIView):
     permission_classes = [IsAuthenticated, IsManagerActor]
 
     def post(self, request):
+        blocked = manager_verification_block(request.user)
+        if blocked is not None:
+            return blocked
         serializer = CreateRequestForClientSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
@@ -212,6 +216,9 @@ class ManagerCreateClientLinkView(APIView):
         )
 
     def post(self, request, pk):
+        blocked = manager_verification_block(request.user)
+        if blocked is not None:
+            return blocked
         quote_request = _manager_requests(request.user).filter(pk=pk).first()
         if quote_request is None:
             return Response({"detail": "Quote request not found."}, status=status.HTTP_404_NOT_FOUND)
@@ -260,6 +267,9 @@ class ManagerRevokeClientLinkView(APIView):
     permission_classes = [IsAuthenticated, IsManagerActor]
 
     def post(self, request, pk):
+        blocked = manager_verification_block(request.user)
+        if blocked is not None:
+            return blocked
         link = (
             ClientLink.objects.filter(pk=pk)
             .filter(quote_request__in=_manager_requests(request.user))
@@ -291,7 +301,7 @@ class ClientMyManagersView(APIView):
 
         from accounts.services.manager_relationships import managers_for_client
 
-        results = managers_for_client(request.user)
+        results = managers_for_client(request.user, request=request)
         response = Response({"results": results, "count": len(results)})
         # Per-client data: never cache it in a shared proxy.
         response["Cache-Control"] = "private, no-store"

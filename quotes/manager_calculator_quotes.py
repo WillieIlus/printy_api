@@ -508,6 +508,14 @@ def create_manager_calculator_quote(
     _audit(record, "created", actor=manager, version=record.version)
     if send_now:
         _audit(record, "sent", actor=manager)
+        from jobs.manager_assignments import mark_manager_responded_for_quote_request
+        from jobs.models import JobManagerAssignment
+
+        mark_manager_responded_for_quote_request(
+            quote_request,
+            manager,
+            status=JobManagerAssignment.Status.QUOTED,
+        )
         _send_quote_email(
             record, idempotency_key=f"mgr-calc-quote:{record.id}:email:v{record.version}"
         )
@@ -558,6 +566,15 @@ def send_manager_calculator_quote(record, *, actor):
         record.quote_request.status = QuoteRequest.QUOTED
         record.quote_request.save(update_fields=["status", "updated_at"])
     _audit(record, "sent", actor=actor)
+    if record.quote_request_id:
+        from jobs.manager_assignments import mark_manager_responded_for_quote_request
+        from jobs.models import JobManagerAssignment
+
+        mark_manager_responded_for_quote_request(
+            record.quote_request,
+            actor,
+            status=JobManagerAssignment.Status.QUOTED,
+        )
     if record.quote_request_id or record.quote_id:
         from jobs.order_events import record_order_event
 
@@ -574,6 +591,15 @@ def send_manager_calculator_quote(record, *, actor):
                 "total": str(record.client_price),
                 "expires_at": record.expires_at.isoformat() if record.expires_at else None,
             },
+        )
+    if record.quote_request_id:
+        from notifications.fanout import emit_event
+
+        emit_event(
+            "quote_sent",
+            quote_request=record.quote_request,
+            actor=actor,
+            extra={"quote_id": record.quote_id, "cycle": f"mgr-calc-send:{record.id}:v{record.version}"},
         )
     _send_quote_email(
         record, idempotency_key=f"mgr-calc-quote:{record.id}:email:v{record.version}"
@@ -758,6 +784,7 @@ def public_payload(record, *, viewer=None):
         ManagerCalculatorQuote.Status.PAID: "paid",
         ManagerCalculatorQuote.Status.EXPIRED: "expired",
         ManagerCalculatorQuote.Status.SUPERSEDED: "updated",
+        ManagerCalculatorQuote.Status.VOIDED: "voided",
     }
     payload = {
         "state": state_map.get(record.status, "invalid"),
@@ -811,6 +838,10 @@ def accept_manager_calculator_quote(record, *, user):
         raise ValidationError("This quote was replaced by a newer version.")
     if record.status == ManagerCalculatorQuote.Status.EXPIRED:
         raise ValidationError("This quote has expired.")
+    if record.status == ManagerCalculatorQuote.Status.VOIDED:
+        raise ValidationError(
+            "This quote was withdrawn because the job moved to another manager."
+        )
 
     if getattr(user, "role", "") != User.Role.CLIENT:
         raise PermissionDenied("Sign in with a client account to accept this quote.")

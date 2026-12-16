@@ -7,6 +7,8 @@ from rest_framework_simplejwt.settings import api_settings
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 
+from common.media import absolute_media_url
+
 from .models import User, UserProfile
 from .services.capabilities import get_account_capabilities
 from payments.services import normalize_mpesa_phone
@@ -242,6 +244,8 @@ class UserSerializer(serializers.ModelSerializer):
         profile = get_or_create_profile(instance)
         for field in PROFILE_FIELDS:
             data[field] = getattr(profile, field) or None
+        if data.get("avatar"):
+            data["avatar"] = absolute_media_url(self.context.get("request"), data["avatar"])
         data["social_links"] = []
         return data
 

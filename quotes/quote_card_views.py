@@ -107,7 +107,12 @@ class QuoteCardView(APIView):
                     "created_by",
                     "production_option",
                     "financial_split",
-                ).prefetch_related("quote_request__items"),
+                ).prefetch_related(
+                    "quote_request__items",
+                    "quote_request__quotes",
+                    "quote_request__managed_jobs",
+                    "quote_request__attachments",
+                ),
                 pk=pk,
             )
         elif kind == "request":
@@ -118,7 +123,7 @@ class QuoteCardView(APIView):
                     "created_by",
                     "on_behalf_of",
                     "shop",
-                ).prefetch_related("items", "quotes"),
+                ).prefetch_related("items", "quotes", "managed_jobs", "attachments"),
                 pk=pk,
             )
         else:

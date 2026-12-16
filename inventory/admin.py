@@ -17,6 +17,7 @@ class MachineAdmin(admin.ModelAdmin):
     list_display = ["name", "shop", "machine_type", "max_width_mm", "max_height_mm", "is_active"]
     list_filter = ["machine_type", "is_active"]
     search_fields = ["name"]
+    list_select_related = ["shop"]
     inlines = [PrintingRateInline]
 
 
@@ -40,3 +41,4 @@ class PaperAdmin(admin.ModelAdmin):
     ]
     list_filter = ["sheet_size", "category", "paper_type", "is_cover_stock", "is_insert_stock", "is_sticker_stock", "is_active", "is_default"]
     search_fields = ["name", "display_name", "sheet_size", "paper_type", "category"]
+    list_select_related = ["shop"]

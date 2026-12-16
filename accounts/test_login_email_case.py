@@ -1,4 +1,4 @@
-﻿from allauth.account.models import EmailAddress
+from allauth.account.models import EmailAddress
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 

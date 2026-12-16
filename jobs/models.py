@@ -354,6 +354,103 @@ class ManagedJob(TimeStampedModel):
             super().save(update_fields=["managed_reference", "updated_at"])
 
 
+class JobManagerAssignment(TimeStampedModel):
+    """Manager assignment history for a ManagedJob (one active at a time).
+
+    A job may move through several managers over its life; every historical
+    assignment is retained (never deleted). The partial unique constraint keeps
+    at most one active (pending/accepted/quoted) assignment per job.
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "pending", _("Pending")
+        ACCEPTED = "accepted", _("Accepted")
+        QUOTED = "quoted", _("Quoted")
+        DECLINED = "declined", _("Declined")
+        NO_RESPONSE = "no_response", _("No response")
+        SWITCHED_BY_CLIENT = "switched_by_client", _("Switched by client")
+        VOIDED = "voided", _("Voided")
+
+    class AssignedBy(models.TextChoices):
+        CLIENT = "client", _("Client")
+        PRINTY_AUTO = "printy_auto", _("Printy auto")
+        SYSTEM = "system", _("System")
+
+    ACTIVE_STATUSES = (Status.PENDING, Status.ACCEPTED, Status.QUOTED)
+
+    job = models.ForeignKey(
+        ManagedJob,
+        on_delete=models.CASCADE,
+        related_name="manager_assignments",
+        verbose_name=_("managed job"),
+    )
+    manager = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="job_manager_assignments",
+        verbose_name=_("manager"),
+    )
+    status = models.CharField(
+        max_length=32,
+        choices=Status.choices,
+        default=Status.PENDING,
+        db_index=True,
+        verbose_name=_("status"),
+    )
+    assigned_at = models.DateTimeField(default=timezone.now, verbose_name=_("assigned at"))
+    deadline_at = models.DateTimeField(verbose_name=_("deadline at"))
+    responded_at = models.DateTimeField(null=True, blank=True, verbose_name=_("responded at"))
+    response_seconds = models.IntegerField(null=True, blank=True, verbose_name=_("response seconds"))
+    voided_at = models.DateTimeField(null=True, blank=True, verbose_name=_("voided at"))
+    voided_reason = models.CharField(
+        max_length=64, null=True, blank=True, verbose_name=_("voided reason")
+    )
+    assigned_by = models.CharField(
+        max_length=20,
+        choices=AssignedBy.choices,
+        default=AssignedBy.CLIENT,
+        verbose_name=_("assigned by"),
+    )
+
+    class Meta:
+        ordering = ["-assigned_at", "-id"]
+        verbose_name = _("job manager assignment")
+        verbose_name_plural = _("job manager assignments")
+        constraints = [
+            models.UniqueConstraint(
+                fields=["job"],
+                condition=models.Q(status__in=["pending", "accepted", "quoted"]),
+                name="unique_active_manager_assignment_per_job",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["manager", "status"], name="job_mgr_assign_mgr_status_idx"
+            ),
+            models.Index(
+                fields=["job", "status"], name="job_mgr_assign_job_status_idx"
+            ),
+        ]
+
+    def __str__(self):
+        return (
+            f"Manager assignment #{self.id} for job {self.job_id} "
+            f"({self.manager_id}, {self.status})"
+        )
+
+    @property
+    def is_active(self) -> bool:
+        return self.status in self.ACTIVE_STATUSES
+
+    @property
+    def is_overdue(self) -> bool:
+        return bool(
+            self.status == self.Status.PENDING
+            and self.deadline_at is not None
+            and self.deadline_at <= timezone.now()
+        )
+
+
 class JobAssignment(TimeStampedModel):
     """Shop production responsibility layer beneath ManagedJob."""
 

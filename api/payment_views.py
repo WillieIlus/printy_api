@@ -10,7 +10,8 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.services.roles import ActorRole, get_actor_role
+from accounts.services.roles import ActorRole, get_actor_role, has_role
+from api.permissions import manager_verification_block
 from jobs.models import ManagedJob, ManagedJobPayout
 from jobs.artwork_workflow import artwork_payment_block_reason
 from jobs.services.dispatch import dispatch_job_to_shop
@@ -756,8 +757,13 @@ class JobDispatchView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
-        managed_job = get_object_or_404(ManagedJob.objects.select_related("source_quote", "assigned_shop"), pk=pk)
         role = get_actor_role(request.user)
+        # Unverified manager applicants cannot dispatch jobs.
+        if has_role(request.user, "partner"):
+            blocked = manager_verification_block(request.user)
+            if blocked is not None:
+                return blocked
+        managed_job = get_object_or_404(ManagedJob.objects.select_related("source_quote", "assigned_shop"), pk=pk)
         # Manager/admin may dispatch any job. Everyone else must be a
         # broker-shaped actor (a partner, or a shop owner who is also the broker
         # of record) AND be within scope for THIS job. Checking the role alone

@@ -1,0 +1,14 @@
+{% if show %}
+<nav class="toplinks pi-date-hierarchy" aria-label="Date hierarchy">
+{% block date-hierarchy-toplinks %}
+{% block date-hierarchy-back %}
+{% if back %}<a href="{{ back.link }}" class="date-back">&lsaquo; {{ back.title }}</a>{% endif %}
+{% endblock %}
+{% block date-hierarchy-choices %}
+{% for choice in choices %}
+  {% if choice.link %}<a href="{{ choice.link }}" class="pi-date-choice">{{ choice.title }}</a>{% else %}<span class="pi-date-current">{{ choice.title }}</span>{% endif %}
+{% endfor %}
+{% endblock %}
+{% endblock %}
+</nav>
+{% endif %}

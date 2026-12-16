@@ -5,12 +5,13 @@ import math
 import uuid
 
 from django.shortcuts import get_object_or_404
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.core.exceptions import ValidationError
 from django.core.files.storage import default_storage
 from django.db.models import Q
 
 from common.geo import haversine_km
+from common.media import absolute_media_url
 from rest_framework import generics, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -22,6 +23,7 @@ from rest_framework.serializers import ModelSerializer
 
 from api.manager_quote_views import _PublicQuoteThrottle
 from api.permissions import PrintManagerMarketplaceAccess
+from common.renderers import ForceJSONNegotiationForActionsMixin
 from accounts.models import ManagerWorkPhoto, User, UserProfile
 from accounts.serializers import UserSerializer
 from accounts.services.roles import CANONICAL_PARTNER_ROLE, resolve_user_roles
@@ -35,7 +37,7 @@ from quotes.models import QuoteItem, QuoteItemAttachment, QuoteItemFinishing, Qu
 from quotes.services_match_shops import find_shops_for_spec
 from quotes.services import build_preview_price_response, calculate_quote_item
 from quotes.draft_files import ensure_calculator_draft_file, ensure_calculator_draft_file_for_request
-from quotes.draft_pdf import render_calculator_draft_pdf
+from quotes.draft_pdf import pdf_unavailable_payload, render_calculator_draft_pdf
 from quotes.whatsapp_formatter import format_quote_for_whatsapp
 from quotes.builder_service import send_quote_request_item_to_shop
 from shops.models import Shop
@@ -137,7 +139,7 @@ class PublicShopViewSet(viewsets.ReadOnlyModelViewSet):
         products_data = CatalogProductSerializer(
             products, many=True, context={"request": request, "shop": shop}
         ).data
-        shop_data = PublicShopListSerializer(shop).data
+        shop_data = PublicShopListSerializer(shop, context={"request": request}).data
         return Response({"shop": shop_data, "products": products_data})
 
 class ShopRateCardView(APIView):
@@ -444,7 +446,7 @@ class ShopsNearbyView(APIView):
 
         data = []
         for shop, dist_km in results_with_distance:
-            item = PublicShopListSerializer(shop).data
+            item = PublicShopListSerializer(shop, context={"request": request}).data
             item["distance_km"] = dist_km
             data.append(item)
 
@@ -466,15 +468,15 @@ class ProfileMeView(APIView):
         return profile
 
     def get(self, request):
-        serializer = ProfileSerializer(self._get_profile(request.user))
+        serializer = ProfileSerializer(self._get_profile(request.user), context={"request": request})
         return Response(serializer.data)
 
     def patch(self, request):
         profile = self._get_profile(request.user)
-        serializer = ProfileSerializer(profile, data=request.data, partial=True)
+        serializer = ProfileSerializer(profile, data=request.data, partial=True, context={"request": request})
         serializer.is_valid(raise_exception=True)
         serializer.save()
-        return Response(ProfileSerializer(profile).data)
+        return Response(ProfileSerializer(profile, context={"request": request}).data)
 
 
 def _sync_avatar_from_manager_photo(profile: UserProfile) -> None:
@@ -528,7 +530,7 @@ class ProfileAvatarUploadView(APIView):
             profile.manager_photo = manager_photo
             profile.save(update_fields=["manager_photo", "updated_at"])
             _sync_avatar_from_manager_photo(profile)
-            return Response(ProfileSerializer(profile).data, status=status.HTTP_200_OK)
+            return Response(ProfileSerializer(profile, context={"request": request}).data, status=status.HTTP_200_OK)
 
         # Audit #9: extension allowlist, 5MB cap and a magic-byte check. The
         # old code trusted the client's Content-Type and renamed any unknown
@@ -547,16 +549,13 @@ class ProfileAvatarUploadView(APIView):
         profile.avatar = default_storage.url(saved_path)
         profile.save(update_fields=["avatar", "updated_at"])
 
-        return Response(ProfileSerializer(profile).data, status=status.HTTP_200_OK)
+        return Response(ProfileSerializer(profile, context={"request": request}).data, status=status.HTTP_200_OK)
 
 
 def _manager_profile_bundle(request, profile: UserProfile) -> dict:
     photos = []
     if profile.manager_photo:
-        try:
-            headshot_url = request.build_absolute_uri(profile.manager_photo.url)
-        except ValueError:
-            headshot_url = ""
+        headshot_url = absolute_media_url(request, profile.manager_photo) or ""
         photos.append(
             {
                 "id": "headshot",
@@ -571,9 +570,8 @@ def _manager_profile_bundle(request, profile: UserProfile) -> dict:
             }
         )
     for photo in ManagerWorkPhoto.objects.filter(user=profile.user).order_by("position", "id"):
-        try:
-            url = request.build_absolute_uri(photo.image.url)
-        except ValueError:
+        url = absolute_media_url(request, photo.image)
+        if not url:
             continue
         photos.append(
             {
@@ -750,7 +748,7 @@ class ProfileCreateView(APIView):
 
     def post(self, request):
         profile, created = UserProfile.objects.get_or_create(user=request.user)
-        serializer = ProfileSerializer(profile)
+        serializer = ProfileSerializer(profile, context={"request": request})
         return Response(
             serializer.data,
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
@@ -910,7 +908,9 @@ class QuoteRequestViewSet(viewsets.ModelViewSet):
         return Response(QuoteRequestReadSerializer(qr, context={"request": request}).data)
 
 
-class CalculatorDraftViewSet(viewsets.ViewSet):
+class CalculatorDraftViewSet(ForceJSONNegotiationForActionsMixin, viewsets.ViewSet):
+    json_only_actions = frozenset({"download_pdf"})
+
     """
     GET /api/quote-drafts/active/?shop=<slug> — get or create one active draft per (user, shop).
     GET /api/quote-drafts/{id}/ — retrieve draft (owner only).
@@ -986,8 +986,10 @@ class CalculatorDraftViewSet(viewsets.ViewSet):
             return Response({"detail": "Not your quote request."}, status=status.HTTP_403_FORBIDDEN)
         try:
             pdf_bytes = render_calculator_draft_pdf(draft)
-        except ImportError:
-            return Response({"detail": "PDF export dependency is not installed."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        except Exception:
+            return JsonResponse(pdf_unavailable_payload(), status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        if not pdf_bytes:
+            return JsonResponse(pdf_unavailable_payload(), status=status.HTTP_503_SERVICE_UNAVAILABLE)
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
         response["Content-Disposition"] = f'attachment; filename="quote-draft-shop-{draft.shop.slug}-{draft.id}.pdf"'
         return response
@@ -1064,6 +1066,14 @@ class QuoteSharePublicView(APIView):
             "items__paper",
             "items__finishings__finishing_rate",
         ).first()
+        if quote is not None and getattr(quote, "client_quote_status", "") == "voided":
+            return Response(
+                {
+                    "state": "voided",
+                    "detail": "This quote was withdrawn because the job moved to another manager.",
+                },
+                status=status.HTTP_410_GONE,
+            )
         serializer = QuoteSharePublicSerializer(quote)
         return Response(serializer.data)
 
@@ -1091,6 +1101,16 @@ class PublicQuoteTokenView(APIView):
 
         calculator_record = resolve_public_token(token)
         if calculator_record is not None:
+            if calculator_record.status == ManagerCalculatorQuote.Status.VOIDED:
+                response = Response(
+                    {
+                        "state": "voided",
+                        "detail": "This quote was withdrawn because the job moved to another manager.",
+                    },
+                    status=status.HTTP_410_GONE,
+                )
+                response["Cache-Control"] = "private, no-store"
+                return response
             if calculator_record.status == ManagerCalculatorQuote.Status.DRAFT:
                 response = Response(
                     {"state": "invalid", "detail": "This link is not valid."},
@@ -1133,6 +1153,16 @@ class PublicQuoteTokenView(APIView):
         quote = link.quote
         quote_request = quote.quote_request
         now = timezone.now()
+        if getattr(quote, "client_quote_status", "") == "voided":
+            response = Response(
+                {
+                    "state": "voided",
+                    "detail": "This quote was withdrawn because the job moved to another manager.",
+                },
+                status=status.HTTP_410_GONE,
+            )
+            response["Cache-Control"] = "private, no-store"
+            return response
 
         # Capture this visit's traffic source (fill-blank; first touch wins).
         changed = apply_traffic_source(
@@ -2412,5 +2442,5 @@ class GalleryProductDetailView(APIView):
                 .prefetch_related("finishing_options__finishing_rate", "images"),
             pk=pk,
         )
-        serializer = GalleryProductOptionsSerializer(product)
+        serializer = GalleryProductOptionsSerializer(product, context={"request": request})
         return Response(serializer.data)

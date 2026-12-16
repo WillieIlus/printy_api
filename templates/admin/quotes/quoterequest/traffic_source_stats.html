@@ -1,36 +1,53 @@
 {% extends "admin/base_site.html" %}
+{% block content_title %}{% endblock %}
+{% block content_subtitle %}{% endblock %}
+
 {% block content %}
-<p>
-  <a href="../">&larr; Back to quote requests</a>
-</p>
-<table>
-  <thead>
-    <tr>
-      <th>utm_source</th>
-      <th>utm_medium</th>
-      <th>utm_campaign</th>
-      <th>Quote requests</th>
-      <th>Paid jobs</th>
-    </tr>
-  </thead>
-  <tbody>
-    {% for row in stats %}
-    <tr>
-      <td>{{ row.utm_source }}</td>
-      <td>{{ row.utm_medium }}</td>
-      <td>{{ row.utm_campaign }}</td>
-      <td>{{ row.quote_requests }}</td>
-      <td>{{ row.paid_jobs }}</td>
-    </tr>
-    {% empty %}
-    <tr>
-      <td colspan="5">No quote requests yet.</td>
-    </tr>
-    {% endfor %}
-  </tbody>
-</table>
-<p>
-  Paid jobs are managed jobs linked to the quote request with payment
-  confirmed into escrow (confirmed, release_ready, payout_on_hold or released).
-</p>
+<div class="pi-page">
+  <header class="pi-page-head">
+    <div class="pi-page-heading">
+      <p class="pi-eyebrow">Quote requests &middot; Attribution</p>
+      <h1>Traffic source stats</h1>
+      <p class="pi-page-subtitle">Quote requests and paid jobs grouped by first-touch traffic source.</p>
+    </div>
+    <div class="pi-head-actions">
+      <a href="{% url 'admin:quotes_quoterequest_changelist' %}" class="pi-btn pi-btn-soft">&larr; Back to quote requests</a>
+    </div>
+  </header>
+
+  <div class="pi-card pi-table-card">
+    <div class="pi-table-wrap">
+    <table class="pi-table">
+      <thead>
+        <tr>
+          <th>utm_source</th>
+          <th>utm_medium</th>
+          <th>utm_campaign</th>
+          <th class="pi-num">Quote requests</th>
+          <th class="pi-num">Paid jobs</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in stats %}
+        <tr class="pi-row">
+          <td>{{ row.utm_source }}</td>
+          <td>{{ row.utm_medium }}</td>
+          <td>{{ row.utm_campaign }}</td>
+          <td class="pi-num">{{ row.quote_requests }}</td>
+          <td class="pi-num">{{ row.paid_jobs }}</td>
+        </tr>
+        {% empty %}
+        <tr>
+          <td colspan="5"><div class="pi-empty pi-empty-sm"><p>No quote requests yet.</p></div></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </div>
+  <p class="pi-help">
+    Paid jobs are managed jobs linked to the quote request with payment
+    confirmed into escrow (confirmed, release_ready, payout_on_hold or released).
+  </p>
+</div>
 {% endblock %}

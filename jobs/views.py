@@ -18,7 +18,10 @@ from accounts.services.client_visibility import (
     client_first_name,
     manager_can_see_client_identity,
 )
+from accounts.services.roles import has_role
+from api.permissions import manager_verification_block
 from api.visibility import CLIENT_ACTOR, OPS_ACTOR, PARTNER_ACTOR, SHOP_ACTOR, resolve_actor
+from common.renderers import ForceJSONNegotiationMixin
 from api.services.actor_serializer import select_actor_serializer
 from pricing.choices import ColorMode, Sides
 from jobs.artwork_confirmation import (
@@ -41,6 +44,7 @@ from api.throttling import TrackLookupCodeThrottle, TrackLookupIPThrottle
 from jobs.job_codes import job_code, job_from_quote_ref, job_tracking_url
 from jobs.timing import stage_timeline, timing_fields
 from jobs.action_resolver import resolve_next_step
+from jobs.attention import build_attention
 from services.pricing.role_projection import (
     ROLE_BUYER,
     ROLE_MANAGER,
@@ -538,6 +542,7 @@ class JobTrackView(APIView):
             )
         if role in {ROLE_BUYER, ROLE_MANAGER, ROLE_PRINTER}:
             payload["next_step"] = resolve_next_step(managed_job, role)
+            payload["attention"] = build_attention(managed_job, role, payload["next_step"])
         if role == ROLE_MANAGER:
             client = getattr(managed_job, "client", None)
             # LAW 37-41: track-job manager payload carries first name only
@@ -586,7 +591,6 @@ class JobTrackView(APIView):
 
         return {
             "code": job_code(managed_job),
-            "title": managed_job.title or "Print job",
             "job_status": getattr(managed_job, "get_status_display", lambda: managed_job.status)(),
             "raw_status": managed_job.status,
             # DEPRECATED (P10/C04): use ticket.current_stage_key.
@@ -713,6 +717,10 @@ class ManagedJobArtworkUploadView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
+        if has_role(request.user, "partner"):
+            blocked = manager_verification_block(request.user)
+            if blocked is not None:
+                return blocked
         managed_job = get_object_or_404(
             ManagedJob.objects.select_related("assigned_shop", "client", "broker", "created_by"),
             pk=pk,
@@ -812,6 +820,10 @@ class ManagedJobDeliverView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
+        if has_role(request.user, "partner"):
+            blocked = manager_verification_block(request.user)
+            if blocked is not None:
+                return blocked
         managed_job = get_object_or_404(
             ManagedJob.objects.select_related("assigned_shop", "client", "broker", "created_by"),
             pk=pk,
@@ -924,6 +936,10 @@ class ManagedJobProofUploadView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
+        if has_role(request.user, "partner"):
+            blocked = manager_verification_block(request.user)
+            if blocked is not None:
+                return blocked
         managed_job = get_object_or_404(
             ManagedJob.objects.select_related("assigned_shop", "client", "broker", "created_by"),
             pk=pk,
@@ -955,6 +971,10 @@ class ManagerJobProofApprovalView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, job_id):
+        if has_role(request.user, "partner"):
+            blocked = manager_verification_block(request.user)
+            if blocked is not None:
+                return blocked
         managed_job = get_object_or_404(
             ManagedJob.objects.select_related("assigned_shop", "client", "broker", "created_by"),
             pk=job_id,
@@ -995,6 +1015,10 @@ class ManagedJobArtworkConfirmationRequestView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
+        if has_role(request.user, "partner"):
+            blocked = manager_verification_block(request.user)
+            if blocked is not None:
+                return blocked
         managed_job = get_object_or_404(
             ManagedJob.objects.select_related("assigned_shop", "client", "broker", "created_by"),
             pk=pk,
@@ -1062,6 +1086,11 @@ class ManagedJobArtworkWorkflowView(APIView):
     ACTION_PRINTER_ACKNOWLEDGE = "printer_acknowledge"
 
     def post(self, request, pk):
+        action_name = str(request.data.get("action") or "").lower()
+        if action_name.startswith("manager_") and has_role(request.user, "partner"):
+            blocked = manager_verification_block(request.user)
+            if blocked is not None:
+                return blocked
         managed_job = get_object_or_404(
             ManagedJob.objects.select_related("assigned_shop", "client", "broker", "created_by"),
             pk=pk,
@@ -1070,7 +1099,6 @@ class ManagedJobArtworkWorkflowView(APIView):
         if not _can_access_managed_job(user=request.user, managed_job=managed_job, actor=actor):
             return Response({"detail": _("Not authorized.")}, status=status.HTTP_403_FORBIDDEN)
         effective_actor = _effective_managed_job_actor(user=request.user, managed_job=managed_job, actor=actor)
-        action_name = str(request.data.get("action") or "").lower()
         note = str(request.data.get("note") or "")
         reason = str(request.data.get("reason") or "")
         try:
@@ -1123,6 +1151,10 @@ class JobFileActionView(APIView):
     action_name = ""
 
     def post(self, request, pk):
+        if self.action_name in {"approve", "reject", "revision"} and has_role(request.user, "partner"):
+            blocked = manager_verification_block(request.user)
+            if blocked is not None:
+                return blocked
         job_file = get_object_or_404(
             JobFile.objects.select_related("managed_job__assigned_shop", "managed_job__client", "managed_job__broker", "managed_job__created_by", "assignment"),
             pk=pk,
@@ -1185,7 +1217,18 @@ class ShopAssignmentListView(APIView):
         actor = resolve_actor(request.user)
         if actor not in {OPS_ACTOR, SHOP_ACTOR}:
             return Response({"detail": _("Not authorized.")}, status=status.HTTP_403_FORBIDDEN)
-        queryset = JobAssignment.objects.select_related("managed_job", "assigned_shop", "production_order").filter(reassigned_from__isnull=True)
+        queryset = JobAssignment.objects.select_related(
+            "managed_job",
+            "managed_job__source_quote_request",
+            "managed_job__source_quote",
+            "managed_job__assigned_shop",
+            "assigned_shop",
+            "production_order",
+        ).prefetch_related(
+            "managed_job__job_files",
+            "managed_job__job_events",
+            "managed_job__assignments",
+        ).filter(reassigned_from__isnull=True)
         if actor == SHOP_ACTOR:
             queryset = queryset.filter(assigned_shop__owner=request.user)
         data = JobAssignmentSerializer(queryset.order_by("-operational_priority_level", "-created_at"), many=True, context={"request": request}).data
@@ -1322,7 +1365,7 @@ class JobAssignmentUndoView(APIView):
         return Response(JobAssignmentSerializer(assignment, context={"request": request}).data)
 
 
-class JobFileDownloadView(APIView):
+class JobFileDownloadView(ForceJSONNegotiationMixin, APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):

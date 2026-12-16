@@ -5,8 +5,10 @@ A. Customer: /quote-requests/ — create, list, retrieve, submit, accept, cancel
 B. Shop: /shops/<slug>/incoming-requests/ — list, retrieve, send-quote, mark-viewed, decline
 C. Shop: /sent-quotes/<id>/ — retrieve, partial_update (revise), create-job
 """
+import logging
+
 from django.db import transaction
-from django.http import FileResponse, HttpResponse
+from django.http import FileResponse, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.db.models import Q
 from django.utils import timezone
@@ -15,10 +17,19 @@ from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
-from .permissions import IsBuyerActor, IsQuoteRequestBuyer, IsQuoteRequestSeller, IsQuoteOwner
+from accounts.services.roles import has_role
+from .permissions import (
+    IsBuyerActor,
+    IsQuoteRequestBuyer,
+    IsQuoteRequestSeller,
+    IsQuoteOwner,
+    is_verified_active_manager,
+    manager_verification_block,
+)
 from rest_framework.response import Response
 
 from api.services.actor_serializer import select_actor_serializer
+from common.renderers import ForceJSONNegotiationForActionsMixin, ForceJSONNegotiationMixin
 from notifications.models import Notification
 from notifications.services import notify_quote_event
 from jobs.managed_services import (
@@ -32,7 +43,7 @@ from quotes.guardrails import expire_quote
 from quotes.messaging import create_quote_message, mark_message_read, mark_messages_read
 from quotes.models import QuoteRequest, QuoteRequestAttachment, QuoteRequestMessage, Quote, QuoteAttachment
 from quotes.acceptance import accept_quote_for_payment
-from quotes.draft_pdf import render_calculator_draft_pdf
+from quotes.draft_pdf import pdf_unavailable_payload, render_calculator_draft_pdf
 from quotes.request_brief import build_quote_request_brief, build_quote_request_whatsapp_handoff
 from shops.models import Shop
 
@@ -96,12 +107,13 @@ def _create_request_message(*, quote_request, sender=None, sender_role="system",
     )
 
 
-def _quote_request_brief_response(*, quote_request, viewer_role: str, include_buyer_contact: bool):
+def _quote_request_brief_response(*, quote_request, viewer_role: str, include_buyer_contact: bool, request=None):
     return Response(
         build_quote_request_brief(
             quote_request,
             include_buyer_contact=include_buyer_contact,
             viewer_role=viewer_role,
+            request=request,
         )
     )
 
@@ -111,7 +123,17 @@ def _quote_request_whatsapp_response(*, quote_request, viewer_role: str):
 
 
 def _quote_request_pdf_response(*, quote_request):
-    pdf_bytes = render_calculator_draft_pdf(quote_request)
+    try:
+        pdf_bytes = render_calculator_draft_pdf(quote_request)
+    except Exception:
+        logging.getLogger(__name__).warning(
+            "Quote PDF generation is unavailable for request %s",
+            getattr(quote_request, "id", None),
+            exc_info=True,
+        )
+        return JsonResponse(pdf_unavailable_payload(), status=status.HTTP_503_SERVICE_UNAVAILABLE)
+    if not pdf_bytes:
+        return JsonResponse(pdf_unavailable_payload(), status=status.HTTP_503_SERVICE_UNAVAILABLE)
     response = HttpResponse(pdf_bytes, content_type="application/pdf")
     response["Content-Disposition"] = f'attachment; filename="quote-request-{quote_request.id}.pdf"'
     return response
@@ -122,7 +144,9 @@ def _quote_request_pdf_response(*, quote_request):
 # ---------------------------------------------------------------------------
 
 
-class CustomerQuoteRequestViewSet(viewsets.ModelViewSet):
+class CustomerQuoteRequestViewSet(ForceJSONNegotiationForActionsMixin, viewsets.ModelViewSet):
+    json_only_actions = frozenset({"download_pdf"})
+
     """
     Customer quote request flow.
     POST /quote-requests/ — create
@@ -135,6 +159,13 @@ class CustomerQuoteRequestViewSet(viewsets.ModelViewSet):
     """
 
     permission_classes = [IsAuthenticated, IsBuyerActor, IsQuoteRequestBuyer]
+
+    def get_permissions(self):
+        # PDF access also allows the assigned verified manager (checked in the
+        # action) so the response is never a 500 or a generic role rejection.
+        if getattr(self, "action", None) == "download_pdf":
+            return [IsAuthenticated()]
+        return super().get_permissions()
 
     def get_queryset(self):
         user = self.request.user
@@ -206,6 +237,7 @@ class CustomerQuoteRequestViewSet(viewsets.ModelViewSet):
             quote_request=qr,
             viewer_role="buyer",
             include_buyer_contact=True,
+            request=request,
         )
 
     @action(detail=True, methods=["get"], url_path="whatsapp-handoff")
@@ -215,7 +247,30 @@ class CustomerQuoteRequestViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["get"], url_path="download-pdf")
     def download_pdf(self, request, pk=None):
-        qr = self.get_object()
+        qr = QuoteRequest.objects.select_related("shop", "created_by", "assigned_manager").filter(pk=pk).first()
+        if qr is None:
+            return Response({"detail": "Quote request not found."}, status=status.HTTP_404_NOT_FOUND)
+        user = request.user
+        is_staff = bool(getattr(user, "is_staff", False) or getattr(user, "is_superuser", False))
+        if not is_staff and qr.assigned_manager_id == getattr(user, "id", None) and has_role(user, "partner"):
+            blocked = manager_verification_block(user)
+            if blocked is not None:
+                return blocked
+            if not is_verified_active_manager(user):
+                return Response(
+                    {"detail": "Only the assigned verified manager can download this quote PDF."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+        else:
+            is_buyer_owner = has_role(user, "client") and getattr(user, "id", None) in {
+                qr.created_by_id,
+                qr.on_behalf_of_id,
+            }
+            if not is_staff and not is_buyer_owner:
+                return Response(
+                    {"detail": "You do not have access to this quote request."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
         return _quote_request_pdf_response(quote_request=qr)
 
     @action(detail=True, methods=["post"], url_path="submit")
@@ -253,15 +308,14 @@ class CustomerQuoteRequestViewSet(viewsets.ModelViewSet):
             send_email_copy=bool(getattr(request.user, "email", "")),
             create_failure_notice=True,
         )
-        if qr.shop.owner_id and qr.shop.owner_id != request.user.id:
-            notify_quote_event(
-                recipient=qr.shop.owner,
-                notification_type=Notification.QUOTE_REQUEST_SUBMITTED,
-                message=f"New quote request #{qr.id} from a client.",
-                object_type="quote_request",
-                object_id=qr.id,
-                actor=request.user,
-            )
+        from notifications.fanout import emit_event
+
+        emit_event(
+            "quote_request_submitted",
+            quote_request=qr,
+            actor=request.user,
+            extra={"cycle": f"submitted:{qr.id}"},
+        )
         notify_quote_event(
             recipient=request.user,
             notification_type=Notification.QUOTE_REQUEST_SENT,
@@ -342,15 +396,6 @@ class CustomerQuoteRequestViewSet(viewsets.ModelViewSet):
             metadata={"quote_status": QuoteOfferStatus.ACCEPTED},
         )
         quote, payment = accept_quote_for_payment(quote=quote, accepted_by=request.user)
-        if qr.shop.owner_id and qr.shop.owner_id != request.user.id:
-            notify_quote_event(
-                recipient=qr.shop.owner,
-                notification_type=Notification.SHOP_QUOTE_ACCEPTED,
-                message=f"Your quote for request #{qr.id} was accepted.",
-                object_type="quote",
-                object_id=quote.id,
-                actor=request.user,
-            )
         serializer_class = select_actor_serializer("quote_request", request.user, default=QuoteRequestCustomerDetailSerializer)
         payload = serializer_class(qr, context={"request": request}).data
         payload["payment_id"] = payment.id
@@ -413,15 +458,14 @@ class CustomerQuoteRequestViewSet(viewsets.ModelViewSet):
             body="Request cancelled by the client.",
             metadata={"status": QuoteStatus.CANCELLED},
         )
-        if qr.shop.owner_id and qr.shop.owner_id != request.user.id:
-            notify_quote_event(
-                recipient=qr.shop.owner,
-                notification_type=Notification.QUOTE_REQUEST_CANCELLED,
-                message=f"Quote request #{qr.id} was cancelled.",
-                object_type="quote_request",
-                object_id=qr.id,
-                actor=request.user,
-            )
+        from notifications.fanout import emit_event
+
+        emit_event(
+            "quote_request_cancelled",
+            quote_request=qr,
+            actor=request.user,
+            extra={"cycle": f"cancelled:{qr.id}:{qr.updated_at.isoformat() if qr.updated_at else ''}"},
+        )
         serializer_class = select_actor_serializer("quote_request", request.user, default=QuoteRequestCustomerDetailSerializer)
         return Response(serializer_class(qr, context={"request": request}).data)
 
@@ -431,7 +475,9 @@ class CustomerQuoteRequestViewSet(viewsets.ModelViewSet):
 # ---------------------------------------------------------------------------
 
 
-class IncomingRequestViewSet(viewsets.ReadOnlyModelViewSet):
+class IncomingRequestViewSet(ForceJSONNegotiationForActionsMixin, viewsets.ReadOnlyModelViewSet):
+    json_only_actions = frozenset({"download_pdf"})
+
     """
     Shop incoming quote requests.
     GET /shops/<slug>/incoming-requests/ — list
@@ -490,6 +536,7 @@ class IncomingRequestViewSet(viewsets.ReadOnlyModelViewSet):
             quote_request=qr,
             viewer_role="shop",
             include_buyer_contact=False,
+            request=request,
         )
 
     @action(detail=True, methods=["get"], url_path="whatsapp-handoff")
@@ -587,15 +634,14 @@ class IncomingRequestViewSet(viewsets.ReadOnlyModelViewSet):
             body=serializer.validated_data["reason"],
             metadata={"status": QuoteStatus.REJECTED},
         )
-        if qr.created_by_id and qr.created_by_id != request.user.id:
-            notify_quote_event(
-                recipient=qr.created_by,
-                notification_type=Notification.REQUEST_DECLINED,
-                message=f"{project_identity(qr.shop.name, actor=CLIENT_ACTOR)} declined request #{qr.id}.",
-                object_type="quote_request",
-                object_id=qr.id,
-                actor=request.user,
-            )
+        from notifications.fanout import emit_event
+
+        emit_event(
+            "quote_declined",
+            quote_request=qr,
+            actor=request.user,
+            extra={"cycle": f"declined:{qr.id}:{qr.updated_at.isoformat() if qr.updated_at else ''}"},
+        )
         serializer_class = select_actor_serializer("quote_request", request.user, default=QuoteRequestShopDetailSerializer)
         return Response(serializer_class(qr, context={"request": request}).data)
 
@@ -734,14 +780,14 @@ class IncomingRequestViewSet(viewsets.ReadOnlyModelViewSet):
             else:
                 qr.status = QuoteStatus.AWAITING_SHOP_ACTION
                 qr.save(update_fields=["status", "updated_at"])
-        if quote_status != QuoteOfferStatus.PENDING and qr.created_by_id and qr.created_by_id != request.user.id:
-            notify_quote_event(
-                recipient=qr.created_by,
-                notification_type=Notification.SHOP_QUOTE_SENT,
-                message=f"{project_identity(qr.shop.name, actor=CLIENT_ACTOR)} sent a quote for request #{qr.id}.",
-                object_type="quote_request",
-                object_id=qr.id,
+        if quote_status != QuoteOfferStatus.PENDING:
+            from notifications.fanout import emit_event
+
+            emit_event(
+                "quote_sent",
+                quote_request=qr,
                 actor=request.user,
+                extra={"quote_id": quote.id, "cycle": f"quote:{quote.id}:{quote_status}:{quote.updated_at.isoformat() if quote.updated_at else ''}"},
             )
         return Response(
             select_actor_serializer("quote_request", request.user, default=QuoteRequestShopDetailSerializer)(qr, context={"request": request}).data,
@@ -865,15 +911,14 @@ class QuoteViewSet(viewsets.ModelViewSet):
         qr = quote.quote_request
         qr.status = QuoteStatus.QUOTED
         qr.save(update_fields=["status", "updated_at"])
-        if qr.created_by_id and qr.created_by_id != request.user.id:
-            notify_quote_event(
-                recipient=qr.created_by,
-                notification_type=Notification.SHOP_QUOTE_REVISED,
-                message=f"{project_identity(quote.shop.name, actor=CLIENT_ACTOR)} revised the quote for request #{qr.id}.",
-                object_type="quote",
-                object_id=quote.id,
-                actor=request.user,
-            )
+        from notifications.fanout import emit_event
+
+        emit_event(
+            "quote_revised",
+            quote_request=qr,
+            actor=request.user,
+            extra={"quote_id": quote.id, "cycle": f"quote:{quote.id}:{quote.status}:{quote.updated_at.isoformat() if quote.updated_at else ''}"},
+        )
         return response
 
     @action(detail=True, methods=["post"], url_path="create-job")
@@ -1011,7 +1056,7 @@ class QuoteRequestAttachmentViewSet(viewsets.ModelViewSet):
             payload={"file_id": att.id, "file_name": att.name},
         )
         return Response(
-            QuoteRequestAttachmentSerializer(att).data,
+            QuoteRequestAttachmentSerializer(att, context={"request": request}).data,
             status=status.HTTP_201_CREATED,
         )
 
@@ -1049,7 +1094,7 @@ def _can_access_quote_request_attachment(*, user, quote_request: QuoteRequest) -
     return False
 
 
-class QuoteRequestAttachmentDownloadView(APIView):
+class QuoteRequestAttachmentDownloadView(ForceJSONNegotiationMixin, APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):

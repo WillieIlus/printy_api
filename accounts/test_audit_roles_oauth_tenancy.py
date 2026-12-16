@@ -1,4 +1,4 @@
-﻿"""Audit #3 / #4 / #5 regression tests.
+"""Audit #3 / #4 / #5 regression tests.
 
 #3 privilege escalation: self-service role/capability writes, sign-up
    allowlist, manager verification on the marketplace gate, canonical phone

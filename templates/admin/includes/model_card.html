@@ -1,0 +1,33 @@
+{% load printy_admin %}
+<article class="pi-model-card{% if model.admin_url in request.path %} is-current{% endif %}">
+  <div class="pi-model-head">
+    <span class="pi-model-icon">{% model_icon app.app_label model.object_name|lower %}</span>
+    <div class="pi-model-title-wrap">
+      <h3 class="pi-model-title">
+        {% if model.admin_url %}
+          <a href="{{ model.admin_url }}">{{ model.name }}</a>
+        {% else %}
+          {{ model.name }}
+        {% endif %}
+      </h3>
+      {% with desc=app.app_label|model_description:model.object_name %}
+        {% if desc %}<p class="pi-model-desc">{{ desc }}</p>{% endif %}
+      {% endwith %}
+    </div>
+  </div>
+  <div class="pi-model-actions">
+    {% if model.admin_url %}
+      <a href="{{ model.admin_url }}" class="pi-btn pi-btn-sm pi-btn-soft">
+        {% if model.view_only %}View{% else %}Manage{% endif %}
+      </a>
+    {% endif %}
+    {% if model.add_url %}
+      <a href="{{ model.add_url }}" class="pi-btn pi-btn-sm pi-btn-primary">
+        <span aria-hidden="true">+</span> Add
+      </a>
+    {% endif %}
+    {% if not model.admin_url and not model.add_url %}
+      <span class="pi-muted">No actions available</span>
+    {% endif %}
+  </div>
+</article>

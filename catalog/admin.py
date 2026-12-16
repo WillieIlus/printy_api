@@ -33,6 +33,7 @@ class ProductAdmin(admin.ModelAdmin):
     ]
     list_filter = ["pricing_mode", "product_kind", "is_active"]
     search_fields = ["name", "category__name"]
+    list_select_related = ["category"]
     inlines = [ProductFinishingOptionInline, ProductImageInline]
     readonly_fields = ["imposition_preview", "calculation_formula_display", "price_status_display"]
 
@@ -151,12 +152,14 @@ class ProductCategoryAdmin(admin.ModelAdmin):
     list_display = ["name", "shop", "slug"]
     list_filter = ["shop"]
     search_fields = ["name"]
+    list_select_related = ["shop"]
 
 
 @admin.register(ProductFinishingOption)
 class ProductFinishingOptionAdmin(admin.ModelAdmin):
     list_display = ["product", "finishing_rate", "apply_to_sides", "is_default"]
     list_filter = ["apply_to_sides", "is_default"]
+    list_select_related = ["product", "finishing_rate"]
 
 
 @admin.register(ProductImage)
@@ -164,3 +167,4 @@ class ProductImageAdmin(admin.ModelAdmin):
     list_display = ["product", "is_primary", "display_order", "image"]
     list_filter = ["is_primary"]
     search_fields = ["product__name"]
+    list_select_related = ["product"]

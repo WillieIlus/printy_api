@@ -313,6 +313,8 @@ class JobAssignmentSerializer(serializers.ModelSerializer):
     muted = serializers.SerializerMethodField()
     timeline = serializers.SerializerMethodField()
     next_step = serializers.SerializerMethodField()
+    # Computed single-answer "does this assignment need me" projection.
+    attention = serializers.SerializerMethodField()
     # P10 (C04): one server-computed ticket (7 stages, real/null timestamps).
     ticket = serializers.SerializerMethodField()
     # Law Part 5 / prompt 4: one-action printer stage workflow. The label is
@@ -358,6 +360,7 @@ class JobAssignmentSerializer(serializers.ModelSerializer):
             "muted",
             "timeline",
             "next_step",
+            "attention",
             "ticket",
             "printer_action",
             "printer_workflow",
@@ -492,6 +495,21 @@ class JobAssignmentSerializer(serializers.ModelSerializer):
         return managed_job_has_artwork(managed_job=obj.managed_job)
 
     def get_proof_status(self, obj):
+        cache = getattr(obj.managed_job, "_prefetched_objects_cache", None)
+        if isinstance(cache, dict) and "job_files" in cache:
+            proofs = [
+                row
+                for row in cache["job_files"]
+                if str(getattr(row, "file_type", "") or "") == "proof"
+            ]
+            latest = max(
+                proofs,
+                key=lambda row: (
+                    str(getattr(row, "created_at", "") or ""),
+                    int(getattr(row, "id", 0) or 0),
+                ),
+            ) if proofs else None
+            return getattr(latest, "status", "")
         latest_proof = obj.managed_job.job_files.filter(file_type="proof").order_by("-created_at", "-id").first()
         return getattr(latest_proof, "status", "")
 
@@ -516,6 +534,11 @@ class JobAssignmentSerializer(serializers.ModelSerializer):
         from jobs.action_resolver import resolve_next_step
 
         return resolve_next_step(obj.managed_job, "printer")
+
+    def get_attention(self, obj):
+        from jobs.attention import build_attention
+
+        return build_attention(obj, "printer", self.get_next_step(obj))
 
     def get_ticket(self, obj):
         # P10 (C04): one server-computed ticket (7 stages, real/null timestamps).

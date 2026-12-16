@@ -1,0 +1,24 @@
+{% load i18n static printy_admin %}
+<button class="sticky toggle-nav-sidebar" id="toggle-nav-sidebar" type="button" aria-label="{% translate 'Toggle navigation' %}" title="Toggle navigation"></button>
+<nav class="sticky pi-sidebar" id="nav-sidebar" aria-label="{% translate 'Sidebar' %}">
+  <div class="pi-sidebar-head">
+    <a href="{% url 'admin:index' %}" class="pi-sidebar-home{% if request.path == '/admin/' %} is-active{% endif %}">
+      {% icon "dashboard" %}
+      <span>Operations overview</span>
+    </a>
+    <div class="pi-sidebar-search">
+      <span class="pi-sidebar-search-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="15" height="15"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      </span>
+      <input type="search" id="nav-filter" autocomplete="off"
+             placeholder="Filter navigation"
+             aria-label="{% translate 'Filter navigation items' %}">
+    </div>
+  </div>
+  <div class="pi-sidebar-nav">
+    {% include 'admin/app_list.html' with app_list=available_apps show_changelinks=False %}
+  </div>
+  <div class="pi-sidebar-foot">
+    <span class="pi-sidebar-dot"></span> Printy operations
+  </div>
+</nav>

@@ -10,7 +10,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Q, Prefetch
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
@@ -35,6 +35,7 @@ from accounts.services.client_visibility import (
     manager_can_see_client_identity,
 )
 from accounts.models import UserProfile
+from api.permissions import manager_verification_block
 from api.services.admin_dashboard import build_admin_dashboard_payload
 from api.visibility import project_shop_identity, projection_role_for_request, scrub_response_for_role
 from jobs.choices import JobAssignmentStatus, ManagedJobAssignmentStatus, ManagedJobPaymentStatus, ManagedJobStatus
@@ -85,6 +86,7 @@ from services.pricing.role_projection import ROLE_MANAGER, project_canonical, pr
 from .canonical_jobs import build_job_projection, current_job_override_state, preview_job_override
 from accounts.services.roles import get_request_active_role_raw, validate_active_role, ActiveRoleNotHeld
 from jobs.action_resolver import resolve_next_step
+from jobs.attention import build_attention
 from jobs.quote_next_step import resolve_quote_next_step
 from jobs.workflow_projection import build_workflow
 from services.pricing.breakdown_projection import production_breakdown_from_preview
@@ -281,7 +283,7 @@ def _dashboard_color_mode(value) -> str:
 def _manager_job_client_name(job, manager) -> str:
     """Client name for a manager: full only once paid into escrow / origin."""
     client = getattr(job, "client", None)
-    if is_paid_job(job) or manager_can_see_client_identity(manager, client_user=client, job=job):
+    if manager_can_see_client_identity(manager, client_user=client, job=job):
         return getattr(client, "name", "") or getattr(client, "email", "") or "Client"
     request = getattr(job, "source_quote_request", None)
     return client_first_name(
@@ -582,6 +584,19 @@ class PartnerDashboardProfileView(BaseDashboardHomeView):
         )
         return profile
 
+    def _payload(self, profile):
+        if profile.manager_verified and profile.broker_profile_active:
+            verification_status = "verified"
+        elif not profile.broker_profile_active:
+            verification_status = "rejected"
+        else:
+            verification_status = "pending"
+        return {
+            "default_markup_rate": str(profile.default_markup_rate),
+            "manager_verified": verification_status == "verified",
+            "verification_status": verification_status,
+        }
+
     def get(self, request):
         from quotes.guardrails import (
             get_partner_markup_default_rate,
@@ -598,7 +613,7 @@ class PartnerDashboardProfileView(BaseDashboardHomeView):
             rate = get_partner_markup_default_rate()
             profile.default_markup_rate = rate
             profile.save(update_fields=["default_markup_rate", "updated_at"])
-        return Response({"default_markup_rate": str(rate)})
+        return Response(self._payload(profile))
 
     def patch(self, request):
         from quotes.guardrails import get_partner_markup_max_rate, get_partner_markup_min_rate
@@ -614,7 +629,7 @@ class PartnerDashboardProfileView(BaseDashboardHomeView):
         serializer.is_valid(raise_exception=True)
         profile.default_markup_rate = serializer.validated_data["default_markup_rate"]
         profile.save(update_fields=["default_markup_rate", "updated_at"])
-        return Response({"default_markup_rate": str(profile.default_markup_rate)})
+        return Response(self._payload(profile))
 
 
 class ProductionDashboardHomeView(BaseDashboardHomeView):
@@ -1110,9 +1125,39 @@ class BaseRoleDetailView(BaseDashboardHomeView):
             "public_token": None,
         }
 
+    def _latest_response_for(self, quote_request):
+        cached = getattr(quote_request, "_prefetched_objects_cache", {}).get("quotes")
+        if cached is not None:
+            candidates = [
+                row
+                for row in cached
+                if str(getattr(row, "status", "") or "") != Quote.PENDING
+            ]
+            if not candidates:
+                return None
+            return max(
+                candidates,
+                key=lambda row: (
+                    getattr(row, "created_at", None),
+                    int(getattr(row, "id", 0) or 0),
+                ),
+            )
+        return (
+            quote_request.quotes.exclude(status=Quote.PENDING)
+            .select_related("financial_split")
+            .order_by("-created_at", "-id")
+            .first()
+        )
+
+    def _latest_job_for(self, quote_request):
+        cached = getattr(quote_request, "_prefetched_objects_cache", {}).get("managed_jobs")
+        if cached is not None:
+            return max(cached, key=lambda row: int(getattr(row, "id", 0) or 0)) if cached else None
+        return quote_request.managed_jobs.order_by("-id").first()
+
     def _quote_row(self, quote_request: QuoteRequest, *, request=None, viewer_read_at=None, client_view: bool = False) -> dict[str, object]:
         serialized = QuoteRequestReadSerializer(quote_request, context={"request": request}).data
-        latest_response = quote_request.quotes.exclude(status=Quote.PENDING).select_related("financial_split").order_by("-created_at", "-id").first()
+        latest_response = self._latest_response_for(quote_request)
         latest_response_payload = serialized.get("latest_response")
         roles = set(resolve_user_roles(request.user)) if request is not None and getattr(request, "user", None) else set()
         # Audit #3b: the client dashboard never shows production cost or the
@@ -1200,22 +1245,33 @@ class BaseRoleDetailView(BaseDashboardHomeView):
             # needs_attention/muted.
             **read_fields(viewer_read_at),
         }
+        quote_viewer_role = "buyer" if client_view else "manager"
         row["next_step"] = resolve_quote_next_step(
             quote_request=quote_request,
-            viewer_role="buyer" if client_view else "manager",
+            viewer_role=quote_viewer_role,
         )
-        managed_job = quote_request.managed_jobs.order_by("-id").first()
-        # P10 (C04): ticket for the quote-request stage (pre-job) or its job.
-        ticket_source = managed_job or quote_request
+        row["attention"] = build_attention(
+            quote_request, quote_viewer_role, row["next_step"]
+        )
+        managed_job = self._latest_job_for(quote_request)
+        # P10 (C04): quote row ticket comes from the quote authority; the
+        # nested managed job (if any) gets its own job ticket so one card
+        # cannot carry two owners/actions.
         ticket_role = (
             "buyer" if client_view else
             ("manager" if request is not None and CANONICAL_PARTNER_ROLE in set(resolve_user_roles(request.user)) else "buyer")
         )
         try:
             from jobs.ticket_projection import build_ticket
-            row["ticket"] = build_ticket(ticket_source, viewer_role=ticket_role)
+            row["ticket"] = build_ticket(quote_request, viewer_role=ticket_role)
+            managed_job_ticket = (
+                build_ticket(managed_job, viewer_role=ticket_role)
+                if managed_job is not None
+                else None
+            )
         except Exception:
             row["ticket"] = None
+            managed_job_ticket = None
         row["managed_job"] = {
             "id": managed_job.id,
             "job_reference": managed_job.managed_reference,
@@ -1229,7 +1285,7 @@ class BaseRoleDetailView(BaseDashboardHomeView):
             "assignment_status": managed_job.assignment_status,
             "dispatched_at": managed_job.dispatched_at,
             **self._client_tracking_payload(managed_job),
-            "ticket": row["ticket"],
+            "ticket": managed_job_ticket,
         } if managed_job else None
         return row
 
@@ -1257,7 +1313,16 @@ class BaseRoleDetailView(BaseDashboardHomeView):
             # Law 1.3: the printer view carries no payment information.
             artwork_workflow = {key: value for key, value in artwork_workflow.items() if key != "payment_block_reason"}
             payment_block_reason = None
-        assignment = job.assignments.filter(reassigned_from__isnull=True).order_by("-id").first()
+        cached_assignments = getattr(job, "_prefetched_objects_cache", {}).get("assignments")
+        if cached_assignments is not None:
+            active = [
+                row
+                for row in cached_assignments
+                if getattr(row, "reassigned_from_id", None) is None
+            ]
+            assignment = max(active, key=lambda row: int(getattr(row, "id", 0) or 0)) if active else None
+        else:
+            assignment = job.assignments.filter(reassigned_from__isnull=True).order_by("-id").first()
         row = {
             "id": job.id,
             "reference": job.managed_reference,
@@ -1338,6 +1403,7 @@ class BaseRoleDetailView(BaseDashboardHomeView):
         _resolver_role = {"client": "buyer", "partner": "manager", "production": "printer"}.get(role)
         if _resolver_role is not None:
             row["next_step"] = resolve_next_step(job, _resolver_role)
+            row["attention"] = build_attention(job, _resolver_role, row["next_step"])
             row["workflow"] = build_workflow(job, viewer_role=_resolver_role)
         return row
 
@@ -1350,6 +1416,17 @@ class ClientQuoteListView(BaseRoleDetailView):
         rows = (
             QuoteRequest.objects.filter(Q(created_by=request.user) | Q(on_behalf_of=request.user))
             .select_related("shop", "assigned_manager")
+            .prefetch_related(
+                Prefetch("quotes", queryset=Quote.objects.select_related("shop", "financial_split")),
+                Prefetch(
+                    "managed_jobs",
+                    queryset=ManagedJob.objects.select_related(
+                        "assigned_shop", "source_quote", "source_quote_request"
+                    ).prefetch_related("assignments", "job_events", "job_files"),
+                ),
+                "attachments",
+                "items",
+            )
             .distinct()
             .order_by("-updated_at", "-created_at")
         )
@@ -1382,7 +1459,7 @@ class ClientJobListView(BaseRoleDetailView):
         jobs = (
             ManagedJob.objects.filter(Q(client=request.user) | Q(created_by=request.user))
             .select_related("assigned_shop", "source_quote", "source_quote_request", "client", "broker", "created_by")
-            .prefetch_related("job_events", "assignments")
+            .prefetch_related("job_events", "assignments", "job_files")
             .order_by("-updated_at", "-created_at")
             .distinct()
         )
@@ -1410,7 +1487,14 @@ class ClientJobDetailView(BaseRoleDetailView):
 
     def get(self, request, pk):
         job = get_object_or_404(
-            ManagedJob.objects.select_related("assigned_shop"),
+            ManagedJob.objects.select_related(
+                "assigned_shop",
+                "source_quote",
+                "source_quote_request",
+                "client",
+                "broker",
+                "created_by",
+            ).prefetch_related("assignments", "job_files", "job_events"),
             Q(client=request.user) | Q(created_by=request.user),
             pk=pk,
         )
@@ -1519,7 +1603,17 @@ class PartnerQuoteListDetailView(ManagerCapablePartnerQuoteView):
     def get_queryset(self, request):
         return QuoteRequest.objects.filter(
             Q(created_by=request.user) | Q(assigned_manager=request.user) | Q(managed_jobs__broker=request.user)
-        ).select_related("shop", "on_behalf_of", "assigned_manager").distinct().order_by("-updated_at", "-created_at")
+        ).select_related("shop", "on_behalf_of", "assigned_manager").prefetch_related(
+            Prefetch("quotes", queryset=Quote.objects.select_related("shop", "financial_split")),
+            Prefetch(
+                "managed_jobs",
+                queryset=ManagedJob.objects.select_related(
+                    "assigned_shop", "source_quote", "source_quote_request"
+                ).prefetch_related("assignments", "job_events", "job_files"),
+            ),
+            "attachments",
+            "items",
+        ).distinct().order_by("-updated_at", "-created_at")
 
     def get(self, request, pk=None):
         if pk is not None:
@@ -1621,6 +1715,9 @@ class PartnerQuoteDeclineView(ManagerCapablePartnerQuoteView):
         ).select_related("shop", "on_behalf_of", "assigned_manager").distinct()
 
     def post(self, request, pk):
+        blocked = manager_verification_block(request.user)
+        if blocked is not None:
+            return blocked
         quote_request = get_object_or_404(self.get_queryset(request), pk=pk)
         reason = str(request.data.get("reason") or "").strip()
         if not reason:
@@ -1630,7 +1727,11 @@ class PartnerQuoteDeclineView(ManagerCapablePartnerQuoteView):
                 {"detail": "This request is already closed.", "status": quote_request.status},
                 status=400,
             )
-        if quote_request.managed_jobs.exists():
+        from accounts.services.client_visibility import PAID_PAYMENT_STATUSES
+
+        if quote_request.managed_jobs.filter(
+            payment_status__in=PAID_PAYMENT_STATUSES
+        ).exists():
             return Response({"detail": "A paid job already exists on this request."}, status=400)
         if quote_request.quotes.filter(status="accepted").exists():
             return Response({"detail": "An accepted offer already exists on this request."}, status=400)
@@ -1644,21 +1745,25 @@ class PartnerQuoteDeclineView(ManagerCapablePartnerQuoteView):
         quote_request.request_snapshot = snapshot
         quote_request.status = QuoteStatus.REJECTED
         quote_request.save(update_fields=["request_snapshot", "status", "updated_at"])
+        # Law 55 / 2e: decline timestamps the manager response and immediately
+        # makes the client eligible to switch.
+        from jobs.manager_assignments import mark_manager_responded_for_quote_request
+        from jobs.models import JobManagerAssignment
 
-        buyer = quote_request.on_behalf_of or quote_request.created_by
-        if buyer and buyer.id != request.user.id:
-            notify_quote_event(
-                recipient=buyer,
-                notification_type=Notification.REQUEST_DECLINED,
-                message=(
-                    f"Your manager declined request "
-                    f"{quote_request.request_reference or quote_request.id}. "
-                    "You can choose another verified manager."
-                ),
-                object_type="quote_request",
-                object_id=quote_request.id,
-                actor=request.user,
-            )
+        mark_manager_responded_for_quote_request(
+            quote_request,
+            request.user,
+            status=JobManagerAssignment.Status.DECLINED,
+        )
+
+        from notifications.fanout import emit_event
+
+        emit_event(
+            "quote_declined",
+            quote_request=quote_request,
+            actor=request.user,
+            extra={"cycle": f"declined:{quote_request.id}:{quote_request.updated_at.isoformat() if quote_request.updated_at else ''}"},
+        )
         record = {
             "quote_request_id": quote_request.id,
             "status": quote_request.status,
@@ -1679,6 +1784,9 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
 
     @transaction.atomic
     def post(self, request, pk):
+        blocked = manager_verification_block(request.user)
+        if blocked is not None:
+            return blocked
         quote_request = get_object_or_404(self.get_queryset(request), pk=pk)
         # Serialise two concurrent sends (double-click / retry). Without the
         # lock both requests saw the old response and both sent an email.
@@ -2020,6 +2128,7 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
             response_snapshot["quantity_pricing_snapshot"] = quantity_pricing_snapshot
         response_snapshot["pricing"] = {**dict(response_snapshot.get("pricing") or {}), "grand_total": str(financial_split["client_total"])}
         response_snapshot["totals"] = {**dict(response_snapshot.get("totals") or {}), "grand_total": str(financial_split["client_total"])}
+        service_emitted = latest_response.status == Quote.PENDING
         if latest_response.status == Quote.PENDING:
             latest_response = update_quote_response(
                 response=latest_response,
@@ -2068,6 +2177,15 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
             quote_request.status = QuoteRequest.QUOTED
             update_fields.append("status")
         quote_request.save(update_fields=update_fields)
+        # Law 55: sending the quote timestamps the first manager response.
+        from jobs.manager_assignments import mark_manager_responded_for_quote_request
+        from jobs.models import JobManagerAssignment
+
+        mark_manager_responded_for_quote_request(
+            quote_request,
+            request.user,
+            status=JobManagerAssignment.Status.QUOTED,
+        )
         # LAW 2.3: the revised total must be acknowledged by the buyer before
         # payment can start. This is the same flag the override path sets.
         from quotes.overrides import flag_buyer_price_updated
@@ -2076,6 +2194,7 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
             quote_request=quote_request,
             old_total=previous_client_total,
             new_total=financial_split["client_total"],
+            actor=request.user,
         )
         client_recipient = quote_request.on_behalf_of or quote_request.created_by
         manager_name = (
@@ -2098,16 +2217,18 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
                 "expires_at": latest_response.expires_at.isoformat() if latest_response.expires_at else None,
             },
         )
-        if client_recipient and getattr(client_recipient, "id", None) != request.user.id:
-            notify_quote_event(
-                recipient=client_recipient,
-                notification_type=Notification.SHOP_QUOTE_SENT,
-                message=f"Your quote request #{quote_request.id} has a new quote from {manager_name}.",
-                object_type="quote_request",
-                object_id=quote_request.id,
-                actor=request.user,
-            )
+        if not service_emitted:
+            from notifications.fanout import emit_event
 
+            emit_event(
+                "quote_revised",
+                quote_request=quote_request,
+                actor=request.user,
+                extra={
+                    "quote_id": latest_response.id,
+                    "cycle": f"quote:{latest_response.id}:{latest_response.status}:{latest_response.updated_at.isoformat() if latest_response.updated_at else ''}",
+                },
+            )
         payment_payload = None
         artwork_payment_block = None
         if is_offline_quote:
@@ -2183,6 +2304,9 @@ class PartnerQuoteAttachClientView(BaseRoleDetailView):
 
     @transaction.atomic
     def patch(self, request, pk):
+        blocked = manager_verification_block(request.user)
+        if blocked is not None:
+            return blocked
         quote_request = get_object_or_404(self.get_queryset(request), pk=pk)
         if quote_request.status != "draft":
             return Response({"detail": "Only draft partner quotes can attach a client."}, status=400)
@@ -2319,6 +2443,9 @@ class PartnerAssignedRequestQuoteCreateView(ManagerCapablePartnerQuoteView):
         ).select_related("shop", "on_behalf_of", "assigned_manager").distinct()
 
     def post(self, request, pk):
+        blocked = manager_verification_block(request.user)
+        if blocked is not None:
+            return blocked
         quote_request = get_object_or_404(self.get_queryset(request), pk=pk)
         if quote_request.assigned_manager_id != request.user.id:
             raise PermissionDenied("You cannot respond to this quote request.")
@@ -2594,7 +2721,7 @@ class PartnerJobListDetailView(BaseRoleDetailView):
     allowed_roles = (CANONICAL_PARTNER_ROLE,)
 
     def get_queryset(self, request):
-        return ManagedJob.objects.filter(_partner_managed_job_filter(request.user)).select_related("client", "assigned_shop").order_by("-updated_at", "-created_at")
+        return ManagedJob.objects.filter(_partner_managed_job_filter(request.user)).select_related("client", "assigned_shop", "source_quote", "source_quote_request").prefetch_related("assignments", "job_files", "job_events").order_by("-updated_at", "-created_at")
 
     def get(self, request, pk=None):
         if pk is not None:
@@ -2650,6 +2777,10 @@ class ManagerJobOverrideView(BaseRoleDetailView):
         )
 
     def post(self, request, job_id):
+        if self.persist:
+            blocked = manager_verification_block(request.user)
+            if blocked is not None:
+                return blocked
         job = get_object_or_404(self.get_queryset(request), pk=job_id)
         serializer = ManagerJobOverrideSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -2778,9 +2909,9 @@ class PartnerClientListView(BaseRoleDetailView):
     allowed_roles = (CANONICAL_PARTNER_ROLE,)
 
     def _client_rows_from_quote_history(self, request):
-        rows: list[dict[str, object]] = []
-        seen: set[tuple[object, str, str]] = set()
-        quote_requests = QuoteRequest.objects.filter(created_by=request.user).select_related("on_behalf_of").order_by("-updated_at", "-created_at")[:100]
+        rows_by_key: dict[tuple[object, str, str], dict[str, object]] = {}
+        order: list[tuple[object, str, str]] = []
+        quote_requests = QuoteRequest.objects.filter(created_by=request.user).select_related("on_behalf_of").order_by("-updated_at", "-created_at", "-id")[:100]
         for quote_request in quote_requests:
             snapshot = quote_request.request_snapshot if isinstance(quote_request.request_snapshot, dict) else {}
             pending_client = snapshot.get("pending_client") if isinstance(snapshot.get("pending_client"), dict) else {}
@@ -2807,12 +2938,20 @@ class PartnerClientListView(BaseRoleDetailView):
                 is_offline=quote_request.on_behalf_of_id is None,
                 visible=visible,
             )
-            key = (row.get("client_id"), raw_phone, raw_email)
-            if key in seen or not (row.get("client_id") or row.get("phone") or row.get("email") or row.get("name")):
+            if not (row.get("client_id") or row.get("phone") or row.get("email") or row.get("name")):
                 continue
-            seen.add(key)
-            rows.append(row)
-        return rows
+            key = (
+                ("id", row.get("client_id")) if row.get("client_id") else
+                ("contact", raw_phone, raw_email)
+            )
+            if key not in rows_by_key:
+                rows_by_key[key] = row
+                order.append(key)
+            elif not visible:
+                # LAW 37-41: if any linked request is still unpaid, the client
+                # list row stays masked even when an older request was paid.
+                rows_by_key[key] = row
+        return [rows_by_key[key] for key in order]
 
     def _pending_invite_rows(self, request):
         from accounts.models import ClientInvite
@@ -2883,6 +3022,9 @@ class PartnerClientListView(BaseRoleDetailView):
 
     @transaction.atomic
     def post(self, request):
+        blocked = manager_verification_block(request.user)
+        if blocked is not None:
+            return blocked
         serializer = PartnerClientCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         try:
@@ -2992,6 +3134,7 @@ class ProductionJobListDetailView(BaseRoleDetailView):
         return (
             ManagedJob.objects.filter(_production_shop_filter(request.user))
             .select_related("assigned_shop", "source_quote", "source_quote_request")
+            .prefetch_related("assignments", "job_files", "job_events")
             .distinct()
             .order_by("-operational_priority_level", "-updated_at")
         )

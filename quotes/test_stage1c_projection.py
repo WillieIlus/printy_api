@@ -236,23 +236,32 @@ class QuoteNextActionTests(QuoteProjectionBase):
         return item["next_action"]
 
     def test_role_status_action_matrix(self):
+        # Unified output from jobs.quote_next_step: one owner/action code per
+        # quote state; the viewer only changes is_mine/labels, never the code.
         cases = [
-            ("pending", "buyer", "continue_quote"),
+            ("pending", "buyer", "prepare_quote"),
             ("pending", "manager", "prepare_quote"),
             ("sent", "buyer", "review_quote"),
-            ("sent", "manager", "none"),
+            ("sent", "manager", "review_quote"),
             ("accepted", "buyer", "pay_quote"),
-            ("accepted", "manager", "none"),
-            ("declined", "buyer", "start_quote"),
-            ("declined", "manager", "revise_quote"),
-            ("expired", "buyer", "start_quote"),
-            ("expired", "manager", "revise_quote"),
-            ("sent", "printer", "none"),
-            ("sent", "admin", "none"),
+            ("accepted", "manager", "pay_quote"),
+            ("declined", "buyer", "none"),
+            ("declined", "manager", "none"),
+            ("expired", "buyer", "none"),
+            ("expired", "manager", "none"),
+            ("sent", "printer", "review_quote"),
+            ("sent", "admin", "review_quote"),
         ]
         for status, role, expected in cases:
             with self.subTest(status=status, role=role):
-                self.assertEqual(self._action(quote_status=status, viewer_role=role)["code"], expected)
+                action = self._action(quote_status=status, viewer_role=role)
+                self.assertEqual(action["code"], expected)
+                if status in {"declined", "expired"}:
+                    self.assertEqual(action["actor"], "none")
+                elif status == "pending":
+                    self.assertEqual(action["actor"], "manager")
+                else:
+                    self.assertEqual(action["actor"], "buyer")
 
 
 class QuotePrivacyTests(QuoteProjectionBase):

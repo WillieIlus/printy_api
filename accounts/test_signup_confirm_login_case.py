@@ -1,4 +1,4 @@
-﻿from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlparse
 
 from allauth.account.models import EmailAddress
 from django.core import mail

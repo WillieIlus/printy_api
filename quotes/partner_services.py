@@ -578,6 +578,15 @@ def respond_to_assigned_quote_request(
         note=note or "Your Print Manager has done the pricing for you. Review the price and delivery date, then accept when you are ready - your money stays safe in escrow until you confirm delivery.",
     )
     _persist_quote_split(quote=response, split=split)
+    # Law 55: the manager's quote response is timestamped on first response.
+    from jobs.manager_assignments import mark_manager_responded_for_quote_request
+    from jobs.models import JobManagerAssignment
+
+    mark_manager_responded_for_quote_request(
+        quote_request,
+        partner_user,
+        status=JobManagerAssignment.Status.QUOTED,
+    )
     return {
         "quote_request": quote_request,
         "quote": response,

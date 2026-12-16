@@ -16,6 +16,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts.models import UserProfile
 from jobs.choices import (
     JobAssignmentStatus,
     JobFileStatus,
@@ -66,6 +67,11 @@ class PartnerJobDispatchContractTestCase(TestCase):
             role=User.Role.PARTNER,
             capability_overrides={"can_source_jobs": True, "can_manage_clients": True},
         )
+        for manager in (self.broker, self.other_broker):
+            profile, _ = UserProfile.objects.get_or_create(user=manager)
+            profile.manager_verified = True
+            profile.broker_profile_active = True
+            profile.save(update_fields=["manager_verified", "broker_profile_active", "updated_at"])
         self.shop_owner = User.objects.create_user(
             email="dispatch-contract-shop@example.com",
             password="pass",

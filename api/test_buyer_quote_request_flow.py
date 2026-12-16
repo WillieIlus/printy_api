@@ -28,7 +28,10 @@ class BuyerQuoteRequestFlowTests(TestCase):
             role=User.Role.BROKER,
             name="Kaskazini Solutions",
         )
-        UserProfile.objects.get_or_create(user=self.manager)
+        UserProfile.objects.update_or_create(
+            user=self.manager,
+            defaults={"manager_verified": True, "broker_profile_active": True},
+        )
         self.api.force_authenticate(user=self.client_user)
 
     def _create_draft(self):
@@ -82,6 +85,8 @@ class BuyerQuoteRequestFlowTests(TestCase):
         self.assertEqual(items[0]["quote_request"]["request_reference"], request["request_reference"])
 
     def test_request_defaults_to_printy_auto_when_no_manager_is_picked(self):
+        # No manager is available for auto-assignment, so Printy holds it.
+        UserProfile.objects.filter(user=self.manager).update(accepts_new_jobs=False)
         draft_payload = self._create_draft()
 
         sent = self.api.post(f"{DRAFTS_URL}{draft_payload['id']}/send/", {}, format="json")

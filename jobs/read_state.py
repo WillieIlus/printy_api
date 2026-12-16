@@ -62,3 +62,20 @@ def read_map(*, viewer: Any, item_type: str, item_ids: Iterable[int]) -> dict[in
 def read_fields(read_at) -> dict[str, Any]:
     """The two read-state fields returned on every list/detail item."""
     return {"viewer_read_at": read_at, "unread": read_at is None}
+
+
+def mark_unread(*, viewer: Any, item_type: str, item_id: int):
+    """Bump a viewer's existing/read state back to unread for one item.
+
+    Reuses the single ViewerItemReadState table (no parallel unread system).
+    Returns the state row, or None for an invalid viewer/id.
+    """
+    if not _is_viewer(viewer) or not item_id:
+        return None
+    state, _created = ViewerItemReadState.objects.update_or_create(
+        viewer=viewer,
+        item_type=item_type,
+        item_id=item_id,
+        defaults={"read_at": None},
+    )
+    return state

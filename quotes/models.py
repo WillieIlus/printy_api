@@ -1169,6 +1169,7 @@ class ManagerCalculatorQuote(TimeStampedModel):
         PAID = "paid", _("Paid")
         EXPIRED = "expired", _("Expired")
         SUPERSEDED = "superseded", _("Superseded")
+        VOIDED = "voided", _("Voided")
 
     class MarkupKind(models.TextChoices):
         PERCENT = "percent", _("Percent")

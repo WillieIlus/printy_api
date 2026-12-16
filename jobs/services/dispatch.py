@@ -154,6 +154,15 @@ def dispatch_job_to_shop(*, managed_job: ManagedJob, dispatched_by, shop=None, n
         actor=dispatched_by,
         note=f"Job {managed_job.managed_reference} dispatched to {target_shop.name}.",
     )
+    from notifications.fanout import emit_event, resolve_actions
+
+    emit_event(
+        "job_dispatched",
+        managed_job=managed_job,
+        actor=dispatched_by,
+        extra={"assignment_id": assignment.id},
+    )
+    resolve_actions(managed_job, ["dispatch_job", "reassign_job"], user=dispatched_by)
     record_job_status_event(
         managed_job=managed_job,
         assignment=assignment,
@@ -162,7 +171,6 @@ def dispatch_job_to_shop(*, managed_job: ManagedJob, dispatched_by, shop=None, n
         summary=f"Managed job dispatched to {target_shop.name}.",
         metadata={"assigned_shop_id": target_shop.id, "source_quote_id": managed_job.source_quote_id},
     )
-    _notify_shop_dispatched(managed_job=managed_job, target_shop=target_shop, dispatched_by=dispatched_by)
     return assignment
 
 

@@ -14,7 +14,7 @@ pricing:       PrintingRate, FinishingRate,
                ShopPricingSettings, VolumeDiscount, PlatformFeePolicy
 quotes:        CalculatorDraft, QuoteRequest, ProductionOption, Quote,
                QuoteItem, QuoteShareLink, QuoteFinancialSplit
-jobs:          ManagedJob, JobAssignment, JobFile, JobStatusEvent,
+jobs:          ManagedJob, JobAssignment, JobManagerAssignment, JobFile, JobStatusEvent,
                ProductionOrder
 payments:      Payment, MpesaSTKRequest
 notifications: Notification

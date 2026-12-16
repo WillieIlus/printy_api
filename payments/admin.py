@@ -2,8 +2,10 @@ from django.conf import settings
 from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
 from django.utils import timezone
+from django.utils.html import format_html
 import logging
 
+from core.templatetags.printy_admin import badge_tone
 from payments.models import MpesaSTKRequest, Payment, PaymentPhoneConsent
 from payments.services import ACTIVE_PAYMENT_STATUSES, handle_stk_callback, mark_payment_paid
 from quotes.choices import QuoteOfferStatus
@@ -16,12 +18,100 @@ def _sandbox_mpesa_enabled() -> bool:
     return str(getattr(settings, "MPESA_ENV", "") or getattr(settings, "MPESA_ENVIRONMENT", "")).lower() == "sandbox"
 
 
+def _status_badge(value, label=None):
+    if value in (None, ""):
+        return "—"
+    return format_html(
+        '<span class="pi-badge pi-badge-{}">{}</span>',
+        badge_tone(value),
+        label or value,
+    )
+
+
+class MpesaSTKRequestInline(admin.TabularInline):
+    model = MpesaSTKRequest
+    extra = 0
+    fields = [
+        "phone_number",
+        "amount",
+        "status",
+        "checkout_request_id",
+        "requested_at",
+        "completed_at",
+    ]
+    readonly_fields = ["requested_at", "completed_at"]
+    show_change_link = True
+    verbose_name_plural = "M-Pesa STK requests"
+
+
+class PaymentPhoneConsentInline(admin.TabularInline):
+    model = PaymentPhoneConsent
+    extra = 0
+    can_delete = False
+    fields = ["user", "phone_number", "source", "created_at"]
+    readonly_fields = fields
+    show_change_link = True
+    verbose_name_plural = "Phone payment consents"
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(Payment)
 class PaymentAdmin(admin.ModelAdmin):
-    list_display = ["id", "amount", "currency", "method", "provider", "status", "created_at"]
+    list_display = ["id", "amount", "currency", "method", "provider", "status_badge", "created_at"]
     list_filter = ["method", "provider", "status"]
     search_fields = ["account_reference", "checkout_request_id", "merchant_request_id", "mpesa_receipt_number"]
+    list_select_related = ["quote", "managed_job", "payer"]
     actions = ["simulate_sandbox_payment_confirmation"]
+    readonly_fields = ["created_at", "updated_at"]
+    inlines = [MpesaSTKRequestInline, PaymentPhoneConsentInline]
+    fieldsets = (
+        (
+            "Payment overview",
+            {
+                "fields": (
+                    ("amount", "currency"),
+                    ("method", "provider"),
+                    ("status", "payer"),
+                )
+            },
+        ),
+        (
+            "Linked records",
+            {"fields": (("quote", "managed_job"), ("account_reference", "payer_phone"))},
+        ),
+        (
+            "M-Pesa references",
+            {
+                "classes": ("collapse",),
+                "fields": (
+                    ("checkout_request_id", "merchant_request_id"),
+                    "mpesa_receipt_number",
+                ),
+            },
+        ),
+        (
+            "Amounts and confirmation",
+            {
+                "fields": (
+                    ("expected_amount", "received_amount"),
+                    "confirmed_at",
+                    ("created_at", "updated_at"),
+                )
+            },
+        ),
+    )
+
+    @admin.display(description="Status", ordering="status")
+    def status_badge(self, obj):
+        return _status_badge(obj.status, obj.get_status_display())
 
     def _get_or_create_sandbox_stk_request(self, payment):
         stk_request = payment.mpesa_stk_requests.exclude(
@@ -180,10 +270,47 @@ class PaymentAdmin(admin.ModelAdmin):
 
 @admin.register(MpesaSTKRequest)
 class MpesaSTKRequestAdmin(admin.ModelAdmin):
-    list_display = ["id", "payment", "phone_number", "amount", "status", "requested_at"]
+    list_display = ["id", "payment", "phone_number", "amount", "status_badge", "requested_at"]
     list_filter = ["status"]
     search_fields = ["account_reference", "checkout_request_id", "merchant_request_id", "phone_number"]
+    list_select_related = ["payment"]
     actions = ["simulate_sandbox_stk_success"]
+    fieldsets = (
+        (
+            "STK request",
+            {
+                "fields": (
+                    "payment",
+                    ("phone_number", "amount"),
+                    ("account_reference", "status"),
+                )
+            },
+        ),
+        (
+            "Daraja references",
+            {
+                "fields": (
+                    ("merchant_request_id", "checkout_request_id"),
+                    ("response_code", "requested_at"),
+                    "completed_at",
+                )
+            },
+        ),
+        (
+            "Responses",
+            {
+                "classes": ("collapse",),
+                "fields": (
+                    ("response_description", "customer_message"),
+                    ("raw_response", "raw_callback"),
+                ),
+            },
+        ),
+    )
+
+    @admin.display(description="Status", ordering="status")
+    def status_badge(self, obj):
+        return _status_badge(obj.status, obj.get_status_display())
 
     def _sandbox_success_callback(self, *, stk_request, request):
         confirmed_at = timezone.now()
@@ -274,6 +401,7 @@ class PaymentPhoneConsentAdmin(admin.ModelAdmin):
     list_display = ["id", "user", "payment", "source", "phone_number", "created_at"]
     list_filter = ["source", "created_at"]
     search_fields = ["user__email", "phone_number", "payment__account_reference"]
+    list_select_related = ["user", "payment"]
     readonly_fields = [
         "user",
         "payment",

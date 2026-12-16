@@ -18,7 +18,7 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from accounts.models import User
+from accounts.models import User, UserProfile
 from inventory.models import Machine, Paper
 from jobs.models import ManagedJob
 from jobs.timing_services import set_due_date_at_acceptance
@@ -182,6 +182,10 @@ class StandardTurnaroundLawTests(TestCase):
             password="pass12345",
             role="broker",
             partner_profile_enabled=True,
+        )
+        UserProfile.objects.update_or_create(
+            user=partner,
+            defaults={"manager_verified": True, "broker_profile_active": True},
         )
         client_user = User.objects.create_user(
             email="law-client@printy.test", password="pass12345", role="client"
