@@ -25,6 +25,7 @@ from api.visibility import (
     SHOP_ACTOR,
 )
 from jobs.action_resolver import resolve_next_step
+from jobs.attention import build_attention
 from jobs.choices import JobFileStatus, JobFileType
 from jobs.file_services import get_visible_job_files_for_actor
 from jobs.job_codes import job_code
@@ -588,6 +589,7 @@ def build_job_card(job, *, viewer_role: str, user) -> dict[str, Any]:
     """Build the role-aware card envelope for one managed job."""
     resolver_role = "manager" if viewer_role == "admin" else viewer_role
     step = resolve_next_step(job, resolver_role)
+    attention = build_attention(job, viewer_role, step)
     stage_key = str(step.get("canonical_stage") or canonical_stage_for_job(job))
     stage_key = stage_key if stage_key in STAGE_LABELS else "quote_accepted"
     action = step.get("next_action") or {}
@@ -629,6 +631,7 @@ def build_job_card(job, *, viewer_role: str, user) -> dict[str, Any]:
         "intake_path": _intake_path(job),
         "delivery": _delivery_payload(job),
         "ticket": ticket,
+        "attention": attention,
     }
 
     if viewer_role in {"manager", "admin"}:

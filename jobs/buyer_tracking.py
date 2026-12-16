@@ -14,6 +14,7 @@ from django.utils.dateparse import parse_datetime
 from jobs.artwork_confirmation import get_artwork_confirmation_payload
 from jobs.artwork_workflow import get_artwork_workflow_payload
 from jobs.action_resolver import resolve_next_step
+from jobs.attention import build_attention
 from jobs.choices import ManagedJobPaymentStatus, ManagedJobStatus
 from jobs.file_services import managed_job_artwork_state
 from jobs.finishing import finishing_labels
@@ -77,6 +78,7 @@ def tracked_jobs_queryset(*, user, now: datetime | None = None):
         .prefetch_related(
             "assignments",
             "job_events",
+            "job_files",
             "source_quote_request__items__finishings__finishing_rate",
         )
     )
@@ -162,6 +164,7 @@ def build_tracked_job(job: ManagedJob, *, now: datetime | None = None) -> dict[s
         ticket = build_ticket(job, viewer_role="buyer", now=now, events=events)
     except Exception:
         ticket = None
+    next_step = resolve_next_step(job, "buyer")
 
     return {
         "id": job.id,
@@ -206,7 +209,8 @@ def build_tracked_job(job: ManagedJob, *, now: datetime | None = None) -> dict[s
         "artwork_status_label": artwork_state["artwork_status_label"],
         "artwork_confirmation": get_artwork_confirmation_payload(job),
         "artwork_workflow": get_artwork_workflow_payload(job),
-        "next_step": resolve_next_step(job, "buyer"),
+        "next_step": next_step,
+        "attention": build_attention(job, "buyer", next_step),
         "short_title": build_job_title(job, long_form=False),
         "ticket": ticket,
         "_due_sort": due_at or datetime.max.replace(tzinfo=dt_timezone.utc),

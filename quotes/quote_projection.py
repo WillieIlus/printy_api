@@ -26,6 +26,7 @@ from accounts.services.roles import is_broker
 from quotes.choices import CalculatorDraftStatus, QuoteOfferStatus, QuoteStatus
 from quotes.models import CalculatorDraft, Quote, QuoteRequest
 from services.pricing.spec_title import build_calculator_spec_text
+from jobs.quote_next_step import resolve_quote_next_step
 
 CANONICAL_STATUSES: tuple[str, ...] = (
     "Draft",
@@ -351,44 +352,51 @@ def _action(code: str, label: str, actor: str, params: dict[str, Any]) -> dict[s
     return {"code": code, "label": label, "actor": actor, "params": params}
 
 
+# Backward-compatible wrapper for direct callers that only know the canonical
+# status. The real authority lives in jobs.quote_next_step.
 def resolve_quote_next_action(
     *,
     status: str,
     viewer_role: str,
     params: dict[str, Any],
+    subject: Any = None,
 ) -> dict[str, Any]:
-    """One next action for a quote, role-aware. No money is computed here."""
-    if viewer_role == "admin":
-        return _action(code="none", label="No action needed", actor="none", params=params)
-    if viewer_role == "printer":
-        return _action(code="none", label="No action needed", actor="none", params=params)
+    """One next action for a quote, delegated to the single quote resolver."""
+    if subject is None:
+        step = resolve_quote_next_step(status=status, viewer_role=viewer_role)
+    elif isinstance(subject, QuoteRequest):
+        step = resolve_quote_next_step(
+            quote_request=subject, viewer_role=viewer_role
+        )
+    elif isinstance(subject, Quote):
+        step = resolve_quote_next_step(quote=subject, viewer_role=viewer_role)
+    else:
+        step = resolve_quote_next_step(
+            calculator_draft=subject, viewer_role=viewer_role
+        )
+    action = step.get("next_action") or {}
+    return {
+        "code": str(action.get("key") or "none"),
+        "label": str(action.get("label") or "No action needed"),
+        "actor": str(step.get("owner_role") or "none"),
+        "params": params,
+        "owner_role": str(step.get("owner_role") or "none"),
+        "is_mine": bool(step.get("is_mine")),
+    }
 
-    if status == "Draft":
-        if viewer_role == "buyer":
-            return _action("continue_quote", "Continue your quote", "buyer", params)
-        if viewer_role == "manager":
-            return _action("prepare_quote", "Prepare and send the quote", "manager", params)
-    if status == "Sent":
-        if viewer_role == "buyer":
-            return _action("review_quote", "Review and accept the quote", "buyer", params)
-        if viewer_role == "manager":
-            return _action("none", "Waiting on the client", "buyer", params)
-    if status == "Accepted":
-        if viewer_role == "buyer":
-            return _action("pay_quote", "Pay into escrow", "buyer", params)
-        if viewer_role == "manager":
-            return _action("none", "Waiting on payment", "buyer", params)
-    if status == "Declined":
-        if viewer_role == "buyer":
-            return _action("start_quote", "Start a new quote", "buyer", params)
-        if viewer_role == "manager":
-            return _action("revise_quote", "Send a revised quote", "manager", params)
-    if status == "Expired":
-        if viewer_role == "buyer":
-            return _action("start_quote", "Start a new quote", "buyer", params)
-        if viewer_role == "manager":
-            return _action("revise_quote", "Send a fresh quote", "manager", params)
-    return _action("none", "No action needed", "none", params)
+
+def _next_step_for_source(source, *, viewer_role: str, user=None) -> dict[str, Any]:
+    if isinstance(source, QuoteRequest):
+        step = resolve_quote_next_step(
+            quote_request=source, viewer_role=viewer_role
+        )
+    elif isinstance(source, Quote):
+        step = resolve_quote_next_step(quote=source, viewer_role=viewer_role)
+    else:
+        step = resolve_quote_next_step(
+            calculator_draft=source, viewer_role=viewer_role
+        )
+    return step
 
 
 def _base_item(source, viewer_role: str, user=None) -> dict[str, Any]:
@@ -413,6 +421,15 @@ def _base_item(source, viewer_role: str, user=None) -> dict[str, Any]:
         raw_status = source.status
 
     from_role, to_role = _from_to(source, viewer_role, user=user)
+    step = _next_step_for_source(source, viewer_role=viewer_role, user=user)
+    action = resolve_quote_next_action(
+        status=status,
+        viewer_role=viewer_role,
+        params=params,
+        subject=source,
+    )
+    from jobs.attention import build_attention
+
     item: dict[str, Any] = {
         "id": f"{kind}:{pk}",
         "legacy_type": kind,
@@ -424,11 +441,9 @@ def _base_item(source, viewer_role: str, user=None) -> dict[str, Any]:
         "to": to_role,
         "status": status,
         "status_key": STATUS_KEYS[status],
-        "next_action": resolve_quote_next_action(
-            status=status,
-            viewer_role=viewer_role,
-            params=params,
-        ),
+        "next_step": step,
+        "next_action": action,
+        "attention": build_attention(source, viewer_role, step),
     }
 
     if viewer_role in {"manager", "admin"}:

@@ -4,7 +4,7 @@ API URL configuration with DRF routers.
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 
-from . import account_admin_views, admin_ops_views, dashboard_views, job_messaging_views, manager_money_views, manager_quote_views, manager_views, payment_views, pricing_views, public_matching_views, quote_views, speed_views, timeline_views, views, workflow_views
+from . import account_admin_views, admin_desk_views, admin_ops_views, attention_views, changes_views, dashboard_views, job_messaging_views, manager_assignment_views, manager_money_views, manager_quote_views, manager_views, payment_views, pricing_views, public_matching_views, quote_views, speed_views, timeline_views, views, workflow_views
 from .workflow_views import GuestQuoteRequestView
 from .seo_views import (
     SEOProductDetailView,
@@ -188,6 +188,11 @@ urlpatterns = [
         name="admin-manager-verifications",
     ),
     path(
+        "admin/verifications/managers/<int:user_id>/",
+        admin_desk_views.AdminManagerVerificationDetailView.as_view(),
+        name="admin-manager-verification-detail",
+    ),
+    path(
         "admin/verifications/managers/<int:user_id>/decision/",
         admin_ops_views.AdminManagerVerificationDecisionView.as_view(),
         name="admin-manager-verification-decision",
@@ -196,6 +201,11 @@ urlpatterns = [
         "admin/verifications/printers/",
         admin_ops_views.AdminPrinterVerificationListView.as_view(),
         name="admin-printer-verifications",
+    ),
+    path(
+        "admin/verifications/printers/<int:shop_id>/",
+        admin_desk_views.AdminPrinterVerificationDetailView.as_view(),
+        name="admin-printer-verification-detail",
     ),
     path(
         "admin/verifications/printers/<int:shop_id>/decision/",
@@ -210,11 +220,28 @@ urlpatterns = [
     ),
     path("admin/disputes/", admin_ops_views.AdminDisputeListView.as_view(), name="admin-disputes"),
     path(
+        "admin/disputes/<int:job_id>/",
+        admin_desk_views.AdminDisputeDetailView.as_view(),
+        name="admin-dispute-detail",
+    ),
+    path(
         "admin/disputes/<int:job_id>/resolve/",
         admin_ops_views.AdminDisputeResolveView.as_view(),
         name="admin-dispute-resolve",
     ),
     path("admin/reporting/", admin_ops_views.AdminReportingView.as_view(), name="admin-reporting"),
+    path("admin/users/", admin_desk_views.AdminUserListView.as_view(), name="admin-users"),
+    path("admin/users/<int:pk>/", admin_desk_views.AdminUserDetailView.as_view(), name="admin-user-detail"),
+    path("admin/shops/", admin_desk_views.AdminShopListView.as_view(), name="admin-shops"),
+    path("admin/shops/<int:pk>/", admin_desk_views.AdminShopDetailView.as_view(), name="admin-shop-detail"),
+    path("admin/quote-requests/", admin_desk_views.AdminQuoteRequestListView.as_view(), name="admin-quote-requests"),
+    path("admin/quote-requests/<int:pk>/", admin_desk_views.AdminQuoteRequestDetailView.as_view(), name="admin-quote-request-detail"),
+    path("admin/quotes/", admin_desk_views.AdminQuoteListView.as_view(), name="admin-quotes"),
+    path("admin/quotes/<int:pk>/", admin_desk_views.AdminQuoteDetailView.as_view(), name="admin-quote-detail"),
+    path("admin/jobs/", admin_desk_views.AdminJobListView.as_view(), name="admin-jobs"),
+    path("admin/jobs/<int:pk>/", admin_desk_views.AdminJobDetailView.as_view(), name="admin-job-detail"),
+    path("admin/payments/", admin_desk_views.AdminPaymentListView.as_view(), name="admin-payments"),
+    path("admin/payments/<int:pk>/", admin_desk_views.AdminPaymentDetailView.as_view(), name="admin-payment-detail"),
     path(
         "admin/payments/needs-review/",
         admin_ops_views.AdminNeedsReviewPaymentListView.as_view(),
@@ -226,6 +253,7 @@ urlpatterns = [
         name="admin-payment-resolve-review",
     ),
     path("admin/payouts/", payout_views.AdminPayoutListView.as_view(), name="admin-payouts"),
+    path("admin/payouts/<int:payout_id>/", payout_views.AdminPayoutDetailView.as_view(), name="admin-payout-detail"),
     path("admin/payouts/<int:payout_id>/retry/", payout_views.AdminPayoutRetryView.as_view(), name="admin-payout-retry"),
     path(
         "admin/payouts/<int:payout_id>/approve/",
@@ -272,6 +300,21 @@ urlpatterns = [
     path("managed-jobs/tracked/", dashboard_views.ClientTrackedJobsView.as_view(), name="managed-jobs-tracked"),
     path("tracked-jobs/", dashboard_views.ClientTrackedJobsView.as_view(), name="tracked-jobs"),
     path("jobs/", dashboard_views.ClientJobListView.as_view(), name="client-jobs-compat"),
+    # Manager choice/switching endpoints (law 52-58). Both /managed-jobs/ and
+    # /jobs/ spellings resolve the job by pk, MJ-.../QR-... job code or token.
+    path("managed-jobs/<str:job>/manager-options/", manager_assignment_views.JobManagerOptionsView.as_view(), name="managed-job-manager-options"),
+    path("managed-jobs/<str:job>/choose-for-me/", manager_assignment_views.JobChooseForMeView.as_view(), name="managed-job-choose-for-me"),
+    path("managed-jobs/<str:job>/assign-manager/", manager_assignment_views.JobAssignManagerView.as_view(), name="managed-job-assign-manager"),
+    path("managed-jobs/<str:job>/switch-manager/", manager_assignment_views.JobSwitchManagerView.as_view(), name="managed-job-switch-manager"),
+    path("managed-jobs/<str:job>/manager-assignment/accept/", manager_assignment_views.ManagerAssignmentAcceptView.as_view(), name="managed-job-manager-assignment-accept"),
+    path("managed-jobs/<str:job>/manager-assignment/decline/", manager_assignment_views.ManagerAssignmentDeclineView.as_view(), name="managed-job-manager-assignment-decline"),
+    path("jobs/<str:job>/manager-options/", manager_assignment_views.JobManagerOptionsView.as_view(), name="job-manager-options"),
+    path("jobs/<str:job>/choose-for-me/", manager_assignment_views.JobChooseForMeView.as_view(), name="job-choose-for-me"),
+    path("jobs/<str:job>/assign-manager/", manager_assignment_views.JobAssignManagerView.as_view(), name="job-assign-manager"),
+    path("jobs/<str:job>/switch-manager/", manager_assignment_views.JobSwitchManagerView.as_view(), name="job-switch-manager"),
+    path("jobs/<str:job>/manager-assignment/accept/", manager_assignment_views.ManagerAssignmentAcceptView.as_view(), name="job-manager-assignment-accept"),
+    path("jobs/<str:job>/manager-assignment/decline/", manager_assignment_views.ManagerAssignmentDeclineView.as_view(), name="job-manager-assignment-decline"),
+    path("manager-response-stats/", manager_assignment_views.ManagerResponseStatsView.as_view(), name="manager-response-stats"),
     path("dashboard/client/payments/", dashboard_views.ClientPaymentListView.as_view(), name="dashboard-client-payments"),
     path("dashboard/manager/requests/", dashboard_views.PartnerQuoteListDetailView.as_view(), name="dashboard-manager-requests"),
     path("dashboard/manager/quote-requests/<int:pk>/prefill/", dashboard_views.ManagerQuoteRequestPrefillView.as_view(), name="dashboard-manager-quote-request-prefill"),
@@ -411,6 +454,8 @@ urlpatterns = [
     path("profiles/me/manager-profile/photos/", views.ManagerProfilePhotoUploadView.as_view(), name="manager-profile-photo-upload"),
     path("profiles/", views.ProfileCreateView.as_view(), name="profile-create"),
     path("profiles/<int:pk>/", views.ProfileDetailView.as_view(), name="profile-detail"),
+    path("me/attention/", attention_views.AttentionCountsView.as_view(), name="me-attention"),
+    path("me/changes/", changes_views.MeChangesView.as_view(), name="me-changes"),
     path("me/notifications/", include(notifications_router.urls)),
     path("", include(client_messages_router.urls)),
     path("", include(shop_messages_router.urls)),

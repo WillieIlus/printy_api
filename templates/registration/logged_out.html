@@ -1,0 +1,19 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block title %}Signed out | Printy Backend Admin{% endblock %}
+{% block header %}{% endblock %}
+{% block nav-sidebar %}{% endblock %}
+{% block nav-breadcrumbs %}{% endblock %}
+{% block content_title %}{% endblock %}
+{% block footer %}{% endblock %}
+
+{% block content %}
+<div class="pi-login-shell">
+  <div class="pi-login-card pi-logged-out-card">
+    <h1 class="pi-login-title">{% translate 'You are signed out' %}</h1>
+    <p class="pi-login-sub">{% translate 'Thanks for using Printy Backend Admin. Your session has ended securely.' %}</p>
+    <a href="{% url 'admin:login' %}" class="pi-btn pi-btn-primary pi-btn-block">{% translate 'Sign in again' %}</a>
+  </div>
+</div>
+{% endblock %}

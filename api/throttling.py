@@ -65,3 +65,28 @@ class TrackLookupCodeThrottle(TrustedIdentMixin, SimpleRateThrottle):
             "scope": self.scope,
             "ident": ident,
         }
+
+
+class _ManageAssignmentThrottle(TrustedIdentMixin, SimpleRateThrottle):
+    """Shared user/IP keyed throttle for manager choice endpoints."""
+
+    scope = "manage_switch"
+
+    def get_cache_key(self, request, view):
+        user = getattr(request, "user", None)
+        if user is not None and getattr(user, "is_authenticated", False):
+            ident = f"user:{user.pk}"
+        else:
+            ident = f"ip:{self.get_ident(request)}"
+        return self.cache_format % {
+            "scope": self.scope,
+            "ident": ident,
+        }
+
+
+class ManagerSwitchThrottle(_ManageAssignmentThrottle):
+    scope = "manage_switch"
+
+
+class ChooseForMeThrottle(_ManageAssignmentThrottle):
+    scope = "manage_choose_for_me"

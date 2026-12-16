@@ -340,6 +340,10 @@ def _manager_snapshot(
         quoted_requests=quoted_requests, managed_jobs=managed_jobs_for_history
     )
 
+    from jobs.manager_response_stats import manager_response_stats
+
+    response_stats = manager_response_stats(user, now=now)
+
     return {
         "profile": profile,
         "display_name": display_name,
@@ -354,6 +358,7 @@ def _manager_snapshot(
         "completed_jobs": len(completed_jobs),
         "last_assigned_at": latest_assigned,
         "product_types": product_types,
+        "recent_response_seconds": response_stats["median_response_seconds"],
     }
 
 
@@ -460,19 +465,29 @@ def auto_assign_manager(*, product_type: str = "", now: datetime | None = None) 
     return candidates[0][3]
 
 
-def recommend_managers(
+def _ranked_tier_entries(
     *,
     payload: dict[str, Any],
     buyer=None,
     request=None,
     now: datetime | None = None,
+    exclude_manager_ids=None,
+    tier_limit: int | None = 3,
+    include_unpriced: bool = False,
 ) -> dict[str, Any]:
-    """Return all three speed tiers with their real qualifying managers."""
+    """The single ranking implementation shared by the homepage and jobs.
+
+    Order: no current job / availability, active load, ready-by (per-tier
+    qualification), on-time, fastest recent response time, least recently
+    assigned. Job-fit filters candidates through _can_handle_product and
+    verifies only verified, active, accepting managers.
+    """
     now = now or timezone.now()
     preview = build_public_calculator_preview(payload)
     prices_by_tier = _tier_prices(preview=preview, payload=payload)
     currency = str(preview.get("currency") or "KES")
     product_type = str(payload.get("product_type") or "").strip().lower()
+    excluded = {int(value) for value in (exclude_manager_ids or []) if value is not None}
 
     buyer_is_authenticated = bool(
         buyer is not None and getattr(buyer, "is_authenticated", False)
@@ -485,6 +500,8 @@ def recommend_managers(
 
     snapshots: list[dict[str, Any]] = []
     for profile in _candidate_profiles():
+        if profile.user_id in excluded:
+            continue
         snapshot = _manager_snapshot(profile=profile, now=now)
         if snapshot is None:
             continue
@@ -497,19 +514,21 @@ def recommend_managers(
         snapshots.append(snapshot)
 
     tiers: dict[str, dict[str, Any]] = {}
+    internal_tiers: dict[str, list[dict[str, Any]]] = {}
     for tier_key in DESIGN_SPEED_TIER_KEYS:
         label = DESIGN_SPEED_TIER_LABELS[tier_key]
         price = prices_by_tier.get(tier_key)
-        if price is None:
+        if price is None and not include_unpriced:
             tiers[tier_key] = {
                 "key": tier_key,
                 "label": label,
                 "not_offered": True,
                 "managers": [],
             }
+            internal_tiers[tier_key] = []
             continue
 
-        tier_hours = price.get("turnaround_hours")
+        tier_hours = price.get("turnaround_hours") if price else None
         tier_ready_by = (
             add_working_hours(now, Decimal(str(tier_hours))) if tier_hours else None
         )
@@ -538,6 +557,12 @@ def recommend_managers(
             ready_by = tier_ready_by or manager_ready_by
             if tier_ready_by and manager_ready_by:
                 ready_by = max(tier_ready_by, manager_ready_by)
+            if ready_by is None and price is None:
+                # No priced shop yet: still derive a working-hours estimate so
+                # the job-scoped options endpoint can rank eligible managers.
+                ready_by = add_working_hours(
+                    snapshot["next_free_start"], production_hours
+                )
 
             manager_payload = {
                 "public_id": str(profile.public_id),
@@ -547,11 +572,15 @@ def recommend_managers(
                 "availability": snapshot["availability"],
                 "ready_by": ready_by.isoformat() if ready_by else None,
                 "ready_label": _ready_label(ready_by) if ready_by else "",
-                "price": {
-                    "total": f"{price['total']:.2f}",
-                    "per_piece": f"{price['per_piece']:.2f}",
-                    "currency": currency,
-                },
+                "price": (
+                    {
+                        "total": f"{price['total']:.2f}",
+                        "per_piece": f"{price['per_piece']:.2f}",
+                        "currency": currency,
+                    }
+                    if price is not None
+                    else None
+                ),
                 "on_time_pct": snapshot["on_time_pct"],
                 "completed_jobs": snapshot["completed_jobs"],
                 "recommended": False,
@@ -559,15 +588,25 @@ def recommend_managers(
             if buyer_is_authenticated:
                 manager_payload["is_locked"] = profile.user_id in locked_ids
 
+            product_fit_rank = (
+                0
+                if (product_type and product_type in snapshot["product_types"])
+                else 1
+            )
             ranked.append(
                 {
                     "payload": manager_payload,
+                    "profile": profile,
+                    "manager": profile.user,
+                    "snapshot": snapshot,
                     "availability_rank": AVAILABILITY_RANK.get(
                         snapshot["availability"]["status"], 3
                     ),
                     "active_jobs": snapshot["active_jobs"],
+                    "product_fit_rank": product_fit_rank,
                     "ready_by": ready_by,
                     "on_time_pct": snapshot["on_time_pct"],
+                    "recent_response_seconds": snapshot.get("recent_response_seconds"),
                     "last_assigned_at": snapshot["last_assigned_at"],
                 }
             )
@@ -576,20 +615,28 @@ def recommend_managers(
             ready = entry["ready_by"] or datetime.max.replace(tzinfo=dt_timezone.utc)
             on_time = entry["on_time_pct"]
             on_time_key = (0, -on_time) if on_time is not None else (1, 0.0)
+            recent = entry.get("recent_response_seconds")
+            recent_key = (0, recent) if recent is not None else (1, 0)
             last_assigned = entry["last_assigned_at"] or datetime.min.replace(
                 tzinfo=dt_timezone.utc
             )
             return (
                 entry["availability_rank"],
                 entry["active_jobs"],
+                entry.get("product_fit_rank", 1),
                 ready,
+                recent_key,
                 on_time_key,
                 last_assigned,
             )
 
         ranked.sort(key=sort_key)
-        managers = [entry["payload"] for entry in ranked[:3]]
-        if managers:
+        if tier_limit is None:
+            selected = ranked
+        else:
+            selected = ranked[:tier_limit]
+        managers = [entry["payload"] for entry in selected]
+        if managers and tier_limit is not None:
             managers[0]["recommended"] = True
         tiers[tier_key] = {
             "key": tier_key,
@@ -598,16 +645,199 @@ def recommend_managers(
             "turnaround_hours": tier_hours,
             "managers": managers,
         }
+        internal_tiers[tier_key] = selected
 
     return {
         "tiers": tiers,
+        "internal_tiers": internal_tiers,
+        "currency": currency,
+        "product_type": product_type,
+        "preview": preview,
+    }
+
+
+def recommend_managers(
+    *,
+    payload: dict[str, Any],
+    buyer=None,
+    request=None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Return all three speed tiers with their real qualifying managers."""
+    now = now or timezone.now()
+    context = _ranked_tier_entries(
+        payload=payload,
+        buyer=buyer,
+        request=request,
+        now=now,
+        tier_limit=3,
+    )
+    return {
+        "tiers": context["tiers"],
         "meta": {
-            "product_type": product_type,
+            "product_type": context["product_type"],
             "quantity": payload.get("quantity"),
-            "currency": currency,
+            "currency": context["currency"],
             "generated_at": now.isoformat(),
         },
     }
+
+
+def _job_calculator_payload(job) -> dict[str, Any]:
+    """Build the public calculator payload for a ManagedJob's source request."""
+    quote_request = getattr(job, "source_quote_request", None)
+    if quote_request is None:
+        source_quote = getattr(job, "source_quote", None)
+        quote_request = getattr(source_quote, "quote_request", None)
+    snapshot = getattr(quote_request, "request_snapshot", None) if quote_request else None
+    data = snapshot if isinstance(snapshot, dict) else {}
+    nested = data.get("request_snapshot") if isinstance(data.get("request_snapshot"), dict) else {}
+    calculator = data.get("calculator_inputs") if isinstance(data.get("calculator_inputs"), dict) else {}
+    operational = getattr(job, "operational_snapshot", None)
+    operational = operational if isinstance(operational, dict) else {}
+    op_calc = operational.get("calculator_inputs") if isinstance(operational.get("calculator_inputs"), dict) else {}
+
+    merged: dict[str, Any] = {}
+    for container in (data, op_calc, operational, calculator, nested):
+        if not isinstance(container, dict):
+            continue
+        for key, value in container.items():
+            if value is None or value == "" or value == [] or value == {}:
+                continue
+            merged[key] = value
+    if not merged.get("product_type"):
+        product_type = (
+            data.get("product_type")
+            or calculator.get("product_type")
+            or nested.get("product_type")
+        )
+        if product_type:
+            merged["product_type"] = product_type
+    job_speed = str(getattr(job, "speed_tier", "") or "").strip()
+    if job_speed and not merged.get("speed_tier"):
+        merged["speed_tier"] = job_speed
+    return merged
+
+
+def _job_tier_key(job, payload: dict[str, Any]) -> str:
+    quote_request = getattr(job, "source_quote_request", None)
+    candidates = (
+        getattr(job, "speed_tier", ""),
+        getattr(quote_request, "speed_tier", "") if quote_request else "",
+        payload.get("speed_tier"),
+    )
+    for value in candidates:
+        key = str(value or "").strip().lower()
+        if key in DESIGN_SPEED_TIER_KEYS:
+            return key
+    return DESIGN_SPEED_TIER_KEYS[0]
+
+
+def ranked_manager_entries_for_job(
+    *,
+    job,
+    request=None,
+    now: datetime | None = None,
+    exclude_manager_ids=None,
+) -> list[dict[str, Any]]:
+    """Internal ranked entries for a job using the single recommendation rank."""
+    now = now or timezone.now()
+    payload = _job_calculator_payload(job)
+    context = _ranked_tier_entries(
+        payload=payload,
+        buyer=None,
+        request=request,
+        now=now,
+        exclude_manager_ids=exclude_manager_ids,
+        tier_limit=None,
+        include_unpriced=True,
+    )
+    tier_key = _job_tier_key(job, payload)
+    entries = context["internal_tiers"].get(tier_key) or []
+    if not entries:
+        for key in DESIGN_SPEED_TIER_KEYS:
+            entries = context["internal_tiers"].get(key) or []
+            if entries:
+                break
+    return entries
+
+
+def rank_managers_for_job(
+    *,
+    job,
+    request=None,
+    now: datetime | None = None,
+    exclude_manager_ids=None,
+) -> list[dict[str, Any]]:
+    """Job-scoped ranked options payload (client-safe allowlist only)."""
+    from jobs.manager_response_stats import (
+        manager_response_stats,
+        min_jobs_for_public_ontime,
+    )
+
+    now = now or timezone.now()
+    entries = ranked_manager_entries_for_job(
+        job=job,
+        request=request,
+        now=now,
+        exclude_manager_ids=exclude_manager_ids,
+    )
+    threshold = min_jobs_for_public_ontime()
+    rows: list[dict[str, Any]] = []
+    for entry in entries:
+        snapshot = entry["snapshot"]
+        profile = snapshot["profile"]
+        manager = profile.user
+        payload = entry["payload"]
+        price = payload.get("price")
+        total = price.get("total") if isinstance(price, dict) else None
+        currency = price.get("currency") if isinstance(price, dict) else "KES"
+        photo = manager_photo_url(profile, request=request)
+        stats = manager_response_stats(manager, now=now)
+        job_count = stats["job_count"]
+        on_time_pct = stats["on_time_pct"] if job_count >= threshold else None
+        rows.append(
+            {
+                "id": manager.pk,
+                "public_id": str(profile.public_id),
+                "display_name": snapshot["display_name"],
+                "photo": photo,
+                "photo_url": photo,
+                "verified": True,
+                "availability": snapshot["availability"],
+                "ready_by": payload.get("ready_by"),
+                "ready_label": payload.get("ready_label") or "",
+                "estimated_buyer_price": total,
+                "buyer_price": total,
+                "estimated_price": (
+                    {"amount": total, "currency": currency} if total is not None else None
+                ),
+                "price": price,
+                "job_count": job_count,
+                "completed_jobs": snapshot["completed_jobs"],
+                "on_time_pct": on_time_pct,
+            }
+        )
+    return rows
+
+
+def pick_manager_for_job(
+    *,
+    job,
+    request=None,
+    now: datetime | None = None,
+    exclude_manager_ids=None,
+):
+    """The manager at the top of the job ranking (same as homepage card)."""
+    entries = ranked_manager_entries_for_job(
+        job=job,
+        request=request,
+        now=now,
+        exclude_manager_ids=exclude_manager_ids,
+    )
+    if not entries:
+        return None
+    return entries[0]["manager"]
 
 
 __all__ = [
@@ -619,5 +849,8 @@ __all__ = [
     "auto_assign_manager",
     "locked_manager_payloads",
     "manager_photo_url",
+    "pick_manager_for_job",
+    "rank_managers_for_job",
+    "ranked_manager_entries_for_job",
     "recommend_managers",
 ]

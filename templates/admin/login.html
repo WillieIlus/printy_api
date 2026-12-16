@@ -1,0 +1,65 @@
+{% extends "admin/base_site.html" %}
+{% load i18n static printy_admin %}
+
+{% block title %}{% if form.errors %}{% translate "Error:" %} {% endif %}Sign in | Printy Backend Admin{% endblock %}
+
+{% block bodyclass %}{{ block.super }} login pi-login-page{% endblock %}
+{% block header %}{% endblock %}
+{% block usertools %}{% endblock %}
+{% block nav-global %}{% endblock %}
+{% block nav-sidebar %}{% endblock %}
+{% block nav-breadcrumbs %}{% endblock %}
+{% block content_title %}{% endblock %}
+{% block footer %}{% endblock %}
+
+{% block content %}
+<div class="pi-login-shell">
+  <div class="pi-login-card">
+    <div class="pi-login-brand">
+      <img src="{% static 'printy_admin/img/printy-logo.svg' %}" alt="Printy" class="pi-login-logo">
+      <span class="pi-login-badge">Backend Admin</span>
+    </div>
+    <h1 class="pi-login-title">Welcome back</h1>
+    <p class="pi-login-sub">Sign in to manage shops, quote requests, jobs and payments.</p>
+
+    {% if form.errors and not form.non_field_errors %}
+      <div class="pi-alert pi-alert-danger" role="alert">
+        {% blocktranslate count counter=form.errors.items|length %}Please correct the error below.{% plural %}Please correct the errors below.{% endblocktranslate %}
+      </div>
+    {% endif %}
+    {% for error in form.non_field_errors %}
+      <div class="pi-alert pi-alert-danger" role="alert">{{ error }}</div>
+    {% endfor %}
+    {% if user.is_authenticated %}
+      <div class="pi-alert pi-alert-warning" role="alert">
+        {% blocktranslate trimmed with username=user.get_username %}
+          You are signed in as {{ username }}, but this account cannot access the admin. Sign in with a different account.
+        {% endblocktranslate %}
+      </div>
+    {% endif %}
+
+    <form action="{{ app_path }}" method="post" id="login-form" class="pi-login-form">
+      {% csrf_token %}
+      <div class="pi-field{% if form.username.errors %} has-error{% endif %}">
+        <label for="{{ form.username.id_for_label }}">{{ form.username.label }}</label>
+        {{ form.username }}
+        {% if form.username.errors %}{{ form.username.errors }}{% endif %}
+      </div>
+      <div class="pi-field{% if form.password.errors %} has-error{% endif %}">
+        <div class="pi-field-label-row">
+          <label for="{{ form.password.id_for_label }}">{{ form.password.label }}</label>
+          {% url 'admin_password_reset' as password_reset_url %}
+          {% if password_reset_url %}
+            <a href="{{ password_reset_url }}" class="pi-field-aside">Forgot password?</a>
+          {% endif %}
+        </div>
+        {{ form.password }}
+        {% if form.password.errors %}{{ form.password.errors }}{% endif %}
+        <input type="hidden" name="next" value="{{ next }}">
+      </div>
+      <button type="submit" class="pi-btn pi-btn-primary pi-btn-block pi-login-submit">Sign in</button>
+    </form>
+    <p class="pi-login-foot">Authorized Printy administrators only.</p>
+  </div>
+</div>
+{% endblock %}

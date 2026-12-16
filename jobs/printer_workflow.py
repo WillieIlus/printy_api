@@ -732,6 +732,23 @@ def advance_printer_job(
             "request_id": metadata["request_id"],
         },
     )
+
+    from notifications.fanout import emit_event, resolve_actions
+
+    fanout_extra = {
+        "assignment_id": assignment.id,
+        "stage": stage_key,
+        "cycle": f"{group_id}:{stage_key}:{stage_action}",
+    }
+    if stage_key == "printing" and stage_action == "started":
+        emit_event("printing_started", managed_job=job, actor=actor, extra=fanout_extra)
+        resolve_actions(job, ["start_printing"], user=actor)
+    elif stage_key == "quality_check" and stage_action == "completed":
+        emit_event("qc_passed", managed_job=job, actor=actor, extra=fanout_extra)
+        resolve_actions(job, ["pass_qc"], user=actor)
+    elif stage_key == "ready_for_dispatch" and stage_action == "completed":
+        emit_event("ready", managed_job=job, actor=actor, extra=fanout_extra)
+        resolve_actions(job, ["mark_dispatched", "advance_production"], user=actor)
     return assignment, refreshed, True
 
 
@@ -798,6 +815,22 @@ def undo_printer_advance(*, assignment: JobAssignment, actor) -> tuple[JobAssign
         summary=f"Undid {latest.metadata.get('printer_action_label') or ''}".strip(),
         metadata={"reverted_event_id": latest.id, "advance_group_id": metadata.get("advance_group_id")},
     )
+    # Undo within the 2-minute window supersedes the stage notification: mark
+    # its action notifications resolved and emit nothing new.
+    from notifications.fanout import resolve_actions
+
+    undone_stage = str(metadata.get("printer_stage") or "")
+    if undone_stage.startswith("finishing:"):
+        action_keys = ["advance_production"]
+    else:
+        action_keys = {
+            "accept": ["accept_job"],
+            "printing": ["start_printing", "advance_production"],
+            "quality_check": ["pass_qc"],
+            "ready_for_dispatch": ["mark_dispatched", "coordinate_delivery", "ready"],
+        }.get(undone_stage, [])
+    if action_keys:
+        resolve_actions(job, action_keys)
     return assignment, build_printer_progress(assignment, now=timezone.now()), True
 
 

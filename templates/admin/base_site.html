@@ -1,0 +1,72 @@
+{% extends "admin/base.html" %}
+{% load i18n static printy_admin %}
+
+{% block title %}{% if subtitle %}{{ subtitle }} | {% endif %}{{ title }} | Printy Backend Admin{% endblock %}
+
+{% block dark-mode-vars %}{% endblock %}
+
+{% block extrastyle %}
+  {{ block.super }}
+  <link rel="stylesheet" href="{% static 'printy_admin/css/printy_admin.css' %}">
+{% endblock %}
+
+{% block extrahead %}
+  {{ block.super }}
+  <link rel="icon" type="image/svg+xml" href="{% static 'printy_admin/img/favicon.svg' %}">
+  <meta name="theme-color" content="#F6F4EE">
+  <script src="{% static 'printy_admin/js/printy_admin.js' %}" defer></script>
+{% endblock %}
+
+{% block branding %}
+<div class="pi-brand">
+  <a href="{% url 'admin:index' %}" class="pi-brand-link" aria-label="Printy Backend Admin dashboard">
+    <img src="{% static 'printy_admin/img/printy-logo.svg' %}" alt="Printy" class="pi-brand-logo">
+  </a>
+  <span class="pi-brand-divider" aria-hidden="true"></span>
+  <span class="pi-brand-title">Backend Admin</span>
+</div>
+{% endblock %}
+
+{% block usertools %}
+{% if has_permission %}
+<div class="pi-user-menu" data-user-menu>
+  <button type="button" class="pi-user-trigger" aria-haspopup="true" aria-expanded="false" data-user-menu-trigger>
+    <span class="pi-avatar" aria-hidden="true">{{ user.name|default:user.email|default:user.get_username|initials }}</span>
+    <span class="pi-user-meta">
+      <span class="pi-user-name">{% firstof user.name user.get_full_name user.email user.get_username %}</span>
+      <span class="pi-user-email">{{ user.email }}</span>
+    </span>
+    <span class="pi-user-chevron" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M6 9l6 6 6-6"/></svg>
+    </span>
+  </button>
+  <div class="pi-user-dropdown" role="menu">
+    <div class="pi-user-dropdown-header">
+      <span class="pi-user-dropdown-name">{% firstof user.name user.get_full_name user.get_username %}</span>
+      <span class="pi-user-dropdown-role">{% if user.is_superuser %}Super administrator{% elif user.is_staff %}Administrator{% else %}Account{% endif %}</span>
+    </div>
+    <a href="{% url 'admin:index' %}" class="pi-user-link" role="menuitem">{% icon "dashboard" %} Dashboard</a>
+    {% if user.is_authenticated and perms.accounts.change_user and user.pk %}
+    <a href="{% url 'admin:accounts_user_change' user.pk %}" class="pi-user-link" role="menuitem">{% icon "users" %} My profile</a>
+    {% endif %}
+    {% if user.has_usable_password %}
+    <a href="{% url 'admin:password_change' %}" class="pi-user-link" role="menuitem">{% icon "key" %} Account security</a>
+    {% endif %}
+    <div class="pi-user-dropdown-sep"></div>
+    <form id="logout-form" method="post" action="{% url 'admin:logout' %}">
+      {% csrf_token %}
+      <button type="submit" class="pi-user-link pi-user-link-danger" role="menuitem">{% icon "shield" %} Log out</button>
+    </form>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block nav-global %}{% endblock %}
+
+{% block footer %}
+<div class="pi-footer-inner">
+  <span><strong>Printy Backend Admin</strong> &middot; Internal operations platform</span>
+  <span class="pi-footer-meta">{{ user.email|default:"" }}</span>
+</div>
+{% endblock %}

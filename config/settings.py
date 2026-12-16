@@ -213,6 +213,14 @@ REST_FRAMEWORK = {
         "auth_invite_claim": os.environ.get("THROTTLE_RATE_AUTH_INVITE_CLAIM", "10/hour"),
         # Audit #9: signed-out calculator artwork uploads (up to 50MB each).
         "guest_artwork_upload": os.environ.get("THROTTLE_RATE_GUEST_ARTWORK_UPLOAD", "30/hour"),
+        # Manager assignment switching / auto-choice endpoints.
+        "manage_switch": os.environ.get("THROTTLE_RATE_MANAGE_SWITCH", "60/hour"),
+        "manage_choose_for_me": os.environ.get(
+            "THROTTLE_RATE_MANAGE_CHOOSE_FOR_ME", "60/hour"
+        ),
+        # 1.3 live changes feed: safe for 15-20s polling from several open tabs
+        # (240/min = 4/sec per user; far above 3-4/min per tab).
+        "me_changes": os.environ.get("THROTTLE_RATE_ME_CHANGES", "240/min"),
     },
 }
 
@@ -829,6 +837,16 @@ PRINTY_MANAGER_PHOTO_MIN_DIMENSION = int(
 PRINTY_RECOMMENDED_MANAGERS_CACHE_SECONDS = int(
     _get_env("PRINTY_RECOMMENDED_MANAGERS_CACHE_SECONDS", default="20")
 )
+# Manager assignment switching (law 58). Never hardcoded in views/services.
+MANAGER_RESPONSE_WINDOW_MINUTES = int(
+    _get_env("MANAGER_RESPONSE_WINDOW_MINUTES", default="30")
+)
+MAX_MANAGER_SWITCHES_PER_JOB = int(
+    _get_env("MAX_MANAGER_SWITCHES_PER_JOB", default="2")
+)
+MIN_JOBS_FOR_PUBLIC_ONTIME = int(
+    _get_env("MIN_JOBS_FOR_PUBLIC_ONTIME", default="10")
+)
 
 if MPESA_ENV == "production":
     parsed_callback = MPESA_CALLBACK_URL.lower()
@@ -1202,9 +1220,15 @@ LOCALE_PATHS = [BASE_DIR / "locale"]
 # =============================================================================
 
 STATIC_URL = "/static/"
+STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
+
+# Printy Backend Admin presentation settings (visible chrome only).
+ADMIN_SITE_HEADER = "Printy Backend Admin"
+ADMIN_SITE_TITLE = "Printy Backend Admin"
+ADMIN_INDEX_TITLE = "Operations overview"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 

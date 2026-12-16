@@ -1066,6 +1066,14 @@ class QuoteSharePublicView(APIView):
             "items__paper",
             "items__finishings__finishing_rate",
         ).first()
+        if quote is not None and getattr(quote, "client_quote_status", "") == "voided":
+            return Response(
+                {
+                    "state": "voided",
+                    "detail": "This quote was withdrawn because the job moved to another manager.",
+                },
+                status=status.HTTP_410_GONE,
+            )
         serializer = QuoteSharePublicSerializer(quote)
         return Response(serializer.data)
 
@@ -1093,6 +1101,16 @@ class PublicQuoteTokenView(APIView):
 
         calculator_record = resolve_public_token(token)
         if calculator_record is not None:
+            if calculator_record.status == ManagerCalculatorQuote.Status.VOIDED:
+                response = Response(
+                    {
+                        "state": "voided",
+                        "detail": "This quote was withdrawn because the job moved to another manager.",
+                    },
+                    status=status.HTTP_410_GONE,
+                )
+                response["Cache-Control"] = "private, no-store"
+                return response
             if calculator_record.status == ManagerCalculatorQuote.Status.DRAFT:
                 response = Response(
                     {"state": "invalid", "detail": "This link is not valid."},
@@ -1135,6 +1153,16 @@ class PublicQuoteTokenView(APIView):
         quote = link.quote
         quote_request = quote.quote_request
         now = timezone.now()
+        if getattr(quote, "client_quote_status", "") == "voided":
+            response = Response(
+                {
+                    "state": "voided",
+                    "detail": "This quote was withdrawn because the job moved to another manager.",
+                },
+                status=status.HTTP_410_GONE,
+            )
+            response["Cache-Control"] = "private, no-store"
+            return response
 
         # Capture this visit's traffic source (fill-blank; first touch wins).
         changed = apply_traffic_source(

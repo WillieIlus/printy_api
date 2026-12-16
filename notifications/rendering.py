@@ -110,6 +110,15 @@ def resolve_entity_role(notification: Notification, user: Any) -> str:
     """Resolve how this recipient relates to the notification's entity."""
     if user is None:
         return VIEWER_PUBLIC
+    role = str(getattr(notification, "role", "") or "").strip().lower()
+    if role in {"buyer", "client"}:
+        return VIEWER_CLIENT
+    if role == "manager":
+        return VIEWER_MANAGER
+    if role in {"printer", "shop", "production"}:
+        return VIEWER_SHOP
+    if role == "admin":
+        return VIEWER_ADMIN
     fallback = _viewer_from_roles(user)
     if fallback == VIEWER_ADMIN:
         return VIEWER_ADMIN
@@ -207,96 +216,136 @@ def load_entity(notification: Notification) -> Any | None:
 
 
 # ── Target URL (recipient specific) ──────────────────────────────────────────
-def resolve_target_url(notification: Notification) -> str | None:
-    """Build the frontend deep link for the notification target.
+def _recipient_role(notification: Notification, user: Any) -> str:
+    role = str(getattr(notification, "role", "") or "").strip().lower()
+    if role in {"buyer", "manager", "printer", "admin"}:
+        return role
+    viewer = resolve_entity_role(notification, user)
+    return {
+        VIEWER_CLIENT: "buyer",
+        VIEWER_MANAGER: "manager",
+        VIEWER_SHOP: "printer",
+        VIEWER_ADMIN: "admin",
+    }.get(viewer, "")
 
-    Frontend dashboard routes live under /app/* (single-page dashboards), so
-    deep links resolve to the role dashboard rather than a legacy /dashboard/*
-    URL.
+
+def _active_job_assignment_id(job_id: Any, params: dict[str, Any]) -> Any:
+    if params.get("assignment_id"):
+        return params.get("assignment_id")
+    if not job_id:
+        return None
+    try:
+        from jobs.models import JobAssignment
+
+        assignment = (
+            JobAssignment.objects.filter(managed_job_id=job_id, reassigned_from__isnull=True)
+            .exclude(status__in=["rejected", "cancelled"])
+            .order_by("-id")
+            .only("id")
+            .first()
+        )
+        return getattr(assignment, "id", None)
+    except Exception:
+        return None
+
+
+def _detail_route(*, role: str, job_id=None, request_id=None, assignment_id=None) -> str | None:
+    role = str(role or "").lower()
+    if role == "buyer":
+        if job_id:
+            return f"/app/buyer/orders/{job_id}"
+        if request_id:
+            return f"/app/buyer/orders/{request_id}?type=request"
+        return None
+    if role == "manager":
+        if job_id:
+            return f"/app/manager/jobs/{job_id}"
+        if request_id:
+            return f"/app/manager/quotes/{request_id}"
+        return None
+    if role == "printer":
+        if assignment_id:
+            return f"/app/printer/jobs/{assignment_id}"
+        return "/app/printer"
+    if role == "admin":
+        return "/app/admin"
+    return None
+
+
+def resolve_target_url(notification: Notification) -> str | None:
+    """Build the recipient's role detail route for this notification.
+
+    Routes match the 1.2 attention targets: buyer orders/<job_id> (or
+    orders/<request_id>?type=request), manager jobs/<job_id> or
+    quotes/<request_id>, printer jobs/<assignment_id>.
     """
     try:
-        if not notification.object_type or notification.object_id is None:
-            return None
-        ot, oid = notification.object_type, notification.object_id
+        params = notification.params if isinstance(notification.params, dict) else {}
         recipient = getattr(notification, "user", None)
-        roles = set(resolve_user_roles(recipient))
+        role = _recipient_role(notification, recipient)
+        ot, oid = notification.object_type, notification.object_id
+        job_id = notification.managed_job_id
+        request_id = notification.quote_request_id
 
         if ot == "quote_request":
-            from quotes.models import QuoteRequest
-
-            qr = (
-                QuoteRequest.objects.select_related(
-                    "shop", "created_by", "assigned_manager", "on_behalf_of"
-                )
-                .filter(pk=oid)
-                .first()
-            )
-            if qr is None:
-                return None
-            if CANONICAL_SUPER_ADMIN_ROLE in roles:
+            if request_id is None:
+                request_id = oid
+            if role == "admin":
                 return "/app/admin"
-            if qr.shop and qr.shop.owner_id == notification.user_id:
-                return "/app/printer"
-            if qr.assigned_manager_id == notification.user_id or CANONICAL_PARTNER_ROLE in roles:
-                return "/app/manager"
-            if (
-                qr.created_by_id == notification.user_id
-                or qr.on_behalf_of_id == notification.user_id
-                or CANONICAL_CLIENT_ROLE in roles
-            ):
-                return "/app/buyer?tab=quote"
-            if CANONICAL_PRODUCTION_ROLE in roles:
-                return "/app/printer"
-            return None
-
+            return _detail_route(role=role, request_id=request_id) or (
+                "/app/printer" if role == "printer" else None
+            )
         if ot == "quote":
-            from quotes.models import Quote
+            if request_id is None:
+                try:
+                    from quotes.models import Quote
 
-            sq = (
-                Quote.objects.select_related(
-                    "shop",
-                    "quote_request",
-                    "quote_request__created_by",
-                    "quote_request__assigned_manager",
-                    "quote_request__on_behalf_of",
-                )
-                .filter(pk=oid)
-                .first()
-            )
-            if sq is None:
-                return None
-            quote_request = sq.quote_request
-            if CANONICAL_SUPER_ADMIN_ROLE in roles:
+                    quote = Quote.objects.filter(pk=oid).only("quote_request_id").first()
+                    request_id = getattr(quote, "quote_request_id", None)
+                except Exception:
+                    request_id = None
+            if role == "admin":
                 return "/app/admin"
-            if sq.shop and sq.shop.owner_id == notification.user_id:
-                return "/app/printer"
-            if quote_request and (
-                quote_request.assigned_manager_id == notification.user_id or CANONICAL_PARTNER_ROLE in roles
-            ):
-                return "/app/manager"
-            if quote_request and (
-                quote_request.created_by_id == notification.user_id
-                or quote_request.on_behalf_of_id == notification.user_id
-                or CANONICAL_CLIENT_ROLE in roles
-            ):
-                return "/app/buyer?tab=quote"
-            if CANONICAL_PRODUCTION_ROLE in roles:
+            return _detail_route(role=role, request_id=request_id) or (
+                "/app/printer" if role == "printer" else None
+            )
+        if ot in {"managed_job", "job_assignment"}:
+            if job_id is None:
+                if ot == "managed_job":
+                    job_id = oid
+                else:
+                    try:
+                        from jobs.models import JobAssignment
+
+                        assignment = (
+                            JobAssignment.objects.filter(pk=oid)
+                            .only("managed_job_id")
+                            .first()
+                        )
+                        job_id = getattr(assignment, "managed_job_id", None)
+                    except Exception:
+                        job_id = None
+            assignment_id = None
+            if ot == "job_assignment":
+                assignment_id = oid
+            elif role == "printer":
+                assignment_id = _active_job_assignment_id(job_id, params)
+            return _detail_route(
+                role=role,
+                job_id=job_id,
+                request_id=request_id,
+                assignment_id=assignment_id,
+            )
+        if ot == "production_order":
+            if role == "admin":
+                return "/app/admin"
+            if role == "printer":
                 return "/app/printer"
             return None
-
-        if ot == "production_order":
-            if CANONICAL_SUPER_ADMIN_ROLE in roles:
-                return "/app/admin"
-            return "/app/printer"
-
-        if ot in {"managed_job", "job_assignment"}:
-            if CANONICAL_SUPER_ADMIN_ROLE in roles:
-                return "/app/admin"
-            if CANONICAL_PRODUCTION_ROLE in roles:
-                return "/app/printer"
-            if CANONICAL_PARTNER_ROLE in roles:
-                return "/app/manager"
-            return "/app/buyer"
+        if job_id:
+            return _detail_route(role=role, job_id=job_id, request_id=request_id)
+        if request_id:
+            return _detail_route(role=role, request_id=request_id)
         return None
     except Exception as exc:  # noqa: BLE001
         logger.warning("Failed to build notification target URL: %s", exc)
@@ -571,6 +620,168 @@ def _render_job_created(ctx: RenderContext) -> dict[str, Any] | None:
     }
 
 
+# Role-scoped copy for the 1.3 fan-out event matrix. Keys are the event names
+# carried in Notification.template_key. No copy includes client contact,
+# shop identity, totals, cost or margin for the wrong role (laws 31/37-41).
+_EVENT_COPY: dict[str, dict[str, tuple[str, str]]] = {
+    "payment_confirmed": {
+        "buyer": ("Payment confirmed", "Your payment is confirmed. Your job is being prepared."),
+        "manager": ("Payment confirmed", "A client payment is confirmed and the job is ready for your attention."),
+    },
+    "artwork_uploaded": {
+        "manager": ("Artwork ready for review", "Artwork has been supplied and is waiting for your review."),
+    },
+    "artwork_claim_created": {
+        "manager": ("Artwork claim waiting", "The buyer says you hold the artwork. Accept or decline the claim."),
+    },
+    "artwork_approved": {
+        "buyer": ("Artwork approved", "Your artwork has been approved."),
+    },
+    "artwork_changes_requested": {
+        "buyer": ("Artwork changes requested", "Changes were requested to your artwork. Upload a new version."),
+    },
+    "job_dispatched": {
+        "printer": ("New job assigned", "A production job is ready for your shop to accept."),
+    },
+    "printer_accepted": {
+        "manager": ("Printer accepted job", "The printer accepted the job."),
+        "buyer": ("Production update", "Your manager is coordinating production for your job."),
+    },
+    "printer_rejected": {
+        "manager": ("Printer declined job", "The printer declined the job. Assign another production partner."),
+    },
+    "printing_started": {
+        "manager": ("Printing started", "Printing has started on the job."),
+        "buyer": ("Production update", "Your manager is running production for your job."),
+    },
+    "proof_uploaded": {
+        "manager": ("Proof ready to review", "A proof has been uploaded and is waiting for your review."),
+    },
+    "qc_passed": {
+        "manager": ("Quality check passed", "The quality check has passed on the job."),
+    },
+    "ready": {
+        "manager": ("Job ready", "The job is ready. Coordinate delivery with the client."),
+        "buyer": ("Job ready", "Your job is ready for delivery."),
+    },
+    "issue_reported": {
+        "manager": ("Production issue reported", "A production issue was reported on the job."),
+    },
+    "delivered": {
+        "buyer": ("Job dispatched", "Your job is on its way. Confirm receipt with the handover code."),
+        "manager": ("Job dispatched", "The job has been marked dispatched."),
+    },
+    "completed": {
+        "buyer": ("Job completed", "Your job is complete."),
+        "manager": ("Job completed", "The job is complete."),
+        "printer": ("Job completed", "The job is complete."),
+    },
+    "cancelled": {
+        "buyer": ("Job cancelled", "Your job was cancelled."),
+        "manager": ("Job cancelled", "The job was cancelled."),
+        "printer": ("Job cancelled", "The job was cancelled."),
+    },
+    "disputed": {
+        "buyer": ("Job under review", "Your job is under dispute review."),
+        "manager": ("Job under review", "The job is under dispute review."),
+        "printer": ("Job under review", "The job is under dispute review."),
+    },
+    "quote_request_submitted": {
+        "manager": ("New quote request", "A quote request is waiting for your quote."),
+    },
+    "quote_sent": {
+        "buyer": ("Quote ready to review", "A quote is ready for your review."),
+    },
+    "quote_revised": {
+        "buyer": ("Quote updated", "A quote was revised and is ready for your review."),
+    },
+    "quote_price_updated": {
+        "buyer": ("Price updated", "The quote price was updated. Confirm the new price before payment."),
+    },
+    "quote_date_updated": {
+        "buyer": ("Date updated", "The quote due date was updated. Confirm the new date before payment."),
+    },
+    "quote_accepted": {
+        "manager": ("Quote accepted", "A client accepted a quote. Review the next step."),
+    },
+    "quote_paid": {
+        "manager": ("Quote paid", "The accepted quote has been paid."),
+    },
+    "quote_declined": {
+        "manager": ("Quote declined", "The quote was declined."),
+        "buyer": ("Quote declined", "The quote was declined."),
+    },
+    "quote_expired": {
+        "manager": ("Quote expired", "The quote expired."),
+        "buyer": ("Quote expired", "The quote expired."),
+    },
+    "quote_request_cancelled": {
+        "manager": ("Request cancelled", "The quote request was cancelled."),
+        "buyer": ("Request cancelled", "Your quote request was cancelled."),
+    },
+}
+
+_ACTION_COPY_LABELS = {
+    "accept_job": "Accept job",
+    "start_printing": "Start printing",
+    "advance_production": "Advance production",
+    "pass_qc": "Pass QC",
+    "mark_dispatched": "Mark dispatched",
+    "upload_artwork": "Upload artwork",
+    "approve_artwork": "Approve artwork",
+    "review_artwork": "Review artwork",
+    "review_artwork_claim": "Review artwork claim",
+    "upload_proof": "Upload proof",
+    "review_proof": "Review proof",
+    "dispatch_job": "Assign printer",
+    "reassign_job": "Reassign printer",
+    "coordinate_delivery": "Coordinate delivery",
+    "confirm_delivery": "Confirm receipt",
+    "accept_quote": "Accept quote",
+    "prepare_quote": "Prepare quote",
+    "review_quote": "Review quote",
+    "pay_quote": "Pay to start",
+    "send_quote": "Send quote",
+    "continue_quote": "Continue quote",
+    "confirm_price": "Confirm new price",
+    "confirm_date": "Confirm new date",
+}
+
+
+def _render_fanout_event(ctx: RenderContext) -> dict[str, Any] | None:
+    event_key = str(ctx.notification.template_key or "").strip()
+    role = {
+        VIEWER_CLIENT: "buyer",
+        VIEWER_MANAGER: "manager",
+        VIEWER_SHOP: "printer",
+        VIEWER_ADMIN: "admin",
+    }.get(ctx.viewer, "")
+    copy = _EVENT_COPY.get(event_key, {})
+    title_body = copy.get(role) or copy.get("manager") or copy.get("buyer") or copy.get("printer")
+    if title_body is None:
+        return None
+    title, body = title_body
+    reference = ctx.param("reference")
+    if reference:
+        body = f"{body} (Job {reference})" if ctx.notification.managed_job_id else f"{body} (Request {reference})"
+    if event_key in {"quote_request_submitted", Notification.QUOTE_REQUEST_SUBMITTED}:
+        client_name = ctx.param("client_name") or _client_name(ctx.entity)
+        if client_name and ctx.viewer in {VIEWER_MANAGER, VIEWER_ADMIN}:
+            body = f"{body} from {_manager_client_label(ctx, client_name)}"
+    action_key = str(getattr(ctx.notification, "action_key", "") or "").strip()
+    action_label = _ACTION_COPY_LABELS.get(action_key) if action_key else None
+    return {
+        "title": ctx.t(f"event_{event_key}.title", title),
+        "body": [segment(body)],
+        "action_url": ctx.target_url,
+        "action_label": action_label,
+        "priority": ctx.notification.priority or Notification.PRIORITY_INFORMATIONAL,
+    }
+
+
+_FANOUT_EVENT_KEYS = tuple(_EVENT_COPY.keys())
+
+
 TEMPLATES: dict[str, TemplateFn] = {
     "quote_ready": _render_quote_ready,
     Notification.SHOP_QUOTE_SENT: _render_quote_ready,
@@ -588,6 +799,7 @@ TEMPLATES: dict[str, TemplateFn] = {
     Notification.JOB_STATUS_UPDATED: _render_job_status,
     Notification.JOB_CREATED: _render_job_created,
 }
+TEMPLATES.update({key: _render_fanout_event for key in _FANOUT_EVENT_KEYS})
 
 
 def _client_name(entity: Any) -> str:

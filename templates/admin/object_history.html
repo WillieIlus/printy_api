@@ -1,0 +1,82 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls %}
+
+{% block breadcrumbs %}
+<nav aria-label="{% translate 'Breadcrumbs' %}" class="pi-breadcrumbs-wrap">
+  <div class="breadcrumbs">
+    <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
+    <span class="pi-crumb-sep">&rsaquo;</span>
+    <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
+    <span class="pi-crumb-sep">&rsaquo;</span>
+    <a href="{% url opts|admin_urlname:'changelist' %}">{{ module_name }}</a>
+    <span class="pi-crumb-sep">&rsaquo;</span>
+    <a href="{% url opts|admin_urlname:'change' object.pk|admin_urlquote %}">{{ object|truncatewords:"18" }}</a>
+    <span class="pi-crumb-sep">&rsaquo;</span>
+    <span class="pi-crumb-current">{% translate 'History' %}</span>
+  </div>
+</nav>
+{% endblock %}
+
+{% block content_title %}{% endblock %}
+{% block content_subtitle %}{% endblock %}
+
+{% block content %}
+<div id="content-main" class="pi-page">
+  <header class="pi-page-head">
+    <div class="pi-page-heading">
+      <p class="pi-eyebrow">{{ opts.verbose_name|capfirst }} history</p>
+      <h1>{% translate 'Change history' %}</h1>
+      <p class="pi-page-subtitle">{{ object }}</p>
+    </div>
+    <div class="pi-head-actions">
+      <a href="{% url opts|admin_urlname:'change' object.pk|admin_urlquote %}" class="pi-btn pi-btn-soft">Back to record</a>
+      <a href="{% url opts|admin_urlname:'changelist' %}" class="pi-btn pi-btn-ghost">All {{ opts.verbose_name_plural }}</a>
+    </div>
+  </header>
+
+  <div id="change-history" class="module pi-card pi-history-card">
+  {% if action_list %}
+    <div class="pi-table-wrap">
+    <table class="pi-table pi-history-table">
+        <thead>
+        <tr>
+            <th scope="col">{% translate 'Date/time' %}</th>
+            <th scope="col">{% translate 'User' %}</th>
+            <th scope="col">{% translate 'Action' %}</th>
+        </tr>
+        </thead>
+        <tbody>
+        {% for action in action_list %}
+        <tr class="pi-row">
+            <th scope="row" class="pi-history-time">{{ action.action_time|date:"DATETIME_FORMAT" }}</th>
+            <td><span class="pi-badge pi-badge-neutral">{{ action.user.get_username }}</span>{% if action.user.get_full_name %} <span class="pi-muted">{{ action.user.get_full_name }}</span>{% endif %}</td>
+            <td>{{ action.get_change_message }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    <div class="paginator pi-pagination">
+      <div class="pi-pagination-pages">
+      {% if pagination_required %}
+        {% for i in page_range %}
+          {% if i == action_list.paginator.ELLIPSIS %}
+            <span class="pi-page-ellipsis">{{ action_list.paginator.ELLIPSIS }}</span>
+          {% elif i == action_list.number %}
+            <span class="this-page pi-page-link is-current">{{ i }}</span>
+          {% else %}
+            <a href="?{{ page_var }}={{ i }}" class="pi-page-link{% if i == action_list.paginator.num_pages %} end{% endif %}">{{ i }}</a>
+          {% endif %}
+        {% endfor %}
+      {% endif %}
+      </div>
+      <span class="pi-pagination-count">{{ action_list.paginator.count }} {% blocktranslate count counter=action_list.paginator.count %}entry{% plural %}entries{% endblocktranslate %}</span>
+    </div>
+  {% else %}
+    <div class="pi-empty">
+      <p>{% translate "This object doesn't have a change history. It probably wasn't added via this admin." %}</p>
+    </div>
+  {% endif %}
+  </div>
+</div>
+{% endblock %}

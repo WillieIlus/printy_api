@@ -1,4 +1,4 @@
-﻿"""Manager-assisted, phone-first client onboarding (prompt.txt regression tests).
+"""Manager-assisted, phone-first client onboarding (prompt.txt regression tests).
 
 Covers: missing email, phone verification, duplicate phone numbers, existing
 accounts, unauthorized account linking and manager permissions.

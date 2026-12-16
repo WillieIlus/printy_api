@@ -13,13 +13,15 @@ from __future__ import annotations
 
 import logging
 
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from api.admin_audit import record_admin_audit
+from api.admin_audit import admin_audit_history, record_admin_audit
+from api.admin_pagination import paginate_rows
 from api.permissions import IsSuperUser
 from jobs import auto_payouts
 from jobs.models import ManagedJob, ManagedJobPayout
@@ -62,13 +64,40 @@ class B2CTimeoutCallbackView(_B2CCallbackBase):
     kind = "timeout"
 
 
+def _admin_payout_row(payout: ManagedJobPayout) -> dict:
+    row = auto_payouts.payout_row(payout)
+    recipient = getattr(payout, "recipient", None)
+    profile = getattr(recipient, "profile", None) if recipient else None
+    row.update(
+        {
+            "recipient_name": (
+                (getattr(recipient, "name", "") or getattr(recipient, "email", ""))
+                if recipient
+                else ""
+            ),
+            "recipient_email": getattr(recipient, "email", "") or "",
+            "recipient_phone": getattr(profile, "phone", "") or "",
+            "created_at": payout.created_at.isoformat() if payout.created_at else None,
+            "failed_at": payout.failed_at.isoformat() if payout.failed_at else None,
+            "can_retry": payout.status == ManagedJobPayout.STATUS_FAILED,
+            "can_approve": payout.status == ManagedJobPayout.STATUS_NEEDS_REVIEW,
+        }
+    )
+    return row
+
+
 class AdminPayoutListView(APIView):
-    """GET /api/admin/payouts/?status=&role=&job=&waiting_reason=&mode="""
+    """GET /api/admin/payouts/?status=&role=&job=&waiting_reason=&mode=&search=&page=&page_size="""
 
     permission_classes = ADMIN_PERMISSIONS
 
     def get(self, request):
-        qs = ManagedJobPayout.objects.select_related("managed_job").order_by("-updated_at", "-id")
+        qs = (
+            ManagedJobPayout.objects.select_related(
+                "managed_job", "recipient", "recipient__profile"
+            )
+            .order_by("-updated_at", "-id")
+        )
         params = request.query_params
         if params.get("status"):
             qs = qs.filter(status=params["status"])
@@ -80,12 +109,86 @@ class AdminPayoutListView(APIView):
             qs = qs.filter(waiting_reason=params["waiting_reason"])
         if params.get("mode"):
             qs = qs.filter(disbursement_mode=params["mode"])
-        rows = [auto_payouts.payout_row(payout) for payout in qs[:500]]
+        search = str(params.get("search") or "").strip()
+        if search:
+            qs = qs.filter(
+                Q(managed_job__managed_reference__icontains=search)
+                | Q(managed_job__title__icontains=search)
+                | Q(recipient__name__icontains=search)
+                | Q(recipient__email__icontains=search)
+                | Q(transfer_reference__icontains=search)
+                | Q(failure_reason__icontains=search)
+            ).distinct()
+        extra = {"auto_payouts_enabled": auto_payouts.auto_payouts_active()}
+        from api.admin_pagination import wants_pagination
+
+        if wants_pagination(request):
+            return paginate_rows(request, qs, _admin_payout_row, always=True, extra=extra)
+        rows = [_admin_payout_row(payout) for payout in qs[:500]]
+        return Response({"count": len(rows), "results": rows, **extra})
+
+
+class AdminPayoutDetailView(APIView):
+    """GET /api/admin/payouts/<payout_id>/ — read-only detail for one payout."""
+
+    permission_classes = ADMIN_PERMISSIONS
+
+    def get(self, request, payout_id):
+        payout = get_object_or_404(
+            ManagedJobPayout.objects.select_related(
+                "managed_job__client", "managed_job__broker", "managed_job__assigned_shop",
+                "recipient__profile", "released_by", "reviewed_by", "assignment",
+            ),
+            pk=payout_id,
+        )
+        row = _admin_payout_row(payout)
+        job = payout.managed_job
+        audit = []
+        for entry in admin_audit_history(obj=payout):
+            audit.append(entry)
+        summary = auto_payouts.job_money_summary(job)
         return Response(
             {
-                "count": len(rows),
-                "results": rows,
-                "auto_payouts_enabled": auto_payouts.auto_payouts_active(),
+                **row,
+                "description": f"Payout for {job.managed_reference or job.id}",
+                "release_reference": payout.release_reference or "",
+                "provider_response": payout.provider_response or {},
+                "metadata": payout.metadata or {},
+                "job": {
+                    "id": job.id,
+                    "managed_reference": job.managed_reference,
+                    "title": job.title,
+                    "status": job.status,
+                    "status_label": job.get_status_display(),
+                    "payment_status": job.payment_status,
+                    "payment_status_label": job.get_payment_status_display(),
+                    "client_total": str(job.client_total) if job.client_total is not None else None,
+                    "payout_hold": bool(job.payout_hold),
+                    "paid_at": (
+                        payout.released_at.isoformat()
+                        if payout.released_at
+                        else None
+                    ),
+                },
+                "recipient": {
+                    "id": payout.recipient_id,
+                    "name": row.get("recipient_name", ""),
+                    "email": row.get("recipient_email", ""),
+                    "phone": row.get("recipient_phone", ""),
+                    "role": payout.recipient_role,
+                } if payout.recipient_id else None,
+                "released_by": (
+                    getattr(payout.released_by, "name", "")
+                    or getattr(payout.released_by, "email", "")
+                ) if payout.released_by_id else "",
+                "reviewed_by_name": (
+                    getattr(payout.reviewed_by, "name", "")
+                    or getattr(payout.reviewed_by, "email", "")
+                ) if payout.reviewed_by_id else "",
+                "money_summary": summary,
+                "audit_history": audit,
+                "can_retry": payout.status == ManagedJobPayout.STATUS_FAILED,
+                "can_approve": payout.status == ManagedJobPayout.STATUS_NEEDS_REVIEW,
             }
         )
 

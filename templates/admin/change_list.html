@@ -1,0 +1,115 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls static admin_list %}
+
+{% block title %}{% if cl.formset and cl.formset.errors %}{% translate "Error:" %} {% endif %}{{ block.super }}{% endblock %}
+
+{% block extrastyle %}
+  {{ block.super }}
+  <script src="{% url 'admin:jsi18n' %}"></script>
+  {{ media.css }}
+  <link rel="stylesheet" href="{% static 'printy_admin/css/printy_admin.css' %}">
+{% endblock %}
+
+{% block extrahead %}
+  {{ block.super }}
+  {{ media.js }}
+  <script src="{% static 'admin/js/filters.js' %}" defer></script>
+{% endblock %}
+
+{% block bodyclass %}{{ block.super }} app-{{ opts.app_label }} model-{{ opts.model_name }} change-list pi-changelist-page{% endblock %}
+
+{% if not is_popup %}
+{% block breadcrumbs %}
+<nav aria-label="{% translate 'Breadcrumbs' %}" class="pi-breadcrumbs-wrap">
+  <div class="breadcrumbs">
+    <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
+    <span class="pi-crumb-sep">&rsaquo;</span>
+    <a href="{% url 'admin:app_list' app_label=cl.opts.app_label %}">{{ cl.opts.app_config.verbose_name }}</a>
+    <span class="pi-crumb-sep">&rsaquo;</span>
+    <span class="pi-crumb-current">{{ cl.opts.verbose_name_plural|capfirst }}</span>
+  </div>
+</nav>
+{% endblock %}
+{% endif %}
+
+{% block coltype %}{% endblock %}
+
+{% block content_title %}{% endblock %}
+{% block content_subtitle %}{% endblock %}
+
+{% block content %}
+<div id="content-main" class="pi-page">
+  <header class="pi-page-head">
+    <div class="pi-page-heading">
+      <p class="pi-eyebrow">{{ cl.opts.app_config.verbose_name }}</p>
+      <h1>{{ cl.opts.verbose_name_plural|capfirst }}</h1>
+    </div>
+    {% block object-tools %}
+      <ul class="object-tools pi-object-tools">
+        {% block object-tools-items %}
+          {% change_list_object_tools %}
+        {% endblock %}
+      </ul>
+    {% endblock %}
+  </header>
+
+  {% if cl.formset and cl.formset.errors %}
+    <div class="pi-alert pi-alert-danger" role="alert">
+      <p>
+      {% blocktranslate count counter=cl.formset.total_error_count %}Please correct the error below.{% plural %}Please correct the errors below.{% endblocktranslate %}
+      </p>
+      {{ cl.formset.non_form_errors }}
+    </div>
+  {% endif %}
+
+  <div class="module{% if cl.has_filters %} filtered{% endif %} pi-changelist" id="changelist">
+    <div class="pi-changelist-layout">
+      <div class="changelist-form-container pi-changelist-main">
+        <div class="pi-changelist-toolbar">
+          {% block search %}{% search_form cl %}{% endblock %}
+          {% block date_hierarchy %}{% if cl.date_hierarchy %}{% date_hierarchy cl %}{% endif %}{% endblock %}
+        </div>
+
+        <form id="changelist-form" method="post"{% if cl.formset and cl.formset.is_multipart %} enctype="multipart/form-data"{% endif %} novalidate>{% csrf_token %}
+          {% if cl.formset %}
+            <div class="hiddenfields">{{ cl.formset.management_form }}</div>
+          {% endif %}
+
+          {% block result_list %}
+            {% if action_form and actions_on_top and cl.show_admin_actions %}
+              <div class="pi-actions-wrap">{% admin_actions %}</div>
+            {% endif %}
+            {% result_list cl %}
+            {% if action_form and actions_on_bottom and cl.show_admin_actions %}
+              <div class="pi-actions-wrap pi-actions-bottom">{% admin_actions %}</div>
+            {% endif %}
+          {% endblock %}
+          {% block pagination %}{% pagination cl %}{% endblock %}
+        </form>
+      </div>
+
+      {% block filters %}
+        {% if cl.has_filters %}
+          <nav id="changelist-filter" class="pi-filter-panel" aria-labelledby="changelist-filter-header">
+            <div class="pi-filter-head">
+              <h2 id="changelist-filter-header">{% translate 'Filters' %}</h2>
+              {% if cl.has_active_filters %}
+                <a href="{{ cl.clear_all_filters_qs }}" class="pi-filter-clear">{% translate "Clear all" %}</a>
+              {% endif %}
+            </div>
+            {% if cl.is_facets_optional %}
+              <div class="pi-filter-extra">
+                {% if cl.add_facets %}<a href="{{ cl.remove_facet_link }}" class="hidelink">{% translate "Hide counts" %}</a>
+                {% else %}<a href="{{ cl.add_facet_link }}" class="viewlink">{% translate "Show counts" %}</a>{% endif %}
+              </div>
+            {% endif %}
+            <div class="pi-filter-list">
+              {% for spec in cl.filter_specs %}{% admin_list_filter cl spec %}{% endfor %}
+            </div>
+          </nav>
+        {% endif %}
+      {% endblock %}
+    </div>
+  </div>
+</div>
+{% endblock %}

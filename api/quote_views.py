@@ -308,15 +308,14 @@ class CustomerQuoteRequestViewSet(ForceJSONNegotiationForActionsMixin, viewsets.
             send_email_copy=bool(getattr(request.user, "email", "")),
             create_failure_notice=True,
         )
-        if qr.shop.owner_id and qr.shop.owner_id != request.user.id:
-            notify_quote_event(
-                recipient=qr.shop.owner,
-                notification_type=Notification.QUOTE_REQUEST_SUBMITTED,
-                message=f"New quote request #{qr.id} from a client.",
-                object_type="quote_request",
-                object_id=qr.id,
-                actor=request.user,
-            )
+        from notifications.fanout import emit_event
+
+        emit_event(
+            "quote_request_submitted",
+            quote_request=qr,
+            actor=request.user,
+            extra={"cycle": f"submitted:{qr.id}"},
+        )
         notify_quote_event(
             recipient=request.user,
             notification_type=Notification.QUOTE_REQUEST_SENT,
@@ -397,15 +396,6 @@ class CustomerQuoteRequestViewSet(ForceJSONNegotiationForActionsMixin, viewsets.
             metadata={"quote_status": QuoteOfferStatus.ACCEPTED},
         )
         quote, payment = accept_quote_for_payment(quote=quote, accepted_by=request.user)
-        if qr.shop.owner_id and qr.shop.owner_id != request.user.id:
-            notify_quote_event(
-                recipient=qr.shop.owner,
-                notification_type=Notification.SHOP_QUOTE_ACCEPTED,
-                message=f"Your quote for request #{qr.id} was accepted.",
-                object_type="quote",
-                object_id=quote.id,
-                actor=request.user,
-            )
         serializer_class = select_actor_serializer("quote_request", request.user, default=QuoteRequestCustomerDetailSerializer)
         payload = serializer_class(qr, context={"request": request}).data
         payload["payment_id"] = payment.id
@@ -468,15 +458,14 @@ class CustomerQuoteRequestViewSet(ForceJSONNegotiationForActionsMixin, viewsets.
             body="Request cancelled by the client.",
             metadata={"status": QuoteStatus.CANCELLED},
         )
-        if qr.shop.owner_id and qr.shop.owner_id != request.user.id:
-            notify_quote_event(
-                recipient=qr.shop.owner,
-                notification_type=Notification.QUOTE_REQUEST_CANCELLED,
-                message=f"Quote request #{qr.id} was cancelled.",
-                object_type="quote_request",
-                object_id=qr.id,
-                actor=request.user,
-            )
+        from notifications.fanout import emit_event
+
+        emit_event(
+            "quote_request_cancelled",
+            quote_request=qr,
+            actor=request.user,
+            extra={"cycle": f"cancelled:{qr.id}:{qr.updated_at.isoformat() if qr.updated_at else ''}"},
+        )
         serializer_class = select_actor_serializer("quote_request", request.user, default=QuoteRequestCustomerDetailSerializer)
         return Response(serializer_class(qr, context={"request": request}).data)
 
@@ -645,15 +634,14 @@ class IncomingRequestViewSet(ForceJSONNegotiationForActionsMixin, viewsets.ReadO
             body=serializer.validated_data["reason"],
             metadata={"status": QuoteStatus.REJECTED},
         )
-        if qr.created_by_id and qr.created_by_id != request.user.id:
-            notify_quote_event(
-                recipient=qr.created_by,
-                notification_type=Notification.REQUEST_DECLINED,
-                message=f"{project_identity(qr.shop.name, actor=CLIENT_ACTOR)} declined request #{qr.id}.",
-                object_type="quote_request",
-                object_id=qr.id,
-                actor=request.user,
-            )
+        from notifications.fanout import emit_event
+
+        emit_event(
+            "quote_declined",
+            quote_request=qr,
+            actor=request.user,
+            extra={"cycle": f"declined:{qr.id}:{qr.updated_at.isoformat() if qr.updated_at else ''}"},
+        )
         serializer_class = select_actor_serializer("quote_request", request.user, default=QuoteRequestShopDetailSerializer)
         return Response(serializer_class(qr, context={"request": request}).data)
 
@@ -792,14 +780,14 @@ class IncomingRequestViewSet(ForceJSONNegotiationForActionsMixin, viewsets.ReadO
             else:
                 qr.status = QuoteStatus.AWAITING_SHOP_ACTION
                 qr.save(update_fields=["status", "updated_at"])
-        if quote_status != QuoteOfferStatus.PENDING and qr.created_by_id and qr.created_by_id != request.user.id:
-            notify_quote_event(
-                recipient=qr.created_by,
-                notification_type=Notification.SHOP_QUOTE_SENT,
-                message=f"{project_identity(qr.shop.name, actor=CLIENT_ACTOR)} sent a quote for request #{qr.id}.",
-                object_type="quote_request",
-                object_id=qr.id,
+        if quote_status != QuoteOfferStatus.PENDING:
+            from notifications.fanout import emit_event
+
+            emit_event(
+                "quote_sent",
+                quote_request=qr,
                 actor=request.user,
+                extra={"quote_id": quote.id, "cycle": f"quote:{quote.id}:{quote_status}:{quote.updated_at.isoformat() if quote.updated_at else ''}"},
             )
         return Response(
             select_actor_serializer("quote_request", request.user, default=QuoteRequestShopDetailSerializer)(qr, context={"request": request}).data,
@@ -923,15 +911,14 @@ class QuoteViewSet(viewsets.ModelViewSet):
         qr = quote.quote_request
         qr.status = QuoteStatus.QUOTED
         qr.save(update_fields=["status", "updated_at"])
-        if qr.created_by_id and qr.created_by_id != request.user.id:
-            notify_quote_event(
-                recipient=qr.created_by,
-                notification_type=Notification.SHOP_QUOTE_REVISED,
-                message=f"{project_identity(quote.shop.name, actor=CLIENT_ACTOR)} revised the quote for request #{qr.id}.",
-                object_type="quote",
-                object_id=quote.id,
-                actor=request.user,
-            )
+        from notifications.fanout import emit_event
+
+        emit_event(
+            "quote_revised",
+            quote_request=qr,
+            actor=request.user,
+            extra={"quote_id": quote.id, "cycle": f"quote:{quote.id}:{quote.status}:{quote.updated_at.isoformat() if quote.updated_at else ''}"},
+        )
         return response
 
     @action(detail=True, methods=["post"], url_path="create-job")

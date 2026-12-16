@@ -1,0 +1,47 @@
+{% extends "admin/base_site.html" %}
+{% load i18n printy_admin %}
+
+{% block bodyclass %}{{ block.super }} app-{{ app_label }} pi-dashboard-page{% endblock %}
+
+{% if not is_popup %}
+{% block breadcrumbs %}
+<nav aria-label="{% translate 'Breadcrumbs' %}" class="pi-breadcrumbs-wrap">
+  <div class="breadcrumbs">
+    <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
+    <span class="pi-crumb-sep">&rsaquo;</span>
+    {% for app in app_list %}<span>{{ app.name }}</span>{% endfor %}
+  </div>
+</nav>
+{% endblock %}
+{% endif %}
+
+{% block content_title %}{% endblock %}
+{% block content_subtitle %}{% endblock %}
+
+{% block content %}
+<div id="content-main" class="pi-dashboard">
+  {% for app in app_list %}
+    <section class="pi-card pi-section">
+      <header class="pi-section-head">
+        <span class="pi-section-icon">{% app_icon app.app_label %}</span>
+        <div class="pi-section-heading">
+          <h1>{{ app.name }}</h1>
+          <p>Choose a module to view or manage its records.</p>
+        </div>
+      </header>
+      <div class="pi-model-grid">
+        {% for model in app.models %}
+          {% include "admin/includes/model_card.html" with app=app model=model %}
+        {% endfor %}
+      </div>
+    </section>
+  {% empty %}
+    <div class="pi-card pi-empty">
+      <h2>Nothing to show</h2>
+      <p>{% translate "You don't have permission to view or edit anything." %}</p>
+    </div>
+  {% endfor %}
+</div>
+{% endblock %}
+
+{% block sidebar %}{% endblock %}

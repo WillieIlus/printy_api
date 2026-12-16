@@ -48,6 +48,7 @@ if EmailAddress is not None:
         list_display = ("email", "user", "primary", "verified")
         list_filter = ("verified", "primary")
         search_fields = ("email", "user__email", "user__name")
+        list_select_related = ("user",)
         autocomplete_fields = ("user",)
         actions = ("mark_verified", "mark_unverified")
 
@@ -68,15 +69,58 @@ class UserAdmin(UserAdmin):
     ordering = ["email"]
     inlines = [EmailAddressInline] if EmailAddress is not None else []
     fieldsets = (
-        (None, {"fields": ("email", "password")}),
-        ("Personal", {"fields": ("name", "first_name", "last_name", "role", "preferred_language")}),
-        ("Permissions", {"fields": ("is_active", "is_staff", "is_superuser")}),
-        ("Important dates", {"fields": ("last_login", "date_joined")}),
+        (
+            "Account credentials",
+            {"fields": ("email", "password")},
+        ),
+        (
+            "Personal",
+            {
+                "fields": (
+                    "name",
+                    ("first_name", "last_name"),
+                    ("role", "preferred_language"),
+                )
+            },
+        ),
+        (
+            "Permissions",
+            {
+                "fields": (
+                    ("is_active", "is_staff"),
+                    "is_superuser",
+                )
+            },
+        ),
+        ("Important dates", {"fields": (("last_login", "date_joined"),)}),
     )
     add_fieldsets = (
-        (None, {"fields": ("email", "password1", "password2")}),
-        ("Personal", {"fields": ("name", "first_name", "last_name", "role", "preferred_language")}),
-        ("Permissions", {"fields": ("is_active", "is_staff", "is_superuser")}),
+        (
+            "Account credentials",
+            {
+                "classes": ("wide",),
+                "fields": ("email", "password1", "password2"),
+            },
+        ),
+        (
+            "Personal",
+            {
+                "fields": (
+                    "name",
+                    ("first_name", "last_name"),
+                    ("role", "preferred_language"),
+                )
+            },
+        ),
+        (
+            "Permissions",
+            {
+                "fields": (
+                    ("is_active", "is_staff"),
+                    "is_superuser",
+                )
+            },
+        ),
     )
 
     @admin.display(boolean=True, description="Email verified")
@@ -114,6 +158,7 @@ class UserProfileAdmin(admin.ModelAdmin):
         "country",
     ]
     search_fields = ["user__email", "user__name", "public_display_name", "phone", "city", "country"]
+    list_select_related = ["user", "origin_manager"]
     # LAW 2: a client's origin manager is set once when the client is created and
     # is never editable afterwards, so the admin shows it read-only. The public
     # id, verification timestamp and rotation stamp are derived/staff-only.
@@ -126,6 +171,50 @@ class UserProfileAdmin(admin.ModelAdmin):
         "phone_verified_at",
     ]
     actions = ["activate_broker_profiles", "deactivate_broker_profiles"]
+    fieldsets = (
+        (
+            "Account and contact",
+            {
+                "fields": (
+                    ("user", "phone"),
+                    ("phone_normalized", "phone_verified_at"),
+                    "bio",
+                    "avatar",
+                    ("address", "city"),
+                    ("state", "country"),
+                    "postal_code",
+                )
+            },
+        ),
+        (
+            "Public profile",
+            {
+                "fields": (
+                    ("public_display_name", "public_id"),
+                    ("manager_business_name", "manager_speciality"),
+                    ("manager_areas", "manager_specialties"),
+                    ("manager_delivery_options", "manager_languages"),
+                    ("manager_availability", "manager_whatsapp"),
+                    "manager_photo",
+                )
+            },
+        ),
+        (
+            "Manager verification and capacity",
+            {
+                "fields": (
+                    ("broker_profile_active", "manager_verified"),
+                    ("manager_verified_at", "is_system_account"),
+                    "origin_manager",
+                    ("manager_public_opt_in", "accepts_new_jobs"),
+                    ("max_concurrent_jobs", "last_assigned_at"),
+                    ("manager_years_in_print", "manager_turnaround_hours"),
+                    "manager_turnaround_is_estimate",
+                    "default_markup_rate",
+                )
+            },
+        ),
+    )
 
     def get_form(self, request, obj=None, **kwargs):
         form = super().get_form(request, obj, **kwargs)
@@ -177,5 +266,6 @@ class ManagerLockAdmin(admin.ModelAdmin):
     list_display = ["buyer", "manager", "created_at"]
     list_filter = ["created_at"]
     search_fields = ["buyer__email", "buyer__name", "manager__email", "manager__name"]
+    list_select_related = ["buyer", "manager"]
     autocomplete_fields = ["buyer", "manager"]
     readonly_fields = ["created_at", "updated_at"]

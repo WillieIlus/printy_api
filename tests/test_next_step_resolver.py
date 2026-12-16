@@ -67,7 +67,9 @@ class NextStepResolverTestCase(TestCase):
         self.assertEqual(step["owner_role"], "printer")
         self.assertTrue(step["is_mine"])
         self.assertEqual(step["next_action"]["key"], "accept_job")
-        self.assertIn(f"?assignment={assignment.id}", step["next_action"]["target"] or "")
+        self.assertEqual(
+            step["next_action"]["target"], f"/app/printer/jobs/{assignment.id}"
+        )
         manager_step = resolve_next_step(self.job, "manager")
         self.assertEqual(manager_step["owner_role"], "printer")
         self.assertFalse(manager_step["is_mine"])

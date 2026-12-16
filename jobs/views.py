@@ -44,6 +44,7 @@ from api.throttling import TrackLookupCodeThrottle, TrackLookupIPThrottle
 from jobs.job_codes import job_code, job_from_quote_ref, job_tracking_url
 from jobs.timing import stage_timeline, timing_fields
 from jobs.action_resolver import resolve_next_step
+from jobs.attention import build_attention
 from services.pricing.role_projection import (
     ROLE_BUYER,
     ROLE_MANAGER,
@@ -541,6 +542,7 @@ class JobTrackView(APIView):
             )
         if role in {ROLE_BUYER, ROLE_MANAGER, ROLE_PRINTER}:
             payload["next_step"] = resolve_next_step(managed_job, role)
+            payload["attention"] = build_attention(managed_job, role, payload["next_step"])
         if role == ROLE_MANAGER:
             client = getattr(managed_job, "client", None)
             # LAW 37-41: track-job manager payload carries first name only
@@ -589,7 +591,6 @@ class JobTrackView(APIView):
 
         return {
             "code": job_code(managed_job),
-            "title": managed_job.title or "Print job",
             "job_status": getattr(managed_job, "get_status_display", lambda: managed_job.status)(),
             "raw_status": managed_job.status,
             # DEPRECATED (P10/C04): use ticket.current_stage_key.
@@ -1216,7 +1217,18 @@ class ShopAssignmentListView(APIView):
         actor = resolve_actor(request.user)
         if actor not in {OPS_ACTOR, SHOP_ACTOR}:
             return Response({"detail": _("Not authorized.")}, status=status.HTTP_403_FORBIDDEN)
-        queryset = JobAssignment.objects.select_related("managed_job", "assigned_shop", "production_order").filter(reassigned_from__isnull=True)
+        queryset = JobAssignment.objects.select_related(
+            "managed_job",
+            "managed_job__source_quote_request",
+            "managed_job__source_quote",
+            "managed_job__assigned_shop",
+            "assigned_shop",
+            "production_order",
+        ).prefetch_related(
+            "managed_job__job_files",
+            "managed_job__job_events",
+            "managed_job__assignments",
+        ).filter(reassigned_from__isnull=True)
         if actor == SHOP_ACTOR:
             queryset = queryset.filter(assigned_shop__owner=request.user)
         data = JobAssignmentSerializer(queryset.order_by("-operational_priority_level", "-created_at"), many=True, context={"request": request}).data

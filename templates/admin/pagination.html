@@ -1,0 +1,16 @@
+{% load admin_list %}
+{% load i18n %}
+<div class="paginator pi-pagination">
+{% if pagination_required %}
+  <div class="pi-pagination-pages">
+  {% for i in page_range %}
+    {% paginator_number cl i %}
+  {% endfor %}
+  </div>
+{% endif %}
+  <span class="pi-pagination-count">
+    {{ cl.result_count }} {% if cl.result_count == 1 %}{{ cl.opts.verbose_name }}{% else %}{{ cl.opts.verbose_name_plural }}{% endif %}
+  </span>
+  {% if show_all_url %}<a href="{{ show_all_url }}" class="showall pi-btn pi-btn-sm pi-btn-soft">{% translate 'Show all' %}</a>{% endif %}
+  {% if cl.formset and cl.result_count %}<input type="submit" name="_save" class="default pi-btn pi-btn-primary" value="{% translate 'Save' %}">{% endif %}
+</div>

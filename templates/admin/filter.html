@@ -1,0 +1,15 @@
+{% load i18n %}
+<details data-filter-title="{{ title }}" class="pi-filter-group" open>
+  <summary>
+    <span>{% blocktranslate with filter_title=title %}By {{ filter_title }}{% endblocktranslate %}</span>
+    <span class="pi-filter-chevron" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M6 9l6 6 6-6"/></svg>
+    </span>
+  </summary>
+  <ul>
+  {% for choice in choices %}
+    <li{% if choice.selected %} class="selected"{% endif %}>
+    <a href="{{ choice.query_string|iriencode }}">{{ choice.display }}</a></li>
+  {% endfor %}
+  </ul>
+</details>

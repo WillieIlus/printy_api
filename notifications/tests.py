@@ -2,7 +2,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from rest_framework.test import APIRequestFactory
 
-from jobs.models import ManagedJob
+from jobs.models import JobAssignment, ManagedJob
 from notifications.models import Notification
 from notifications.serializers import NotificationSerializer
 from quotes.models import QuoteRequest
@@ -73,11 +73,11 @@ class NotificationTargetRouteContractTestCase(TestCase):
     def test_quote_request_targets_stay_inside_role_dashboards(self):
         self.assertEqual(
             self.serialize_target(self.notification_for(self.client_user, "quote_request", self.quote_request.id)),
-            "/app/buyer?tab=quote",
+            f"/app/buyer/orders/{self.quote_request.id}?type=request",
         )
         self.assertEqual(
             self.serialize_target(self.notification_for(self.manager, "quote_request", self.quote_request.id)),
-            "/app/manager",
+            f"/app/manager/quotes/{self.quote_request.id}",
         )
         self.assertEqual(
             self.serialize_target(self.notification_for(self.admin, "quote_request", self.quote_request.id)),
@@ -87,15 +87,20 @@ class NotificationTargetRouteContractTestCase(TestCase):
     def test_managed_job_targets_are_role_aware_dashboard_urls(self):
         self.assertEqual(
             self.serialize_target(self.notification_for(self.client_user, "managed_job", self.managed_job.id)),
-            "/app/buyer",
+            f"/app/buyer/orders/{self.managed_job.id}",
         )
         self.assertEqual(
             self.serialize_target(self.notification_for(self.manager, "managed_job", self.managed_job.id)),
-            "/app/manager",
+            f"/app/manager/jobs/{self.managed_job.id}",
+        )
+        assignment = JobAssignment.objects.create(
+            managed_job=self.managed_job,
+            assigned_shop=self.shop,
+            status="accepted",
         )
         self.assertEqual(
             self.serialize_target(self.notification_for(self.production_user, "managed_job", self.managed_job.id)),
-            "/app/printer",
+            f"/app/printer/jobs/{assignment.id}",
         )
         self.assertEqual(
             self.serialize_target(self.notification_for(self.admin, "managed_job", self.managed_job.id)),

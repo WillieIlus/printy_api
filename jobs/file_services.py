@@ -24,7 +24,7 @@ from jobs.choices import JobFileStatus, JobFileType, JobFileVisibility
 from jobs.models import JobAssignment, JobFile, ManagedJob
 from jobs.notify_services import notify_managed_job_recipients
 from notifications.models import Notification
-from notifications.services import notify
+from notifications.services import notify, notify_quote_event
 from quotes.models import QuoteRequest, QuoteRequestAttachment, Quote, QuoteAttachment
 
 
@@ -76,6 +76,12 @@ def validate_proof_upload_file(*, file, original_filename: str = "") -> str:
 
 
 def managed_job_has_artwork(*, managed_job: ManagedJob) -> bool:
+    cache = getattr(managed_job, "_prefetched_objects_cache", None)
+    if isinstance(cache, dict) and "job_files" in cache:
+        return any(
+            row.file_type in [JobFileType.ARTWORK, JobFileType.CUSTOMER_UPLOAD]
+            for row in cache["job_files"]
+        )
     return managed_job.job_files.filter(
         file_type__in=[JobFileType.ARTWORK, JobFileType.CUSTOMER_UPLOAD],
     ).exists()
@@ -506,11 +512,33 @@ def upload_artwork_for_managed_job(
         managed_job.id,
         job_file.id,
     )
-    _notify_job_file_event(
+    from notifications.fanout import emit_event
+
+    emit_event(
+        "artwork_uploaded",
         managed_job=managed_job,
         actor=uploaded_by,
-        message=f"Artwork uploaded for {managed_job.managed_reference or 'this order'}.",
+        extra={"file_id": job_file.id, "cycle": f"file:{job_file.id}"},
     )
+    # Existing legacy shop notice retained for compatibility; the structured
+    # 1.3 event above is the authoritative role-scoped notification.
+    shop = getattr(managed_job, "assigned_shop", None)
+    shop_owner = getattr(shop, "owner", None) if shop is not None else None
+    if (
+        shop_owner is not None
+        and getattr(shop_owner, "id", None) != getattr(uploaded_by, "id", None)
+    ):
+        try:
+            notify_quote_event(
+                recipient=shop_owner,
+                notification_type=Notification.JOB_STATUS_UPDATED,
+                message=f"Artwork uploaded for {managed_job.managed_reference or 'this order'}.",
+                object_type="managed_job",
+                object_id=managed_job.id,
+                actor=uploaded_by,
+            )
+        except Exception as exc:
+            logger.warning("Legacy artwork shop notice failed: %s", exc)
     return job_file
 
 
@@ -536,10 +564,13 @@ def upload_proof_for_managed_job(
         status=JobFileStatus.MANAGER_REVIEW,
         notes=notes,
     )
-    _notify_job_file_event(
+    from notifications.fanout import emit_event
+
+    emit_event(
+        "proof_uploaded",
         managed_job=managed_job,
         actor=uploaded_by,
-        message=f"Proof uploaded for {managed_job.managed_reference or 'this order'} and needs manager review.",
+        extra={"file_id": job_file.id, "cycle": f"proof:{job_file.id}"},
     )
     return job_file
 
@@ -576,6 +607,9 @@ def manager_approve_job_proof(*, job_file: JobFile, actor=None, notes: str = "")
         actor=actor,
         message=f"Proof is ready for your approval on {job_file.managed_job.managed_reference or 'this order'}.",
     )
+    from notifications.fanout import resolve_actions
+
+    resolve_actions(job_file.managed_job, ["review_proof", "upload_proof"], user=actor)
     return job_file
 
 
@@ -606,6 +640,9 @@ def manager_reject_job_proof(*, job_file: JobFile, actor=None, notes: str = "") 
         actor=actor,
         message=f"Proof was rejected by the manager on {job_file.managed_job.managed_reference or 'this order'} and needs rework.",
     )
+    from notifications.fanout import resolve_actions
+
+    resolve_actions(job_file.managed_job, ["review_proof"], user=actor)
     return job_file
 
 

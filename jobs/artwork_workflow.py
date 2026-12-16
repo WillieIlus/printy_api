@@ -80,7 +80,26 @@ def _workflow_raw(managed_job: ManagedJob) -> dict:
 
 def _latest_artwork_file(managed_job: ManagedJob):
     job_files = getattr(managed_job, "job_files", None)
-    if job_files is None or not hasattr(job_files, "filter"):
+    if job_files is None:
+        return None
+    cache = getattr(managed_job, "_prefetched_objects_cache", None)
+    if isinstance(cache, dict) and "job_files" in cache:
+        rows = [
+            row
+            for row in cache["job_files"]
+            if row.file_type in [JobFileType.ARTWORK, JobFileType.CUSTOMER_UPLOAD]
+            and row.status != JobFileStatus.REPLACED
+        ]
+        if not rows:
+            return None
+        return max(
+            rows,
+            key=lambda row: (
+                int(getattr(row, "id", 0) or 0),
+                str(getattr(row, "created_at", "") or ""),
+            ),
+        )
+    if not hasattr(job_files, "filter"):
         return None
     return (
         job_files.filter(
@@ -266,6 +285,14 @@ def record_artwork_uploaded(managed_job: ManagedJob, *, actor=None) -> ManagedJo
         recipient_roles=("manager",),
         payload={"file_id": getattr(latest, "id", None), "file_name": getattr(latest, "original_filename", "")},
     )
+    from notifications.fanout import emit_event
+
+    emit_event(
+        "artwork_uploaded",
+        managed_job=managed_job,
+        actor=actor,
+        extra={"file_id": getattr(latest, "id", None), "cycle": f"file:{getattr(latest, 'id', None)}"},
+    )
     return managed_job
 
 
@@ -298,6 +325,14 @@ def claim_artwork_with_manager(managed_job: ManagedJob, *, actor=None, note: str
         source=JobEvent.SOURCE_BUYER,
         summary="Buyer states the artwork is already with the manager/printer.",
         metadata={"note": note or ""},
+    )
+    from notifications.fanout import emit_event
+
+    emit_event(
+        "artwork_claim_created",
+        managed_job=managed_job,
+        actor=actor,
+        extra={"cycle": f"claim:{raw.get('claimed_at') or ''}"},
     )
     return managed_job
 
@@ -335,6 +370,15 @@ def manager_accept_artwork_claim(managed_job: ManagedJob, *, actor=None, note: s
         recipient_roles=("buyer",),
         payload={"file_id": None, "file_name": "With manager", "note": note or ""},
     )
+    from notifications.fanout import emit_event, resolve_actions
+
+    emit_event(
+        "artwork_approved",
+        managed_job=managed_job,
+        actor=actor,
+        extra={"cycle": f"accepted:{raw.get('accepted_at') or ''}"},
+    )
+    resolve_actions(managed_job, ["review_artwork", "review_artwork_claim"], user=actor)
     return managed_job
 
 
@@ -374,6 +418,15 @@ def manager_mark_holds_artwork(managed_job: ManagedJob, *, actor=None, note: str
         recipient_roles=("buyer",),
         payload={"file_id": None, "file_name": "With manager", "note": note or ""},
     )
+    from notifications.fanout import emit_event, resolve_actions
+
+    emit_event(
+        "artwork_approved",
+        managed_job=managed_job,
+        actor=actor,
+        extra={"cycle": f"holds:{raw.get('accepted_at') or now}"},
+    )
+    resolve_actions(managed_job, ["review_artwork", "review_artwork_claim"], user=actor)
     return managed_job
 
 
@@ -409,6 +462,15 @@ def manager_decline_artwork_claim(managed_job: ManagedJob, *, actor=None, reason
         recipient_roles=("buyer",),
         payload={"file_id": None, "note": reason or ""},
     )
+    from notifications.fanout import emit_event, resolve_actions
+
+    emit_event(
+        "artwork_changes_requested",
+        managed_job=managed_job,
+        actor=actor,
+        extra={"reason": reason or "", "cycle": f"declined:{raw.get('declined_at') or ''}"},
+    )
+    resolve_actions(managed_job, ["review_artwork", "review_artwork_claim"], user=actor)
     return managed_job
 
 
@@ -436,6 +498,9 @@ def printer_acknowledge_artwork(managed_job: ManagedJob, *, actor=None, note: st
         summary="Printer acknowledged they hold the artwork.",
         metadata={"note": note or ""},
     )
+    from notifications.fanout import resolve_actions
+
+    resolve_actions(managed_job, ["acknowledge_artwork"], user=actor)
     return managed_job
 
 
@@ -476,6 +541,15 @@ def manager_approve_artwork(managed_job: ManagedJob, *, actor=None, file_id: int
         recipient_roles=("buyer",),
         payload={"file_id": latest.id, "note": note or ""},
     )
+    from notifications.fanout import emit_event, resolve_actions
+
+    emit_event(
+        "artwork_approved",
+        managed_job=managed_job,
+        actor=actor,
+        extra={"file_id": latest.id, "cycle": f"approved:{latest.id}:{raw.get('reviewed_at') or ''}"},
+    )
+    resolve_actions(managed_job, ["review_artwork", "review_artwork_claim"], user=actor)
     return managed_job
 
 
@@ -514,6 +588,15 @@ def manager_request_artwork_changes(managed_job: ManagedJob, *, actor=None, reas
         recipient_roles=("buyer",),
         payload={"file_id": latest.id, "note": reason or ""},
     )
+    from notifications.fanout import emit_event, resolve_actions
+
+    emit_event(
+        "artwork_changes_requested",
+        managed_job=managed_job,
+        actor=actor,
+        extra={"file_id": latest.id, "reason": reason or "", "cycle": f"changes:{latest.id}:{raw.get('reviewed_at') or ''}"},
+    )
+    resolve_actions(managed_job, ["review_artwork", "review_artwork_claim"], user=actor)
     return managed_job
 
 

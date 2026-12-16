@@ -16,7 +16,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import User, UserProfile
-from api.admin_audit import last_admin_audit, record_admin_audit
+from api.admin_audit import admin_audit_history, last_admin_audit, record_admin_audit
+from api.admin_pagination import paginate_rows
 from api.permissions import IsSuperUser
 from jobs.audit_services import record_job_status_event
 from jobs.choices import (
@@ -127,8 +128,16 @@ class AdminManagerVerificationListView(APIView):
             profiles = profiles.filter(manager_verified=True)
         elif requested == "rejected":
             profiles = profiles.filter(manager_verified=False, broker_profile_active=False)
-        rows = [_manager_row(profile) for profile in profiles]
-        return Response({"count": len(rows), "results": rows})
+        search = str(request.query_params.get("search") or "").strip()
+        if search:
+            profiles = profiles.filter(
+                Q(user__name__icontains=search)
+                | Q(user__email__icontains=search)
+                | Q(phone__icontains=search)
+                | Q(city__icontains=search)
+                | Q(manager_speciality__icontains=search)
+            ).distinct()
+        return paginate_rows(request, profiles, _manager_row)
 
 
 class AdminManagerVerificationDecisionView(APIView):
@@ -177,11 +186,20 @@ class AdminPrinterVerificationListView(APIView):
     def get(self, request):
         requested = str(request.query_params.get("status") or "all").lower()
         shops = Shop.objects.select_related("owner").prefetch_related("rate_card_setup").order_by("name")
+        search = str(request.query_params.get("search") or "").strip()
+        if search:
+            shops = shops.filter(
+                Q(name__icontains=search)
+                | Q(slug__icontains=search)
+                | Q(city__icontains=search)
+                | Q(phone_number__icontains=search)
+                | Q(owner__name__icontains=search)
+                | Q(owner__email__icontains=search)
+            ).distinct()
         if requested in {"pending", "verified", "rejected"}:
             ids = [shop.id for shop in shops if _printer_status(shop) == requested]
             shops = shops.filter(id__in=ids)
-        rows = [_printer_row(shop) for shop in shops]
-        return Response({"count": len(rows), "results": rows})
+        return paginate_rows(request, shops, _printer_row)
 
 
 class AdminPrinterVerificationDecisionView(APIView):
@@ -289,7 +307,9 @@ class AdminCustodyListView(APIView):
 
     def get(self, request):
         jobs = (
-            ManagedJob.objects.select_related("source_quote", "assigned_shop", "broker")
+            ManagedJob.objects.select_related(
+                "source_quote", "assigned_shop", "broker", "client", "source_quote_request"
+            )
             .prefetch_related("assignments", "payouts")
             .filter(
                 payment_status__in=[
@@ -301,8 +321,21 @@ class AdminCustodyListView(APIView):
             )
             .order_by("-updated_at")
         )
-        rows = [_custody_row(job) for job in jobs]
-        return Response({"count": len(rows), "results": rows})
+        params = request.query_params
+        search = str(params.get("search") or "").strip()
+        if search:
+            jobs = jobs.filter(
+                Q(managed_reference__icontains=search)
+                | Q(title__icontains=search)
+                | Q(client__name__icontains=search)
+                | Q(broker__name__icontains=search)
+                | Q(assigned_shop__name__icontains=search)
+            ).distinct()
+        requested_status = str(params.get("status") or "").strip().lower()
+        if requested_status in {"held", "released", "awaiting"}:
+            ids = [job.id for job in jobs if _custody_status(job) == requested_status]
+            jobs = jobs.filter(id__in=ids)
+        return paginate_rows(request, jobs, _custody_row)
 
 
 class AdminCustodyReleaseView(APIView):
@@ -398,8 +431,23 @@ class AdminDisputeListView(APIView):
     permission_classes = ADMIN_PERMISSIONS
 
     def get(self, request):
-        rows = [_dispute_row(job) for job in _dispute_queryset().order_by("-disputed_at", "-updated_at")]
-        return Response({"count": len(rows), "results": rows})
+        jobs = _dispute_queryset().order_by("-disputed_at", "-updated_at")
+        params = request.query_params
+        search = str(params.get("search") or "").strip()
+        if search:
+            jobs = jobs.filter(
+                Q(managed_reference__icontains=search)
+                | Q(title__icontains=search)
+                | Q(client__name__icontains=search)
+                | Q(broker__name__icontains=search)
+                | Q(assigned_shop__name__icontains=search)
+            ).distinct()
+        payout_hold = str(params.get("payout_hold") or "").strip().lower()
+        if payout_hold in {"1", "true", "yes"}:
+            jobs = jobs.filter(payout_hold=True)
+        elif payout_hold in {"0", "false", "no"}:
+            jobs = jobs.filter(payout_hold=False)
+        return paginate_rows(request, jobs, _dispute_row)
 
 
 def _mark_admin_dispute_completion(job: ManagedJob) -> None:
@@ -524,6 +572,29 @@ class AdminDisputeResolveView(APIView):
             reason=reason,
             metadata={"released_payout_ids": [row["id"] for row in (released or [])]},
         )
+        from notifications.fanout import emit_event
+
+        if str(job.status) == ManagedJobStatus.CANCELLED:
+            emit_event(
+                "cancelled",
+                managed_job=job,
+                actor=request.user,
+                extra={"cycle": f"dispute_refund:{job.updated_at.isoformat() if job.updated_at else ''}"},
+            )
+        elif str(job.status) == ManagedJobStatus.COMPLETED:
+            emit_event(
+                "completed",
+                managed_job=job,
+                actor=request.user,
+                extra={"cycle": f"dispute_completed:{job.updated_at.isoformat() if job.updated_at else ''}"},
+            )
+        elif str(job.status) == ManagedJobStatus.READY:
+            emit_event(
+                "ready",
+                managed_job=job,
+                actor=request.user,
+                extra={"cycle": f"dispute_ready:{job.updated_at.isoformat() if job.updated_at else ''}"},
+            )
         return Response(
             {
                 "job_id": job.id,

@@ -1,0 +1,31 @@
+{% load i18n static %}
+{% if cl.search_fields %}
+<div id="toolbar" class="pi-search-toolbar">
+  <form id="changelist-search" method="get" role="search" class="pi-search-form">
+    <div class="pi-search-box">
+      <label for="searchbar" class="pi-search-icon" aria-label="{% translate 'Search' %}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="17" height="17" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+      </label>
+      <input type="text" size="40" name="{{ search_var }}" value="{{ cl.query }}" id="searchbar"
+             placeholder="Search {{ cl.opts.verbose_name_plural }}…"
+             {% if cl.search_help_text %}aria-describedby="searchbar_helptext"{% endif %}>
+      {% if cl.query %}
+        <a class="pi-search-clear" href="?{% for pair in cl.params.items %}{% if pair.0 != search_var %}{{ pair.0 }}={{ pair.1|urlencode }}&amp;{% endif %}{% endfor %}" aria-label="Clear search" title="Clear search">&times;</a>
+      {% endif %}
+      <button type="submit" class="pi-btn pi-btn-primary pi-search-submit">{% translate 'Search' %}</button>
+    </div>
+    {% if show_result_count %}
+      <span class="small quiet pi-search-count">
+        {% blocktranslate count counter=cl.result_count %}{{ counter }} result{% plural %}{{ counter }} results{% endblocktranslate %}
+        (<a href="?{% if cl.is_popup %}{{ is_popup_var }}=1{% if cl.add_facets %}&{% endif %}{% endif %}{% if cl.add_facets %}{{ is_facets_var }}{% endif %}">{% if cl.show_full_result_count %}{% blocktranslate with full_result_count=cl.full_result_count %}{{ full_result_count }} total{% endblocktranslate %}{% else %}{% translate "Show all" %}{% endif %}</a>)
+      </span>
+    {% endif %}
+    {% for pair in cl.params.items %}
+      {% if pair.0 != search_var %}<input type="hidden" name="{{ pair.0 }}" value="{{ pair.1 }}">{% endif %}
+    {% endfor %}
+    {% if cl.search_help_text %}
+      <div class="help" id="searchbar_helptext">{{ cl.search_help_text }}</div>
+    {% endif %}
+  </form>
+</div>
+{% endif %}

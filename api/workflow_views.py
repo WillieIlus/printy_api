@@ -32,7 +32,8 @@ from accounts.services.roles import CANONICAL_PARTNER_ROLE, get_actor_role, has_
 from accounts.services.system_accounts import ensure_printy_manager_user, get_printy_manager_user, is_system_account
 from common.renderers import ForceJSONNegotiationMixin
 from jobs.listing import order_quotes, quote_flags
-from jobs.quote_next_step import resolve_quote_next_step
+from jobs.attention import build_attention
+from jobs.quote_next_step import resolve_quote_next_step, _latest_quote_for_request
 from jobs.ticket_projection import build_ticket
 from jobs.read_state import (
     QUOTE_REQUEST as READ_STATE_QUOTE_REQUEST,
@@ -2038,21 +2039,29 @@ class BuyerQuotesListView(APIView):
         )
         requests = QuoteRequest.objects.filter(
             Q(created_by=request.user) | Q(on_behalf_of=request.user)
-        ).select_related("source_draft", "assigned_manager")
+        ).select_related(
+            "source_draft", "assigned_manager", "created_by", "on_behalf_of"
+        ).prefetch_related("quotes", "managed_jobs", "attachments", "items")
 
-        draft_items = [
-            {
-                "item_type": "draft",
-                "draft": CalculatorDraftReadSerializer(draft, context={"request": request}).data,
-                "section": "unresponded",
-                "section_label": "Unresponded / sent",
-                "needs_attention": True,
-                "muted": False,
-                "created_at": draft.created_at,
-                "updated_at": draft.updated_at,
-            }
-            for draft in drafts
-        ]
+        draft_items = []
+        for draft in drafts:
+            draft_step = resolve_quote_next_step(
+                calculator_draft=draft, viewer_role="buyer"
+            )
+            draft_items.append(
+                {
+                    "item_type": "draft",
+                    "draft": CalculatorDraftReadSerializer(draft, context={"request": request}).data,
+                    "section": "unresponded",
+                    "section_label": "Unresponded / sent",
+                    "needs_attention": True,
+                    "muted": False,
+                    "next_step": draft_step,
+                    "attention": build_attention(draft, "buyer", draft_step),
+                    "created_at": draft.created_at,
+                    "updated_at": draft.updated_at,
+                }
+            )
         request_items = []
         request_rows = list(requests)
         read_states = read_map(
@@ -2065,7 +2074,10 @@ class BuyerQuotesListView(APIView):
             ticket = build_ticket(qr, viewer_role="buyer", viewer_user=request.user)
             serialized = dict(serialized)
             serialized["ticket"] = ticket
-            latest_response = qr.quotes.exclude(status=QuoteOfferStatus.PENDING).order_by("-created_at", "-id").first()
+            latest_response, _latest_status = _latest_quote_for_request(qr)
+            request_step = resolve_quote_next_step(
+                quote_request=qr, viewer_role="buyer"
+            )
             request_items.append(
                 {
                     "item_type": "quote_request",
@@ -2076,9 +2088,8 @@ class BuyerQuotesListView(APIView):
                         latest_response_status=getattr(latest_response, "status", ""),
                         viewer_role="client",
                     ),
-                    "next_step": resolve_quote_next_step(
-                        quote_request=qr, viewer_role="buyer"
-                    ),
+                    "next_step": request_step,
+                    "attention": build_attention(qr, "buyer", request_step),
                     **read_fields(read_states.get(qr.id)),
                     "created_at": qr.created_at,
                     "updated_at": qr.updated_at,
@@ -2151,19 +2162,6 @@ class QuoteResponseListCreateView(APIView):
             note=serializer.validated_data.get("note", ""),
             turnaround_days=serializer.validated_data.get("turnaround_days"),
         )
-        if (
-            response.status != QuoteOfferStatus.PENDING
-            and quote_request.created_by_id
-            and quote_request.created_by_id != request.user.id
-        ):
-            notify_quote_event(
-                recipient=quote_request.created_by,
-                notification_type=Notification.SHOP_QUOTE_SENT,
-                message=f"{project_identity(quote_request.shop.name, actor=CLIENT_ACTOR)} sent a quote for request #{quote_request.id}.",
-                object_type="quote_request",
-                object_id=quote_request.id,
-                actor=request.user,
-            )
         return Response(QuoteResponseReadSerializer(response, context={"request": request}).data, status=status.HTTP_201_CREATED)
 
 
@@ -2190,19 +2188,6 @@ class QuoteResponseDetailView(APIView):
             updated = update_quote_response(response=response, **serializer.validated_data)
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        if (
-            updated.status != QuoteOfferStatus.PENDING
-            and updated.quote_request.created_by_id
-            and updated.quote_request.created_by_id != request.user.id
-        ):
-            notify_quote_event(
-                recipient=updated.quote_request.created_by,
-                notification_type=Notification.SHOP_QUOTE_REVISED,
-                message=f"{project_identity(updated.shop.name, actor=CLIENT_ACTOR)} revised the quote for request #{updated.quote_request.id}.",
-                object_type="quote",
-                object_id=updated.id,
-                actor=request.user,
-            )
         return Response(QuoteResponseReadSerializer(updated, context={"request": request}).data)
 
 
@@ -2526,15 +2511,6 @@ class ClientResponseAcceptView(APIView):
                 metadata={"quote_status": QuoteOfferStatus.ACCEPTED},
             )
             quote, payment = accept_quote_for_payment(quote=quote, accepted_by=request.user)
-        if quote.shop.owner_id and quote.shop.owner_id != request.user.id:
-            notify_quote_event(
-                recipient=quote.shop.owner,
-                notification_type=Notification.SHOP_QUOTE_ACCEPTED,
-                message=f"Your quote for Request #{quote_request.id} was accepted.",
-                object_type="quote",
-                object_id=quote.id,
-                actor=request.user,
-            )
 
         return Response(
             {
@@ -2605,15 +2581,14 @@ class ClientResponseRejectView(APIView):
             send_email_copy=bool(getattr(quote.shop.owner, "email", "")),
             create_failure_notice=True,
         )
-        if quote.shop.owner_id and quote.shop.owner_id != request.user.id:
-            notify_quote_event(
-                recipient=quote.shop.owner,
-                notification_type=Notification.REQUEST_DECLINED,
-                message=f"Client rejected your quote for Request #{quote.quote_request_id}.",
-                object_type="quote",
-                object_id=quote.id,
-                actor=request.user,
-            )
+        from notifications.fanout import emit_event
+
+        emit_event(
+            "quote_declined",
+            quote_request=quote.quote_request,
+            actor=request.user,
+            extra={"quote_id": quote.id, "cycle": f"declined:{quote.id}:{now.isoformat()}"},
+        )
         return Response(
             {
                 "id": quote.id,

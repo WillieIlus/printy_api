@@ -38,6 +38,10 @@ def accept_quote_for_payment(*, quote: Quote, accepted_by, payer_phone: str = ""
     quote = Quote.objects.select_for_update().select_related("quote_request").get(pk=quote.pk)
     if quote.client_quote_status == "superseded":
         raise ValidationError("This offer was replaced by a newer revision. Refresh and review the latest offer.")
+    if getattr(quote, "client_quote_status", "") == "voided":
+        raise ValidationError(
+            "This quote was withdrawn because the job moved to another manager."
+        )
     if not authorized and not _can_accept(quote, accepted_by):
         raise ValidationError("You cannot accept this quote.")
     if quote.is_expired:
@@ -142,6 +146,14 @@ def accept_quote_for_payment(*, quote: Quote, accepted_by, payer_phone: str = ""
     quote_request.save(update_fields=["due_date", "updated_at"])
 
     payment = create_payment_for_quote(quote=quote, payer=accepted_by, payer_phone=payer_phone)
+    from notifications.fanout import emit_event
+
+    emit_event(
+        "quote_accepted",
+        quote_request=quote_request,
+        actor=accepted_by,
+        extra={"quote_id": quote.id, "cycle": f"accepted:{quote.id}:{quote.accepted_at or now}"},
+    )
     return quote, payment
 
 

@@ -28,6 +28,17 @@ class Notification(models.Model):
         (PRIORITY_INFORMATIONAL, _("Informational")),
     ]
 
+    ROLE_BUYER = "buyer"
+    ROLE_MANAGER = "manager"
+    ROLE_PRINTER = "printer"
+    ROLE_ADMIN = "admin"
+    ROLE_CHOICES = [
+        (ROLE_BUYER, _("Buyer")),
+        (ROLE_MANAGER, _("Manager")),
+        (ROLE_PRINTER, _("Printer")),
+        (ROLE_ADMIN, _("Admin")),
+    ]
+
     QUOTE_REQUEST_SUBMITTED = "quote_request_submitted"
     QUOTE_REQUEST_SENT = "quote_request_sent"
     SHOP_QUOTE_SENT = "quote_sent"
@@ -131,6 +142,44 @@ class Notification(models.Model):
         blank=True,
         verbose_name=_("read at"),
     )
+    # 1.3 fan-out metadata (additive, nullable; see migration 0004). The
+    # event name lives in template_key; notification_type choices are unchanged.
+    role = models.CharField(
+        max_length=16,
+        choices=ROLE_CHOICES,
+        null=True,
+        blank=True,
+        default="",
+        verbose_name=_("recipient role"),
+    )
+    managed_job = models.ForeignKey(
+        "jobs.ManagedJob",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="notifications",
+        verbose_name=_("managed job"),
+    )
+    quote_request = models.ForeignKey(
+        "quotes.QuoteRequest",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="notifications",
+        verbose_name=_("quote request"),
+    )
+    action_key = models.CharField(
+        max_length=64,
+        null=True,
+        blank=True,
+        default="",
+        verbose_name=_("action key"),
+    )
+    resolved_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        verbose_name=_("resolved at"),
+    )
     created_at = models.DateTimeField(
         auto_now_add=True,
         verbose_name=_("created at"),
@@ -143,6 +192,7 @@ class Notification(models.Model):
         indexes = [
             models.Index(fields=["user", "-created_at"], name="notif_user_created_idx"),
             models.Index(fields=["user", "read_at"], name="notif_user_read_idx"),
+            models.Index(fields=["user", "id"], name="notif_user_id_idx"),
         ]
         constraints = [
             models.UniqueConstraint(

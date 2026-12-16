@@ -323,8 +323,14 @@ def create_managed_job_from_payment(*, payment: Payment) -> ManagedJob:
             summary="Canonical payment confirmed for managed job.",
             metadata={"payment_id": payment.id, "quote_id": quote.id},
         )
-    _notify_payment_confirmed(managed_job=managed_job, payment=payment)
-    _notify_managed_job_created(managed_job=managed_job, payment=payment)
+    from notifications.fanout import emit_event
+
+    emit_event(
+        "payment_confirmed",
+        managed_job=managed_job,
+        actor=None,
+        extra={"cycle": f"payment:{payment.id}"},
+    )
 
     # A paid job whose production shop is already known (direct-shop submissions)
     # goes straight to that shop. Manager-sourced jobs keep the explicit manager

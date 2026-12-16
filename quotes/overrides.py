@@ -116,6 +116,14 @@ def record_override(
     )
     if field in BUYER_PRICE_OVERRIDE_FIELDS:
         _flag_buyer_price_updated(quote_request, override, old_total, new_total)
+        from notifications.fanout import emit_event
+
+        emit_event(
+            "quote_price_updated",
+            quote_request=quote_request,
+            actor=user,
+            extra={"cycle": f"price:{override.id}:{quote_request.updated_at.isoformat() if quote_request.updated_at else ''}"},
+        )
     if new_due_date is not None:
         from jobs.timing_services import record_date_revision
 
@@ -173,6 +181,7 @@ def flag_buyer_price_updated(
     quote_request: QuoteRequest,
     old_total: Any,
     new_total: Any,
+    actor=None,
 ) -> None:
     """Flag a client-visible price change the buyer must acknowledge (law 2.3).
 
@@ -198,6 +207,14 @@ def flag_buyer_price_updated(
             "price_acknowledged_by",
             "updated_at",
         ]
+    )
+    from notifications.fanout import emit_event
+
+    emit_event(
+        "quote_price_updated",
+        quote_request=quote_request,
+        actor=actor,
+        extra={"cycle": f"price:{old_total}:{new_total}:{quote_request.updated_at.isoformat() if quote_request.updated_at else ''}"},
     )
 
 

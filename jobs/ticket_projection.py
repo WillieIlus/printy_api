@@ -22,6 +22,7 @@ from django.utils import timezone
 
 from jobs.action_resolver import resolve_next_step
 from jobs.choices import ManagedJobPaymentStatus, ManagedJobStatus
+from jobs.quote_next_step import resolve_quote_next_step
 from jobs.workflow_projection import (
     WORKFLOW_STAGE_KEYS,
     WORKFLOW_STAGE_LABELS,
@@ -414,6 +415,9 @@ def _next_action_for_ticket(next_step: dict | None, *, viewer_role: str, job: An
     return {
         "label": label,
         "target": target,
+        "code": str(action.get("key") or "none"),
+        "key": str(action.get("key") or "none"),
+        "actor": str(step.get("owner_role") or "none"),
     }
 
 
@@ -638,8 +642,10 @@ def build_ticket(
         job = job_or_request
         quote_request = _quote_request_for_job(job)
     else:
+        # A QuoteRequest ticket always uses the quote resolver; it must not
+        # silently become a job ticket and change owner/action.
         quote_request = job_or_request
-        job = _job_for_request(quote_request)
+        job = None
 
     if job is not None:
         return _build_job_ticket(job, quote_request=quote_request, viewer_role=viewer_role, viewer_user=viewer_user, now=now, events=events)
@@ -795,6 +801,10 @@ def _build_job_ticket(
     if buyer_owns_move and not is_completed:
         waiting_since = _waiting_since(job, next_step, now)
 
+    from jobs.attention import build_attention
+
+    attention = build_attention(job, viewer_role, next_step)
+
     return {
         "stage_count": 7,
         "current_stage_key": current_key,
@@ -813,6 +823,7 @@ def _build_job_ticket(
         "waiting_since": _iso(waiting_since),
         "overdue_level": overdue_level,
         "clock_rule": CLOCK_START_RULE,
+        "attention": attention,
     }
 
 
@@ -852,10 +863,8 @@ def _build_quote_request_ticket(
     # (no job stages progressed) with overdue_level reflecting terminal state.
     current_key = "quote"
     created_at = _dt(getattr(quote_request, "created_at", None))
-    accepted_job = _job_for_request(quote_request)
-    if accepted_job is not None:
-        # If a job exists, prefer the job ticket.
-        return _build_job_ticket(accepted_job, quote_request=quote_request, viewer_role=viewer_role, viewer_user=viewer_user, now=now, events=None)
+    # A quote card always reports the quote authority's owner/action, even
+    # after a managed job exists; the job has its own job ticket.
 
     is_terminal = status in {"rejected", "cancelled", "expired", "declined"}
     # P10 rule: pre-job quote requests map to Quote current/rest upcoming.
@@ -880,33 +889,28 @@ def _build_quote_request_ticket(
             "duration_seconds": _seconds(entered_at, exited_at),
         })
 
-    # Owner/next action for a quote request (simple, server-side).
-    # Without a job, the buyer typically needs to act on a quoted request; manager on submitted.
-    owner_role = "none"
-    is_mine = False
-    next_label = "No action needed"
-    if status in {"submitted", "pending", "sent", "viewed"}:
-        owner_role = "manager"
-        next_label = "Review the quote request"
-    elif status in {"quoted", "responded", "revised", "needs_confirmation"}:
-        owner_role = "buyer"
-        next_label = "Review the quote"
-    elif status in {"accepted"}:
-        owner_role = "manager"
-        next_label = "Prepare the job"
-    elif is_terminal:
-        owner_role = "none"
-        next_label = "No action needed"
-    owner_role = _owner_for_viewer(owner_role, viewer_role)
-    if viewer_role not in {"public"} and viewer_user is not None:
-        # Best-effort is_mine: compare role owner to viewer_role.
-        is_mine = (owner_role == viewer_role)
+    # Owner/next action for a quote request comes from the single quote
+    # authority, so ticket.owner/next_action never disagree with next_step.
+    step = resolve_quote_next_step(
+        quote_request=quote_request,
+        viewer_role=viewer_role,
+    )
+    raw_owner = str(step.get("owner_role") or "none")
+    owner_role = _owner_for_viewer(raw_owner, viewer_role)
+    is_mine = bool(step.get("is_mine"))
     if viewer_role == "public":
-        # Public quote link: don't expose internal "mine" concept.
+        # Public quote link: don't expose internal "mine" concept or target.
         is_mine = False
-        # Keep owner generic.
+        owner_role = _owner_for_viewer(raw_owner, viewer_role)
         if owner_role == "printer":
             owner_role = "manager"
+    action = step.get("next_action") or {}
+    next_label = str(action.get("label") or "No action needed")
+    next_code = str(action.get("key") or "none")
+    next_target = action.get("target") if viewer_role != "public" else None
+    from jobs.attention import build_attention
+
+    attention = build_attention(quote_request, viewer_role, step)
 
     # Progress: stage-based (no D10 clock for pre-job quote requests).
     done_count = sum(1 for s in stages if s["state"] == "done")
@@ -926,8 +930,15 @@ def _build_quote_request_ticket(
             "label": _label_for_owner(owner_role, is_mine=is_mine),
             "is_mine": is_mine,
         },
-        "next_action": {"label": next_label, "target": None},
-        "waiting_since": _iso(created_at) if owner_role == "buyer" and not is_terminal else None,
+        "next_action": {
+            "label": next_label,
+            "target": next_target,
+            "code": next_code,
+            "key": next_code,
+            "actor": raw_owner,
+        },
+        "attention": attention,
+        "waiting_since": _iso(step.get("waiting_since")) if owner_role == "buyer" and not is_terminal else None,
         "overdue_level": "cancelled" if status in {"cancelled", "rejected", "declined", "expired"} else "on_track",
         "clock_rule": CLOCK_START_RULE,
     }
