@@ -82,7 +82,17 @@ def mark_pending(quote_request: QuoteRequest, attachment: QuoteRequestAttachment
         "reviewed_at": None,
         "reviewed_by": None,
     }
-    return _save(quote_request, snapshot)
+    saved = _save(quote_request, snapshot)
+    if attachment is not None:
+        from notifications.fanout import emit_event
+
+        emit_event(
+            "artwork_uploaded",
+            quote_request=saved,
+            actor=None,
+            extra={"file_id": attachment.id, "cycle": f"request-art-upload:{attachment.id}"},
+        )
+    return saved
 
 
 def clear_review(quote_request: QuoteRequest) -> QuoteRequest:

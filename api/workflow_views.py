@@ -1879,6 +1879,14 @@ class QuoteRequestArtworkView(APIView):
         }
         quote_request.request_snapshot = snapshot
         quote_request.save(update_fields=["request_snapshot", "updated_at"])
+        from notifications.fanout import emit_event
+
+        emit_event(
+            "artwork_claim_created",
+            quote_request=quote_request,
+            actor=request.user,
+            extra={"cycle": f"request-claim:{snapshot['artwork_claim'].get('declared_at') or ''}"},
+        )
         mark_pending(quote_request, None)
         return Response(build_request_artwork_payload(quote_request, request))
 

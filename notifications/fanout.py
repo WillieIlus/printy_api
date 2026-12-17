@@ -48,7 +48,7 @@ EVENT_AUDIENCES: dict[str, tuple[str, ...]] = {
     "completed": ("manager", "printer", "buyer"),
     "cancelled": ("manager", "printer", "buyer"),
     "disputed": ("manager", "printer", "buyer"),
-    "quote_request_submitted": ("manager",),
+    "quote_request_submitted": ("manager", "printer"),
     "quote_sent": ("buyer",),
     "quote_revised": ("buyer",),
     "quote_price_updated": ("buyer",),
@@ -271,6 +271,10 @@ def _recipients(job, request) -> dict[str, Any]:
             manager = created_by
     # A shop owner is the printer, never the manager. Do not map shop.owner
     # into the manager audience (that leaked client identity to printers).
+    shop = getattr(request, "shop", None)
+    shop_owner = getattr(shop, "owner", None) if shop is not None else None
+    if shop_owner is not None and getattr(shop_owner, "id", None) != getattr(buyer, "id", None):
+        roles["printer"] = shop_owner
     if buyer is not None:
         roles["buyer"] = buyer
     if manager is not None:
