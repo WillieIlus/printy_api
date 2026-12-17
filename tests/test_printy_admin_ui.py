@@ -8,7 +8,7 @@ from decimal import Decimal
 from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
-from django.test import Client, TestCase
+from django.test import Client, RequestFactory, TestCase
 from django.urls import reverse
 
 from jobs.models import ManagedJob
@@ -197,6 +197,19 @@ class ChangelistAndFormTests(PrintyAdminBaseTestCase):
             url = reverse(f"admin:{model._meta.app_label}_{model._meta.model_name}_changelist")
             response = self.client.get(url)
             self.assertEqual(response.status_code, 200, f"{model._meta.label} changelist failed")
+
+    def test_all_registered_model_add_forms_render(self):
+        request = RequestFactory().get("/admin/")
+        request.user = self.admin
+        checked = 0
+        for model, model_admin in admin.site._registry.items():
+            if not model_admin.has_add_permission(request):
+                continue
+            url = reverse(f"admin:{model._meta.app_label}_{model._meta.model_name}_add")
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200, f"{model._meta.label} add form failed")
+            checked += 1
+        self.assertGreater(checked, 0)
 
     def test_quoterequest_change_form_renders_fieldsets_and_nested_finishings(self):
         url = reverse("admin:quotes_quoterequest_change", args=[self.quote_request.pk])

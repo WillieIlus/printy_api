@@ -34,7 +34,7 @@ class MpesaPaymentAdmin(admin.ModelAdmin):
     search_fields = ("phone_number", "account_reference", "mpesa_receipt_number", "checkout_request_id")
     list_select_related = ("user",)
     readonly_fields = (
-        "initiated_at", "stk_pushed_at", "confirmed_at", "updated_at",
+        "initiated_at", "stk_pushed_at", "confirmed_at", "updated_at", "currency",
         "checkout_request_id", "merchant_request_id", "mpesa_receipt_number",
         "paid_amount", "raw_callback", "result_code", "result_desc", "customer_message",
     )

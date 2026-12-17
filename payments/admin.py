@@ -274,6 +274,7 @@ class MpesaSTKRequestAdmin(admin.ModelAdmin):
     list_filter = ["status"]
     search_fields = ["account_reference", "checkout_request_id", "merchant_request_id", "phone_number"]
     list_select_related = ["payment"]
+    readonly_fields = ["requested_at"]
     actions = ["simulate_sandbox_stk_success"]
     fieldsets = (
         (
