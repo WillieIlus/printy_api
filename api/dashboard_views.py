@@ -515,7 +515,7 @@ class PartnerDashboardHomeView(BaseDashboardHomeView):
             "assigned_shop",
         ).order_by("-updated_at", "-created_at")
         quote_requests = QuoteRequest.objects.filter(
-            Q(created_by=request.user) | Q(assigned_manager=request.user) | Q(managed_jobs__broker=request.user)
+            Q(created_by=request.user) | Q(assigned_manager=request.user) | Q(created_by_manager=request.user) | Q(managed_jobs__broker=request.user)
         ).select_related("shop", "assigned_manager").order_by("-updated_at", "-created_at").distinct()
         recent_jobs = [
             {
@@ -1602,7 +1602,7 @@ class PartnerQuoteListDetailView(ManagerCapablePartnerQuoteView):
 
     def get_queryset(self, request):
         return QuoteRequest.objects.filter(
-            Q(created_by=request.user) | Q(assigned_manager=request.user) | Q(managed_jobs__broker=request.user)
+            Q(created_by=request.user) | Q(assigned_manager=request.user) | Q(created_by_manager=request.user) | Q(managed_jobs__broker=request.user)
         ).select_related("shop", "on_behalf_of", "assigned_manager").prefetch_related(
             Prefetch("quotes", queryset=Quote.objects.select_related("shop", "financial_split")),
             Prefetch(
@@ -1711,7 +1711,7 @@ class PartnerQuoteDeclineView(ManagerCapablePartnerQuoteView):
 
     def get_queryset(self, request):
         return QuoteRequest.objects.filter(
-            Q(created_by=request.user) | Q(assigned_manager=request.user) | Q(managed_jobs__broker=request.user)
+            Q(created_by=request.user) | Q(assigned_manager=request.user) | Q(created_by_manager=request.user) | Q(managed_jobs__broker=request.user)
         ).select_related("shop", "on_behalf_of", "assigned_manager").distinct()
 
     def post(self, request, pk):
@@ -1779,7 +1779,7 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
 
     def get_queryset(self, request):
         return QuoteRequest.objects.filter(
-            Q(created_by=request.user) | Q(assigned_manager=request.user) | Q(managed_jobs__broker=request.user)
+            Q(created_by=request.user) | Q(assigned_manager=request.user) | Q(created_by_manager=request.user) | Q(managed_jobs__broker=request.user)
         ).select_related("shop", "on_behalf_of", "assigned_manager").distinct()
 
     @transaction.atomic
@@ -2299,7 +2299,7 @@ class PartnerQuoteAttachClientView(BaseRoleDetailView):
 
     def get_queryset(self, request):
         return QuoteRequest.objects.filter(
-            Q(created_by=request.user) | Q(assigned_manager=request.user) | Q(managed_jobs__broker=request.user)
+            Q(created_by=request.user) | Q(assigned_manager=request.user) | Q(created_by_manager=request.user) | Q(managed_jobs__broker=request.user)
         ).select_related("shop", "on_behalf_of", "assigned_manager").distinct()
 
     @transaction.atomic
@@ -2433,13 +2433,32 @@ def _manager_quote_fields(*, preview: dict, quote_request: QuoteRequest, pricing
     }
 
 
+def _partner_manager_can_manage_quote_request(user, quote_request) -> bool:
+    """Managers may manage assigned, own, manager-created or brokered requests.
+
+    Legacy partner-built requests can have ``assigned_manager`` unset while
+    ``created_by``/``created_by_manager`` identify the manager. The list/detail
+    views already admit those requests, so the prep endpoints must agree.
+    """
+    if not user or not getattr(user, "is_authenticated", False):
+        return False
+    if getattr(user, "is_staff", False) or getattr(user, "is_superuser", False):
+        return True
+    return bool(
+        quote_request.assigned_manager_id == user.id
+        or quote_request.created_by_id == user.id
+        or getattr(quote_request, "created_by_manager_id", None) == user.id
+        or quote_request.managed_jobs.filter(broker=user).exists()
+    )
+
+
 class PartnerAssignedRequestQuoteCreateView(ManagerCapablePartnerQuoteView):
     dashboard_role = "partner"
     allowed_roles = (CANONICAL_PARTNER_ROLE,)
 
     def get_queryset(self, request):
         return QuoteRequest.objects.filter(
-            Q(created_by=request.user) | Q(assigned_manager=request.user) | Q(managed_jobs__broker=request.user)
+            Q(created_by=request.user) | Q(assigned_manager=request.user) | Q(created_by_manager=request.user) | Q(managed_jobs__broker=request.user)
         ).select_related("shop", "on_behalf_of", "assigned_manager").distinct()
 
     def post(self, request, pk):
@@ -2447,7 +2466,7 @@ class PartnerAssignedRequestQuoteCreateView(ManagerCapablePartnerQuoteView):
         if blocked is not None:
             return blocked
         quote_request = get_object_or_404(self.get_queryset(request), pk=pk)
-        if quote_request.assigned_manager_id != request.user.id:
+        if not _partner_manager_can_manage_quote_request(request.user, quote_request):
             raise PermissionDenied("You cannot respond to this quote request.")
         serializer = PartnerAssignedQuoteCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -2499,14 +2518,12 @@ class PartnerAssignedRequestShopOptionsView(ManagerCapablePartnerQuoteView):
         if getattr(request.user, "is_staff", False) or getattr(request.user, "is_superuser", False):
             return QuoteRequest.objects.select_related("shop", "on_behalf_of", "assigned_manager").distinct()
         return QuoteRequest.objects.filter(
-            Q(created_by=request.user) | Q(assigned_manager=request.user) | Q(managed_jobs__broker=request.user)
+            Q(created_by=request.user) | Q(assigned_manager=request.user) | Q(created_by_manager=request.user) | Q(managed_jobs__broker=request.user)
         ).select_related("shop", "on_behalf_of", "assigned_manager").distinct()
 
     def post(self, request, pk):
         quote_request = get_object_or_404(self.get_queryset(request), pk=pk)
-        if quote_request.assigned_manager_id != request.user.id and not (
-            getattr(request.user, "is_staff", False) or getattr(request.user, "is_superuser", False)
-        ):
+        if not _partner_manager_can_manage_quote_request(request.user, quote_request):
             raise PermissionDenied("You cannot access production options for this quote request.")
         serializer = PartnerAssignedRequestShopOptionsSerializer(data=request.data or {})
         serializer.is_valid(raise_exception=True)
@@ -2519,9 +2536,7 @@ class PartnerAssignedRequestShopOptionsView(ManagerCapablePartnerQuoteView):
 class ManagerQuoteRequestPrefillView(PartnerAssignedRequestShopOptionsView):
     def get(self, request, pk):
         quote_request = get_object_or_404(self.get_queryset(request), pk=pk)
-        if quote_request.assigned_manager_id != request.user.id and not (
-            getattr(request.user, "is_staff", False) or getattr(request.user, "is_superuser", False)
-        ):
+        if not _partner_manager_can_manage_quote_request(request.user, quote_request):
             raise PermissionDenied("You cannot access this quote request.")
         payload = self._assigned_request_match_payload(quote_request)
         size = _dashboard_size(payload)
@@ -2557,9 +2572,7 @@ class ManagerQuoteRequestPrefillView(PartnerAssignedRequestShopOptionsView):
 class ManagerQuoteRequestPricingPreviewView(PartnerAssignedRequestShopOptionsView):
     def post(self, request, pk):
         quote_request = get_object_or_404(self.get_queryset(request), pk=pk)
-        if quote_request.assigned_manager_id != request.user.id and not (
-            getattr(request.user, "is_staff", False) or getattr(request.user, "is_superuser", False)
-        ):
+        if not _partner_manager_can_manage_quote_request(request.user, quote_request):
             raise PermissionDenied("You cannot access production pricing for this quote request.")
         specs = request.data.get("specs") if isinstance(request.data.get("specs"), dict) else {}
         payload = self._assigned_request_match_payload(quote_request, specs)
