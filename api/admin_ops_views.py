@@ -284,6 +284,15 @@ def _payouts(job: ManagedJob) -> list[dict]:
 
 
 def _custody_row(job: ManagedJob) -> dict:
+    from jobs.payout_run_services import custody_release_blockers
+
+    blockers = (
+        custody_release_blockers(job)
+        if str(job.status) == ManagedJobStatus.COMPLETED
+        and str(job.payment_status) != ManagedJobPaymentStatus.RELEASED
+        and not job.payout_hold
+        else []
+    )
     return {
         "job_id": job.id,
         "code": job.managed_reference,
@@ -297,7 +306,9 @@ def _custody_row(job: ManagedJob) -> dict:
             str(job.status) == ManagedJobStatus.COMPLETED
             and str(job.payment_status) != ManagedJobPaymentStatus.RELEASED
             and not job.payout_hold
+            and not blockers
         ),
+        "release_blockers": blockers,
         "updated_at": job.updated_at,
     }
 
@@ -359,6 +370,18 @@ class AdminCustodyReleaseView(APIView):
         if job.payout_hold:
             return Response(
                 {"detail": "Payout is on hold for this job.", "code": "payout_hold"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        from jobs.payout_run_services import custody_release_blockers
+
+        blockers = custody_release_blockers(job)
+        if blockers:
+            return Response(
+                {
+                    "detail": "; ".join(item["detail"] for item in blockers),
+                    "code": blockers[0]["code"],
+                    "blockers": blockers,
+                },
                 status=status.HTTP_400_BAD_REQUEST,
             )
         try:

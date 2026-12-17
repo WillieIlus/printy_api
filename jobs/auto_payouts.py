@@ -56,6 +56,8 @@ from jobs.audit_services import record_job_status_event
 from jobs.choices import ManagedJobExceptionStatus, ManagedJobPaymentStatus, ManagedJobStatus
 from jobs.models import JobAssignment, ManagedJob
 from jobs.models import ManagedJobPayout as P
+from jobs.models import PayoutRun
+from jobs.payout_rollup import all_expected_payouts_released
 from jobs.payout_state import (
     SOURCE_ADMIN_REVIEW,
     SOURCE_AUTO,
@@ -360,9 +362,9 @@ def prepare_job_payouts(job_id: int) -> list[P]:
                     metadata={"release_mode": "automatic"},
                 )
                 audit_entry(payout, event="created", source=SOURCE_AUTO, amount=str(payee.amount))
-            elif payout.status not in {P.STATUS_PENDING, P.STATUS_FAILED}:
+            elif payout.payout_run_id or payout.status not in {P.STATUS_PENDING, P.STATUS_FAILED}:
                 rows.append(payout)
-                continue  # in flight, final, on hold or awaiting review
+                continue  # in a payout run, in flight, final, on hold or awaiting review
             payout.recipient = payee.recipient
             payout.assignment = payee.assignment or payout.assignment
             payout.amount = payee.amount
@@ -387,21 +389,38 @@ def _nairobi_day_start(now):
 def _sent_today_total(now) -> Decimal:
     from django.db.models import Sum
 
-    total = (
+    day_start = _nairobi_day_start(now)
+    single_total = (
         P.objects.filter(
+            payout_run__isnull=True,
             disbursement_mode=P.DISBURSEMENT_AUTOMATIC,
-            sent_at__gte=_nairobi_day_start(now),
+            sent_at__gte=day_start,
             status__in=[P.STATUS_PROCESSING, P.STATUS_RELEASED, P.STATUS_NEEDS_REVIEW],
         ).aggregate(total=Sum("amount"))["total"]
     )
-    return _money(total)
+    run_total = (
+        PayoutRun.objects.filter(
+            created_at__gte=day_start,
+            status__in=[
+                PayoutRun.STATUS_PROCESSING,
+                PayoutRun.STATUS_RELEASED,
+                PayoutRun.STATUS_NEEDS_REVIEW,
+            ],
+        ).aggregate(total=Sum("total_amount"))["total"]
+    )
+    return _money(_money(single_total) + _money(run_total))
 
 
 def _due_filter(now):
     from django.db.models import Q
 
     return (
-        Q(status__in=[P.STATUS_PENDING, P.STATUS_FAILED], waiting_reason="", disbursement_mode=P.DISBURSEMENT_AUTOMATIC)
+        Q(
+            payout_run__isnull=True,
+            status__in=[P.STATUS_PENDING, P.STATUS_FAILED],
+            waiting_reason="",
+            disbursement_mode=P.DISBURSEMENT_AUTOMATIC,
+        )
         & (Q(next_attempt_at__isnull=True) | Q(next_attempt_at__lte=now))
     )
 
@@ -622,11 +641,14 @@ def _result_parameters(result: dict) -> dict:
 def _maybe_mark_job_released(job_id: int, *, now) -> None:
     job = _lock_job(job_id)
     payouts = list(P.objects.filter(managed_job=job))
-    if not payouts or any(p.status != P.STATUS_RELEASED for p in payouts):
+    if str(job.payment_status) == ManagedJobPaymentStatus.RELEASED:
         return
-    if job.payment_status != ManagedJobPaymentStatus.RELEASED:
-        job.payment_status = ManagedJobPaymentStatus.RELEASED
-        job.save(update_fields=["payment_status", "updated_at"])
+    # 2.2: the job is released ONLY when every expected payout row
+    # (manager and/or shop according to the frozen split) is released.
+    if not all_expected_payouts_released(job):
+        return
+    job.payment_status = ManagedJobPaymentStatus.RELEASED
+    job.save(update_fields=["payment_status", "updated_at"])
     record_job_status_event(
         managed_job=job,
         event_type=EVENT_PAYOUT_RELEASED_AUTO,
@@ -659,6 +681,21 @@ def process_b2c_callback(payload: dict, *, kind: str = "result", now=None) -> st
     if not occ:
         logger.warning("B2C %s callback without OriginatorConversationID ignored", kind)
         return "unknown"
+    # 2.2: resolve OriginatorConversationID to a PayoutRun first, else fall
+    # back to the existing single-row lookup.
+    if PayoutRun.objects.filter(idempotency_key=occ).exists():
+        from jobs.payout_run_services import process_payout_run_b2c_callback
+
+        outcome = process_payout_run_b2c_callback(
+            payload=payload,
+            result=result,
+            kind=kind,
+            occ=occ,
+            cid=cid,
+            now=now,
+        )
+        if outcome is not None:
+            return outcome
     with transaction.atomic():
         payout = _lock_payout(idempotency_key=occ)
         if payout is None:
@@ -793,6 +830,7 @@ def payout_row(payout: P, *, admin: bool = True) -> dict:
         "id": payout.id,
         "job_id": payout.managed_job_id,
         "job_reference": getattr(payout.managed_job, "managed_reference", "") or "",
+        "payout_run_id": payout.payout_run_id,
         "recipient_role": payout.recipient_role,
         "amount": str(payout.amount),
         "currency": payout.currency,
@@ -859,6 +897,7 @@ def job_money_summary(job: ManagedJob) -> dict:
             "dispute_open": dispute_open(job),
         },
         "split_source": split.get("source", "") if split else "",
+        "retained_by_printy": str(fee),
         "payouts": [payout_row(p) for p in payouts],
         "auto_payouts_enabled": bool(getattr(settings, "AUTO_PAYOUTS_ENABLED", False)),
     }

@@ -533,6 +533,87 @@ class JobAssignment(TimeStampedModel):
         return f"Assignment #{self.id} for {self.managed_job.managed_reference or self.managed_job_id}"
 
 
+class PayoutRun(TimeStampedModel):
+    """One B2C disbursement batch for a single recipient (2.2).
+
+    A PayoutRun groups several ManagedJobPayout rows that belong to the same
+    recipient person so one Daraja B2C request pays them together. The run's
+    ``idempotency_key`` is the OriginatorConversationID sent to Daraja and is
+    unique. ``receipt`` stores the M-Pesa receipt on success. The existing
+    per-row automatic path (rows with ``payout_run`` NULL) is unchanged.
+    """
+
+    STATUS_QUEUED = "queued"
+    STATUS_PROCESSING = "processing"
+    STATUS_RELEASED = "released"
+    STATUS_FAILED = "failed"
+    STATUS_NEEDS_REVIEW = "needs_review"
+    STATUS_CANCELLED = "cancelled"
+    STATUS_CHOICES = [
+        (STATUS_QUEUED, _("Queued")),
+        (STATUS_PROCESSING, _("Processing")),
+        (STATUS_RELEASED, _("Released")),
+        (STATUS_FAILED, _("Failed")),
+        (STATUS_NEEDS_REVIEW, _("Needs review")),
+        (STATUS_CANCELLED, _("Cancelled")),
+    ]
+
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="payout_runs",
+        verbose_name=_("recipient"),
+    )
+    recipient_role_snapshot = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        verbose_name=_("recipient role snapshot"),
+        help_text=_("Comma-separated roles covered by this run, e.g. manager,shop."),
+    )
+    currency = models.CharField(max_length=3, default="KES")
+    total_amount = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        default=Decimal("0.00"),
+        verbose_name=_("total amount"),
+    )
+    status = models.CharField(
+        max_length=16,
+        choices=STATUS_CHOICES,
+        default=STATUS_QUEUED,
+    )
+    # OriginatorConversationID used for this run's B2C request; never reused.
+    idempotency_key = models.CharField(max_length=64, unique=True)
+    b2c_conversation_id = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    receipt = models.CharField(max_length=64, blank=True, default="")
+    provider_response = models.JSONField(default=dict, blank=True)
+    initiated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="payout_runs_initiated",
+        verbose_name=_("initiated by"),
+    )
+    completed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        verbose_name = _("payout run")
+        verbose_name_plural = _("payout runs")
+        indexes = [
+            models.Index(fields=["status", "created_at"], name="payout_run_status_created_idx"),
+            models.Index(fields=["recipient", "status"], name="payout_run_recipient_idx"),
+        ]
+
+    def __str__(self):
+        ref = getattr(self.recipient, "email", "") if self.recipient_id else ""
+        return f"PayoutRun #{self.pk or 'new'} {ref} {self.total_amount} {self.status}".strip()
+
+
 class ManagedJobPayout(TimeStampedModel):
     """Manual payout dispatch record for a managed job recipient."""
 
@@ -582,6 +663,15 @@ class ManagedJobPayout(TimeStampedModel):
         on_delete=models.CASCADE,
         related_name="payouts",
         verbose_name=_("managed job"),
+    )
+    payout_run = models.ForeignKey(
+        PayoutRun,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="payouts",
+        verbose_name=_("payout run"),
+        help_text=_("The B2C payout run (batch) that paid this row, if any."),
     )
     assignment = models.ForeignKey(
         JobAssignment,

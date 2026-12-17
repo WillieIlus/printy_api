@@ -761,6 +761,45 @@ AUTO_PAYOUT_RETRY_BASE_SECONDS = _recovery_number("AUTO_PAYOUT_RETRY_BASE_SECOND
 # A B2C request with no result callback after this long goes to needs_review.
 AUTO_PAYOUT_RESULT_TIMEOUT_MINUTES = _recovery_number("AUTO_PAYOUT_RESULT_TIMEOUT_MINUTES", 60, int, 1)
 
+# Admin payout-run batching (2.2): a recipient group below this amount is
+# blocked ("below minimum, rolls over to next run"). Default 0 = no minimum.
+PAYOUT_RUN_MIN_AMOUNT_KES = _recovery_number("PAYOUT_RUN_MIN_AMOUNT_KES", 0, int, 0)
+
+
+def _parse_b2c_fee_table(raw):
+    """Parse optional B2C_FEE_TABLE (JSON list of {max_amount, fee})."""
+    if raw in (None, ""):
+        return []
+    if isinstance(raw, (list, tuple)):
+        value = raw
+    else:
+        import json
+
+        try:
+            value = json.loads(str(raw))
+        except (TypeError, ValueError):
+            logger.warning("B2C_FEE_TABLE is not valid JSON; ignoring it.")
+            return []
+    if not isinstance(value, list):
+        return []
+    out = []
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        try:
+            max_amount = Decimal(str(item.get("max_amount")))
+            fee = Decimal(str(item.get("fee")))
+        except Exception:  # noqa: BLE001
+            continue
+        if max_amount > 0 and fee >= 0:
+            out.append({"max_amount": max_amount, "fee": fee})
+    return sorted(out, key=lambda row: row["max_amount"])
+
+
+# Optional fee estimator tiers: [{"max_amount": 100, "fee": 0}, ...].
+# Empty by default; API exposes estimated_fee only when configured.
+B2C_FEE_TABLE = _parse_b2c_fee_table(_get_env("B2C_FEE_TABLE", default=""))
+
 
 def auto_payout_settings_snapshot():
     return {

@@ -314,8 +314,19 @@ class ManagedJobAdmin(admin.ModelAdmin):
     @admin.action(description="Release manager and printer payouts")
     def release_payouts(self, request, queryset):
         released = 0
+        from jobs.payout_run_services import custody_release_blockers
+
         for managed_job in queryset:
             try:
+                blockers = custody_release_blockers(managed_job)
+                if blockers:
+                    self.message_user(
+                        request,
+                        f"{managed_job.managed_reference or managed_job.id}: payout not released — "
+                        + "; ".join(item["detail"] for item in blockers),
+                        level=messages.ERROR,
+                    )
+                    continue
                 initialize_settlement_for_managed_job(managed_job=managed_job)
                 result = release_managed_job_payouts(managed_job=managed_job, released_by=request.user)
                 released += 1
