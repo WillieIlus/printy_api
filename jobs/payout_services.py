@@ -12,6 +12,7 @@ from django.utils import timezone
 from jobs.audit_services import EVENT_PAYOUT_RELEASED, record_job_status_event
 from jobs.choices import ManagedJobPaymentStatus, ManagedJobStatus
 from jobs.models import ManagedJob, ManagedJobPayout
+from jobs.payout_rollup import all_expected_payouts_released
 from jobs.payout_state import SOURCE_MANUAL, assert_manual_release_allowed, transition
 from payments.models import Payment
 
@@ -215,6 +216,20 @@ def release_managed_job_payouts(*, managed_job: ManagedJob, released_by) -> dict
 
     shop_amount = _money(getattr(active_assignment, "shop_payout", None))
     shop_owner = getattr(getattr(active_assignment, "assigned_shop", None), "owner", None)
+    split = _promised_split(managed_job)
+    promised_shop_amount = _money(split.get("shop_payout") if split else 0)
+    if shop_amount > 0 and shop_owner is None:
+        raise ValidationError(
+            "Shop payout is owed but this job has no active shop owner "
+            "(the active assignment is missing or its shop has no owner)."
+        )
+    if promised_shop_amount > 0 and (active_assignment is None or shop_amount <= 0 or shop_owner is None):
+        raise ValidationError(
+            "Shop payout is owed but this job cannot pay it"
+            + (" (no active assignment)." if active_assignment is None else " (the assignment carries no shop_payout).")
+            + f" Authoritative split promises {promised_shop_amount}. "
+            "Re-derive the job from its QuoteFinancialSplit before releasing."
+        )
     if shop_amount > 0 and shop_owner is not None:
         payout, changed = _release_payout(
             managed_job=managed_job,
@@ -235,7 +250,6 @@ def release_managed_job_payouts(*, managed_job: ManagedJob, released_by) -> dict
     # Reconciliation: the money that leaves Printy (payouts) plus the money
     # Printy keeps (printy_fee) must equal what the client paid. Printy's fee
     # is never a manager payout, so it is reported separately.
-    split = _promised_split(managed_job)
     printy_fee = _money(split.get("printy_fee") if split else managed_job.printy_fee)
     client_total = _money(managed_job.client_total)
     paid_by_role = {payout.recipient_role: _money(payout.amount) for payout in released}
@@ -250,7 +264,12 @@ def release_managed_job_payouts(*, managed_job: ManagedJob, released_by) -> dict
         "reconciled": (client_total - total_paid - printy_fee) == Decimal("0.00"),
     }
 
-    if managed_job.payment_status != ManagedJobPaymentStatus.RELEASED:
+    # 2.2: only mark the job released when EVERY expected payout row (manager
+    # and/or shop) is released -- not merely because one party was paid.
+    if (
+        str(managed_job.payment_status) != ManagedJobPaymentStatus.RELEASED
+        and all_expected_payouts_released(managed_job)
+    ):
         managed_job.payment_status = ManagedJobPaymentStatus.RELEASED
         managed_job.save(update_fields=["payment_status", "updated_at"])
 

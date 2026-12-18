@@ -23,8 +23,8 @@ from rest_framework.views import APIView
 from api.admin_audit import admin_audit_history, record_admin_audit
 from api.admin_pagination import paginate_rows
 from api.permissions import IsSuperUser
-from jobs import auto_payouts
-from jobs.models import ManagedJob, ManagedJobPayout
+from jobs import auto_payouts, payout_run_services
+from jobs.models import ManagedJob, ManagedJobPayout, PayoutRun
 from payments.callback_security import reject_unverified_callback
 
 logger = logging.getLogger("payments")
@@ -68,8 +68,15 @@ def _admin_payout_row(payout: ManagedJobPayout) -> dict:
     row = auto_payouts.payout_row(payout)
     recipient = getattr(payout, "recipient", None)
     profile = getattr(recipient, "profile", None) if recipient else None
+    run = getattr(payout, "payout_run", None)
     row.update(
         {
+            "role": payout.recipient_role,
+            "name": (
+                (getattr(recipient, "name", "") or getattr(recipient, "email", ""))
+                if recipient
+                else ""
+            ),
             "recipient_name": (
                 (getattr(recipient, "name", "") or getattr(recipient, "email", ""))
                 if recipient
@@ -81,6 +88,10 @@ def _admin_payout_row(payout: ManagedJobPayout) -> dict:
             "failed_at": payout.failed_at.isoformat() if payout.failed_at else None,
             "can_retry": payout.status == ManagedJobPayout.STATUS_FAILED,
             "can_approve": payout.status == ManagedJobPayout.STATUS_NEEDS_REVIEW,
+            "run_id": payout.payout_run_id,
+            "receipt": payout.b2c_transaction_id
+            or (getattr(run, "receipt", "") if run is not None else "")
+            or "",
         }
     )
     return row
@@ -138,6 +149,7 @@ class AdminPayoutDetailView(APIView):
             ManagedJobPayout.objects.select_related(
                 "managed_job__client", "managed_job__broker", "managed_job__assigned_shop",
                 "recipient__profile", "released_by", "reviewed_by", "assignment",
+                "payout_run",
             ),
             pk=payout_id,
         )
@@ -254,6 +266,95 @@ class AdminJobMoneySummaryView(APIView):
     def get(self, request, job_id):
         job = get_object_or_404(ManagedJob, pk=job_id)
         return Response(auto_payouts.job_money_summary(job))
+
+
+class AdminPayoutRunPreviewView(APIView):
+    """GET /api/admin/payout-run/ — eligible payout rows grouped by recipient."""
+
+    permission_classes = ADMIN_PERMISSIONS
+
+    def get(self, request):
+        return Response(payout_run_services.build_payout_run_preview())
+
+
+class AdminPayoutRunExecuteView(APIView):
+    """POST /api/admin/payout-run/execute/ — one B2C per recipient group."""
+
+    permission_classes = ADMIN_PERMISSIONS
+
+    def post(self, request):
+        body = request.data if isinstance(request.data, dict) else {}
+        payout_ids = body.get("payout_ids") or []
+        job_ids = body.get("job_ids")
+        if job_ids is None:
+            job_ids = body.get("job_ids_to_prepare") or []
+        idempotency_token = body.get("idempotency_token") or body.get("token")
+        if not payout_ids and not job_ids:
+            return Response(
+                {"detail": "Select at least one payout or job to pay.",
+                 "code": "payout_ids_required"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            result = payout_run_services.execute_payout_run(
+                payout_ids=payout_ids,
+                job_ids_to_prepare=job_ids,
+                idempotency_token=idempotency_token,
+                admin=request.user,
+            )
+        except payout_run_services.PayoutRunError as exc:
+            return Response(
+                {"detail": "; ".join(exc.messages), "code": exc.code_name},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except Exception as exc:  # noqa: BLE001
+            if hasattr(exc, "messages"):
+                detail = "; ".join(exc.messages)
+            else:
+                detail = str(exc)
+            return Response({"detail": detail}, status=status.HTTP_400_BAD_REQUEST)
+        result["results"] = result.get("outcomes", [])
+        return Response(result)
+
+
+class AdminPayoutRunMarkPaidExternallyView(APIView):
+    """POST /api/admin/payout-run/mark-paid-externally/ — manual external payment."""
+
+    permission_classes = ADMIN_PERMISSIONS
+
+    def post(self, request):
+        body = request.data if isinstance(request.data, dict) else {}
+        try:
+            result = payout_run_services.mark_paid_externally(
+                body.get("payout_ids") or [],
+                body.get("reference") or "",
+                request.user,
+            )
+        except payout_run_services.PayoutRunError as exc:
+            return Response(
+                {"detail": "; ".join(exc.messages), "code": exc.code_name},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        except Exception as exc:  # noqa: BLE001
+            if hasattr(exc, "messages"):
+                detail = "; ".join(exc.messages)
+            else:
+                detail = str(exc)
+            return Response({"detail": detail}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(result)
+
+
+class AdminPayoutRunDetailView(APIView):
+    """GET /api/admin/payout-run/<run_id>/ — poll one payout run's status."""
+
+    permission_classes = ADMIN_PERMISSIONS
+
+    def get(self, request, run_id):
+        run = get_object_or_404(
+            PayoutRun.objects.select_related("recipient", "recipient__profile", "initiated_by"),
+            pk=run_id,
+        )
+        return Response(payout_run_services.serialize_payout_run(run))
 
 
 class MyPayoutsView(APIView):

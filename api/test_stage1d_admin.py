@@ -19,10 +19,11 @@ from jobs.choices import (
     ManagedJobStatus,
 )
 from jobs.models import JobAssignment, ManagedJob, ManagedJobPayout
+from payments.models import Payment
 from pricing.choices import ColorMode
-from pricing.models import PrintingRate
+from pricing.models import PlatformFeePolicy, PrintingRate
 from quotes.choices import QuoteOfferStatus, QuoteStatus
-from quotes.models import Quote, QuoteRequest
+from quotes.models import Quote, QuoteFinancialSplit, QuoteRequest
 from shops.models import Shop
 
 
@@ -94,6 +95,42 @@ class AdminOpsBase(TestCase):
             assigned_shop=self.shop,
             status=JobAssignmentStatus.READY,
             shop_payout=Decimal("1000.00"),
+        )
+        # 2.2: custody release now uses the exact auto-payout eligibility.
+        self.job.completion_method = ManagedJob.COMPLETION_BUYER_HANDOVER
+        self.job.save(update_fields=["completion_method", "updated_at"])
+        self.policy = PlatformFeePolicy.objects.create(name="1D policy", is_active=True)
+        QuoteFinancialSplit.objects.create(
+            quote=self.quote,
+            policy_used=self.policy,
+            production_cost=Decimal("1000.00"),
+            broker_client_price=Decimal("1500.00"),
+            gross_margin=Decimal("500.00"),
+            printer_side_fee=Decimal("0.00"),
+            broker_margin_fee=Decimal("200.00"),
+            printy_fee=Decimal("200.00"),
+            shop_payout=Decimal("1000.00"),
+            manager_payout=Decimal("300.00"),
+            broker_payout=Decimal("300.00"),
+            client_total=Decimal("1500.00"),
+            max_allowed_client_price=Decimal("3000.00"),
+            applied_markup_multiple=Decimal("1.5000"),
+        )
+        Payment.objects.create(
+            managed_job=self.job,
+            quote=self.quote,
+            payer=self.buyer,
+            amount=Decimal("1500.00"),
+            status=Payment.STATUS_PAID,
+            method=Payment.METHOD_MANUAL,
+            confirmed_at=timezone.now(),
+        )
+        self.manager_profile.phone_normalized = "254711000001"
+        self.manager_profile.phone_verified_at = timezone.now()
+        self.manager_profile.save(update_fields=["phone_normalized", "phone_verified_at", "updated_at"])
+        UserProfile.objects.update_or_create(
+            user=self.printer,
+            defaults={"phone_normalized": "254711000002", "phone_verified_at": timezone.now()},
         )
 
     def admin_get(self, path):
@@ -258,6 +295,18 @@ class CustodyTests(AdminOpsBase):
         response = self.admin_post(f"/api/admin/custody/{self.job.id}/release/", {})
         self.assertEqual(response.status_code, 400)
         self.assertEqual(response.json()["code"], "not_completed")
+
+    def test_custody_release_blocks_ineligible_job(self):
+        # 2.2 behaviour change: unverified phone blocks custody release.
+        UserProfile.objects.filter(user=self.printer).update(phone_verified_at=None)
+        response = self.admin_post(f"/api/admin/custody/{self.job.id}/release/", {})
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual(response.json()["code"], "recipient_phone_unverified")
+        self.assertFalse(ManagedJobPayout.objects.filter(managed_job=self.job).exists())
+        listing = self.admin_get("/api/admin/custody/")
+        row = next(item for item in listing.json()["results"] if item["job_id"] == self.job.id)
+        self.assertFalse(row["can_release"])
+        self.assertTrue(row["release_blockers"])
 
 
 class DisputeTests(AdminOpsBase):

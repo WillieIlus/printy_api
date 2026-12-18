@@ -252,6 +252,22 @@ urlpatterns = [
         admin_ops_views.AdminResolveReviewPaymentView.as_view(),
         name="admin-payment-resolve-review",
     ),
+    path("admin/payout-run/", payout_views.AdminPayoutRunPreviewView.as_view(), name="admin-payout-run"),
+    path(
+        "admin/payout-run/execute/",
+        payout_views.AdminPayoutRunExecuteView.as_view(),
+        name="admin-payout-run-execute",
+    ),
+    path(
+        "admin/payout-run/mark-paid-externally/",
+        payout_views.AdminPayoutRunMarkPaidExternallyView.as_view(),
+        name="admin-payout-run-mark-paid-externally",
+    ),
+    path(
+        "admin/payout-run/<int:run_id>/",
+        payout_views.AdminPayoutRunDetailView.as_view(),
+        name="admin-payout-run-detail",
+    ),
     path("admin/payouts/", payout_views.AdminPayoutListView.as_view(), name="admin-payouts"),
     path("admin/payouts/<int:payout_id>/", payout_views.AdminPayoutDetailView.as_view(), name="admin-payout-detail"),
     path("admin/payouts/<int:payout_id>/retry/", payout_views.AdminPayoutRetryView.as_view(), name="admin-payout-retry"),

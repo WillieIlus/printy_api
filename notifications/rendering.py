@@ -620,6 +620,24 @@ def _render_job_created(ctx: RenderContext) -> dict[str, Any] | None:
     }
 
 
+def _render_payout_run_released(ctx: RenderContext) -> dict[str, Any] | None:
+    amount = ctx.param("amount")
+    currency = str(ctx.param("currency") or "KES")
+    display_currency = "KSh" if currency == "KES" else currency
+    try:
+        value = Decimal(str(amount))
+        text = f"{value:,.0f}" if value == value.to_integral_value() else f"{value:,.2f}"
+    except (InvalidOperation, TypeError, ValueError):
+        text = str(amount or "")
+    return {
+        "title": ctx.t("payout_run_released.title", "Payout sent"),
+        "body": [segment(f"Payout of {display_currency} {text} sent")],
+        "action_url": ctx.target_url,
+        "action_label": None,
+        "priority": Notification.PRIORITY_INFORMATIONAL,
+    }
+
+
 # Role-scoped copy for the 1.3 fan-out event matrix. Keys are the event names
 # carried in Notification.template_key. No copy includes client contact,
 # shop identity, totals, cost or margin for the wrong role (laws 31/37-41).
@@ -798,6 +816,7 @@ TEMPLATES: dict[str, TemplateFn] = {
     Notification.JOB_READY_TO_START: _render_ready_to_start,
     Notification.JOB_STATUS_UPDATED: _render_job_status,
     Notification.JOB_CREATED: _render_job_created,
+    "payout_run_released": _render_payout_run_released,
 }
 TEMPLATES.update({key: _render_fanout_event for key in _FANOUT_EVENT_KEYS})
 

@@ -243,15 +243,26 @@ def _payout_brief(payout: ManagedJobPayout) -> dict:
     row = auto_payouts.payout_row(payout)
     recipient = getattr(payout, "recipient", None)
     profile = getattr(recipient, "profile", None) if recipient else None
+    run = getattr(payout, "payout_run", None)
+    name = _user_display(recipient)
+    receipt = (
+        payout.b2c_transaction_id
+        or (getattr(run, "receipt", "") if run is not None else "")
+        or ""
+    )
     row.update(
         {
-            "recipient_name": _user_display(recipient),
+            "role": payout.recipient_role,
+            "name": name,
+            "recipient_name": name,
             "recipient_email": getattr(recipient, "email", "") or "",
             "recipient_phone": getattr(profile, "phone", "") or "",
             "created_at": _iso(payout.created_at),
             "failed_at": _iso(payout.failed_at),
             "can_retry": payout.status == ManagedJobPayout.STATUS_FAILED,
             "can_approve": payout.status == ManagedJobPayout.STATUS_NEEDS_REVIEW,
+            "run_id": payout.payout_run_id,
+            "receipt": receipt,
         }
     )
     return row
@@ -1056,6 +1067,7 @@ class AdminJobDetailView(APIView):
                 "source_quote_request", "source_quote", "source_production_order",
             ).prefetch_related(
                 "assignments__assigned_shop", "payouts__recipient__profile",
+                "payouts__payout_run",
                 "canonical_payments__payer", "canonical_payments__quote__quote_request",
                 "canonical_payments__managed_job", "events__actor",
                 "job_events__actor", "job_files__uploaded_by",
@@ -1081,6 +1093,7 @@ class AdminJobDetailView(APIView):
             {
                 **base,
                 "description": job.title,
+                "retained_by_printy": _job_amounts(job).get("printy_fee"),
                 "fulfillment_mode": job.fulfillment_mode,
                 "topology_type": job.topology_type,
                 "urgency_type": job.urgency_type,
