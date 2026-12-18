@@ -202,6 +202,8 @@ def _effective_assigned_manager(quote_request):
 def _assigned_manager_payload(manager):
     if manager is None:
         return None
+    from accounts.services.manager_trust import manager_trust_fields
+
     is_printy_managed = is_system_account(manager)
     payload = {
         "id": manager.id,
@@ -211,6 +213,16 @@ def _assigned_manager_payload(manager):
     if is_printy_managed:
         payload["is_printy_fallback"] = True
         payload["support_email"] = "support@printy.ke"
+        payload.update({
+            "verified": False,
+            "trust_signal": None,
+            "verification_detail": None,
+            "trust_extras": [],
+        })
+    else:
+        profile = getattr(manager, "profile", None)
+        payload["verified"] = bool(getattr(profile, "manager_verified", False))
+        payload.update(manager_trust_fields(profile, user=manager))
     return payload
 
 
@@ -1115,6 +1127,9 @@ class RecommendedPrintManagerSerializer(serializers.Serializer):
     is_verified = serializers.BooleanField(default=False)
     badge = serializers.CharField(required=False, allow_null=True, allow_blank=True)
     recommendation_reason = serializers.CharField()
+    trust_signal = serializers.DictField(required=False, allow_null=True)
+    verification_detail = serializers.CharField(required=False, allow_null=True, allow_blank=True)
+    trust_extras = serializers.ListField(child=serializers.CharField(), required=False, default=list)
 
 
 class IntakeRecommendedManagerQuerySerializer(serializers.Serializer):

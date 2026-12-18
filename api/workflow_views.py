@@ -539,6 +539,14 @@ def _build_recommended_manager_payloads(*, request, current_user, product_type: 
             + proximity_score * Decimal("0.15")
             + satisfaction_score * Decimal("0.15")
         )
+        from accounts.services.manager_trust import manager_trust_fields
+
+        trust = manager_trust_fields(
+            getattr(manager, "profile", None),
+            user=manager,
+            completed_jobs=completed_jobs,
+            on_time_pct=manager_on_time_rate,
+        )
         payload = {
             "id": manager.id,
             "display_name": _safe_manager_display_name(manager),
@@ -550,6 +558,7 @@ def _build_recommended_manager_payloads(*, request, current_user, product_type: 
             "on_time_rate": manager_on_time_rate,
             "distance_km": distance_km,
             "is_previous_manager": is_previous_manager,
+            **trust,
             # B1.3: "Your managers" - the client already works with this manager.
             # Verified is a different, manual Printy decision; the UI must draw them
             # differently and never show the client anything about fees.
