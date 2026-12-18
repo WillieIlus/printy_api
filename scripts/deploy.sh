@@ -146,8 +146,10 @@ step "System checks (errors block, warnings do not)"
 step "Migrations"
 # Distinguish "nothing to do" from "could not read the plan". Swallowing a failure
 # here would report a database outage as "no pending migrations" and then restart
-# gunicorn for nothing.
-if ! PENDING="$("$PY" manage.py migrate --plan 2>&1)"; then
+# gunicorn for nothing. `showmigrations --plan` is the command whose output marks
+# pending migrations with `[ ]`; `migrate --plan` lists operations without that
+# marker, which made this guard silently skip unapplied migrations.
+if ! PENDING="$("$PY" manage.py showmigrations --plan 2>&1)"; then
   fail "could not read the migration plan - is the database reachable?"
   printf '%s\n' "$PENDING" | sed 's/^/      /'
   exit 1
