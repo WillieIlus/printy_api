@@ -506,7 +506,20 @@ def _manager_payload(job) -> dict[str, Any] | None:
     manager = getattr(job, "broker", None)
     if manager is None:
         return None
-    return {"id": manager.id, "name": getattr(manager, "name", "") or "Manager"}
+    from accounts.services.manager_trust import manager_trust_fields
+
+    profile = getattr(manager, "profile", None)
+    trust = manager_trust_fields(profile, user=manager)
+    return {
+        "id": manager.id,
+        "name": (
+            str(getattr(profile, "public_display_name", "") or "").strip()
+            or getattr(manager, "name", "")
+            or "Manager"
+        ),
+        "verified": bool(getattr(profile, "manager_verified", False)),
+        **trust,
+    }
 
 
 def _client_payload(job, *, viewer_role: str = "", user=None) -> dict[str, Any] | None:

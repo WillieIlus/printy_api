@@ -233,6 +233,13 @@ def locked_manager_payloads(*, buyer, request=None, now: datetime | None = None)
         snapshot = _manager_snapshot(profile=profile, now=now, enforce_capacity=False)
         if snapshot is None:
             continue
+        from accounts.services.manager_trust import manager_trust_fields
+
+        trust = manager_trust_fields(
+            profile,
+            completed_jobs=snapshot["completed_jobs"],
+            on_time_pct=snapshot["on_time_pct"],
+        )
         rows.append(
             {
                 "public_id": str(profile.public_id),
@@ -244,6 +251,7 @@ def locked_manager_payloads(*, buyer, request=None, now: datetime | None = None)
                 "on_time_pct": snapshot["on_time_pct"],
                 "completed_jobs": snapshot["completed_jobs"],
                 "locked_at": lock.created_at.isoformat(),
+                **trust,
             }
         )
     return rows
@@ -564,6 +572,13 @@ def _ranked_tier_entries(
                     snapshot["next_free_start"], production_hours
                 )
 
+            from accounts.services.manager_trust import manager_trust_fields
+
+            trust = manager_trust_fields(
+                profile,
+                completed_jobs=snapshot["completed_jobs"],
+                on_time_pct=snapshot["on_time_pct"],
+            )
             manager_payload = {
                 "public_id": str(profile.public_id),
                 "display_name": snapshot["display_name"],
@@ -584,6 +599,7 @@ def _ranked_tier_entries(
                 "on_time_pct": snapshot["on_time_pct"],
                 "completed_jobs": snapshot["completed_jobs"],
                 "recommended": False,
+                **trust,
             }
             if buyer_is_authenticated:
                 manager_payload["is_locked"] = profile.user_id in locked_ids
@@ -796,6 +812,13 @@ def rank_managers_for_job(
         stats = manager_response_stats(manager, now=now)
         job_count = stats["job_count"]
         on_time_pct = stats["on_time_pct"] if job_count >= threshold else None
+        from accounts.services.manager_trust import manager_trust_fields
+
+        trust = manager_trust_fields(
+            profile,
+            completed_jobs=snapshot["completed_jobs"],
+            on_time_pct=on_time_pct,
+        )
         rows.append(
             {
                 "id": manager.pk,
@@ -816,6 +839,7 @@ def rank_managers_for_job(
                 "job_count": job_count,
                 "completed_jobs": snapshot["completed_jobs"],
                 "on_time_pct": on_time_pct,
+                **trust,
             }
         )
     return rows

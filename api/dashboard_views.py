@@ -1374,6 +1374,22 @@ class BaseRoleDetailView(BaseDashboardHomeView):
         }
         if role == CANONICAL_CLIENT_ROLE:
             row.update(self._client_tracking_payload(job))
+            from accounts.services.manager_trust import manager_trust_fields
+
+            broker = getattr(job, "broker", None)
+            trust = (
+                manager_trust_fields(getattr(broker, "profile", None), user=broker)
+                if broker is not None
+                else {"trust_signal": None, "verification_detail": None, "trust_extras": []}
+            )
+            row["manager_name"] = (
+                getattr(getattr(broker, "profile", None), "public_display_name", "")
+                or getattr(broker, "name", "")
+                or ""
+            )
+            row["manager_trust_signal"] = trust["trust_signal"]
+            row["manager_verification_detail"] = trust["verification_detail"]
+            row["manager_trust_extras"] = trust["trust_extras"]
             # The buyer deals with their Printy manager, never the production
             # shop. Print/printer ownership is projected onto the manager so no
             # buyer surface can say "the printer is responsible".
