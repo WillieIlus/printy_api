@@ -1,0 +1,3875 @@
+{
+  "meta": {
+    "title": "Printy prototype mock dataset",
+    "currency": "KES",
+    "generatedAt": "2026-12-19T09:30:00Z",
+    "fictional": true
+  },
+  "users": [
+    {
+      "id": "buyer-1",
+      "name": "Amina Kamau",
+      "email": "amina@demo.printy.ke",
+      "phone": "+254 710 234 5600",
+      "role": "buyer",
+      "initials": "AK",
+      "status": "active"
+    },
+    {
+      "id": "buyer-2",
+      "name": "Brian Wairimu",
+      "email": "brian@demo.printy.ke",
+      "phone": "+254 711 234 5601",
+      "role": "buyer",
+      "initials": "BW",
+      "status": "active"
+    },
+    {
+      "id": "buyer-3",
+      "name": "Wanjiku Ochieng",
+      "email": "wanjiku@demo.printy.ke",
+      "phone": "+254 712 234 5602",
+      "role": "buyer",
+      "initials": "WO",
+      "status": "active"
+    },
+    {
+      "id": "buyer-4",
+      "name": "David Kiptoo",
+      "email": "david@demo.printy.ke",
+      "phone": "+254 713 234 5603",
+      "role": "buyer",
+      "initials": "DK",
+      "status": "active"
+    },
+    {
+      "id": "buyer-5",
+      "name": "Faith Muthoni",
+      "email": "faith@demo.printy.ke",
+      "phone": "+254 714 234 5604",
+      "role": "buyer",
+      "initials": "FM",
+      "status": "active"
+    },
+    {
+      "id": "buyer-6",
+      "name": "Kevin Kariuki",
+      "email": "kevin@demo.printy.ke",
+      "phone": "+254 715 234 5605",
+      "role": "buyer",
+      "initials": "KK",
+      "status": "active"
+    },
+    {
+      "id": "buyer-7",
+      "name": "Njeri Otieno",
+      "email": "njeri@demo.printy.ke",
+      "phone": "+254 716 234 5606",
+      "role": "buyer",
+      "initials": "NO",
+      "status": "active"
+    },
+    {
+      "id": "buyer-8",
+      "name": "Moses Mwangi",
+      "email": "moses@demo.printy.ke",
+      "phone": "+254 717 234 5607",
+      "role": "buyer",
+      "initials": "MM",
+      "status": "active"
+    },
+    {
+      "id": "user-m1",
+      "name": "Mercy Njeri",
+      "email": "mercy@printy-demo.ke",
+      "phone": "+254 750 111 200",
+      "role": "manager",
+      "initials": "MN",
+      "status": "active"
+    },
+    {
+      "id": "user-m2",
+      "name": "Peter Kamau",
+      "email": "peter@printy-demo.ke",
+      "phone": "+254 751 111 201",
+      "role": "manager",
+      "initials": "PK",
+      "status": "active"
+    },
+    {
+      "id": "user-m3",
+      "name": "Lydia Wanjiku",
+      "email": "lydia@printy-demo.ke",
+      "phone": "+254 752 111 202",
+      "role": "manager",
+      "initials": "LW",
+      "status": "active"
+    },
+    {
+      "id": "user-m4",
+      "name": "James Otieno",
+      "email": "james@printy-demo.ke",
+      "phone": "+254 753 111 203",
+      "role": "manager",
+      "initials": "JO",
+      "status": "active"
+    },
+    {
+      "id": "user-m5",
+      "name": "Sheila Achieng",
+      "email": "sheila@printy-demo.ke",
+      "phone": "+254 754 111 204",
+      "role": "manager",
+      "initials": "SA",
+      "status": "active"
+    },
+    {
+      "id": "user-p1",
+      "name": "Eliud Maina",
+      "email": "production1@demo.printy.ke",
+      "phone": "+254 760 222 300",
+      "role": "printer",
+      "initials": "EM",
+      "status": "active"
+    },
+    {
+      "id": "user-p2",
+      "name": "Salma Noor",
+      "email": "production2@demo.printy.ke",
+      "phone": "+254 761 222 301",
+      "role": "printer",
+      "initials": "SN",
+      "status": "active"
+    },
+    {
+      "id": "user-p3",
+      "name": "Peter Muli",
+      "email": "production3@demo.printy.ke",
+      "phone": "+254 762 222 302",
+      "role": "printer",
+      "initials": "PM",
+      "status": "active"
+    },
+    {
+      "id": "user-p4",
+      "name": "Grace Atieno",
+      "email": "production4@demo.printy.ke",
+      "phone": "+254 763 222 303",
+      "role": "printer",
+      "initials": "GA",
+      "status": "active"
+    },
+    {
+      "id": "user-p5",
+      "name": "Daniel Kiprotich",
+      "email": "production5@demo.printy.ke",
+      "phone": "+254 764 222 304",
+      "role": "printer",
+      "initials": "DK",
+      "status": "active"
+    },
+    {
+      "id": "user-p6",
+      "name": "Lucy Wambui",
+      "email": "production6@demo.printy.ke",
+      "phone": "+254 765 222 305",
+      "role": "printer",
+      "initials": "LW",
+      "status": "active"
+    },
+    {
+      "id": "user-admin",
+      "name": "Demo administrator",
+      "email": "admin@demo.printy.ke",
+      "phone": "+254 700 000 000",
+      "role": "admin",
+      "initials": "AD",
+      "status": "active"
+    }
+  ],
+  "buyers": [
+    {
+      "id": "buyer-1",
+      "name": "Amina Kamau",
+      "email": "amina@demo.printy.ke",
+      "phone": "+254 710 234 5600",
+      "role": "buyer",
+      "initials": "AK",
+      "status": "active",
+      "joinedAt": "2026-08-21T09:30:00Z",
+      "managerId": "manager-1"
+    },
+    {
+      "id": "buyer-2",
+      "name": "Brian Wairimu",
+      "email": "brian@demo.printy.ke",
+      "phone": "+254 711 234 5601",
+      "role": "buyer",
+      "initials": "BW",
+      "status": "active",
+      "joinedAt": "2026-08-22T09:30:00Z",
+      "managerId": "manager-2"
+    },
+    {
+      "id": "buyer-3",
+      "name": "Wanjiku Ochieng",
+      "email": "wanjiku@demo.printy.ke",
+      "phone": "+254 712 234 5602",
+      "role": "buyer",
+      "initials": "WO",
+      "status": "active",
+      "joinedAt": "2026-08-23T09:30:00Z",
+      "managerId": "manager-3"
+    },
+    {
+      "id": "buyer-4",
+      "name": "David Kiptoo",
+      "email": "david@demo.printy.ke",
+      "phone": "+254 713 234 5603",
+      "role": "buyer",
+      "initials": "DK",
+      "status": "active",
+      "joinedAt": "2026-08-24T09:30:00Z",
+      "managerId": "manager-4"
+    },
+    {
+      "id": "buyer-5",
+      "name": "Faith Muthoni",
+      "email": "faith@demo.printy.ke",
+      "phone": "+254 714 234 5604",
+      "role": "buyer",
+      "initials": "FM",
+      "status": "active",
+      "joinedAt": "2026-08-25T09:30:00Z",
+      "managerId": "manager-5"
+    },
+    {
+      "id": "buyer-6",
+      "name": "Kevin Kariuki",
+      "email": "kevin@demo.printy.ke",
+      "phone": "+254 715 234 5605",
+      "role": "buyer",
+      "initials": "KK",
+      "status": "active",
+      "joinedAt": "2026-08-26T09:30:00Z",
+      "managerId": "manager-1"
+    },
+    {
+      "id": "buyer-7",
+      "name": "Njeri Otieno",
+      "email": "njeri@demo.printy.ke",
+      "phone": "+254 716 234 5606",
+      "role": "buyer",
+      "initials": "NO",
+      "status": "active",
+      "joinedAt": "2026-08-27T09:30:00Z",
+      "managerId": "manager-2"
+    },
+    {
+      "id": "buyer-8",
+      "name": "Moses Mwangi",
+      "email": "moses@demo.printy.ke",
+      "phone": "+254 717 234 5607",
+      "role": "buyer",
+      "initials": "MM",
+      "status": "active",
+      "joinedAt": "2026-08-28T09:30:00Z",
+      "managerId": "manager-3"
+    }
+  ],
+  "managers": [
+    {
+      "id": "manager-1",
+      "userId": "user-m1",
+      "name": "Mercy Njeri",
+      "initials": "MN",
+      "description": "Brand and packaging print coordination",
+      "serviceArea": "Nairobi CBD · Westlands",
+      "availability": "Taking requests",
+      "demoOnly": true
+    },
+    {
+      "id": "manager-2",
+      "userId": "user-m2",
+      "name": "Peter Kamau",
+      "initials": "PK",
+      "description": "Business stationery and short runs",
+      "serviceArea": "Kilimani · Upper Hill",
+      "availability": "Taking requests",
+      "demoOnly": true
+    },
+    {
+      "id": "manager-3",
+      "userId": "user-m3",
+      "name": "Lydia Wanjiku",
+      "initials": "LW",
+      "description": "Large format and event materials",
+      "serviceArea": "Nairobi · Kiambu",
+      "availability": "Taking requests",
+      "demoOnly": true
+    },
+    {
+      "id": "manager-4",
+      "userId": "user-m4",
+      "name": "James Otieno",
+      "initials": "JO",
+      "description": "Booklets, brochures and annual reports",
+      "serviceArea": "Nairobi · Mombasa",
+      "availability": "Taking requests",
+      "demoOnly": true
+    },
+    {
+      "id": "manager-5",
+      "userId": "user-m5",
+      "name": "Sheila Achieng",
+      "initials": "SA",
+      "description": "Retail campaigns and finishing",
+      "serviceArea": "Nairobi · Thika",
+      "availability": "Taking requests",
+      "demoOnly": true
+    }
+  ],
+  "printers": [
+    {
+      "id": "printer-1",
+      "name": "Eliud Maina",
+      "shopId": "shop-1",
+      "role": "printer",
+      "initials": "EM",
+      "capabilities": [
+        "Digital",
+        "Business cards",
+        "Flyers"
+      ],
+      "status": "Available"
+    },
+    {
+      "id": "printer-2",
+      "name": "Salma Noor",
+      "shopId": "shop-2",
+      "role": "printer",
+      "initials": "SN",
+      "capabilities": [
+        "Offset",
+        "Brochures",
+        "Booklets"
+      ],
+      "status": "Available"
+    },
+    {
+      "id": "printer-3",
+      "name": "Peter Muli",
+      "shopId": "shop-3",
+      "role": "printer",
+      "initials": "PM",
+      "capabilities": [
+        "Large format",
+        "Banners",
+        "Posters"
+      ],
+      "status": "Available"
+    },
+    {
+      "id": "printer-4",
+      "name": "Grace Atieno",
+      "shopId": "shop-4",
+      "role": "printer",
+      "initials": "GA",
+      "capabilities": [
+        "Digital",
+        "Stickers",
+        "Labels"
+      ],
+      "status": "Available"
+    },
+    {
+      "id": "printer-5",
+      "name": "Daniel Kiprotich",
+      "shopId": "shop-5",
+      "role": "printer",
+      "initials": "DK",
+      "capabilities": [
+        "Finishing",
+        "Booklets",
+        "Binding"
+      ],
+      "status": "Available"
+    },
+    {
+      "id": "printer-6",
+      "name": "Lucy Wambui",
+      "shopId": "shop-1",
+      "role": "printer",
+      "initials": "LW",
+      "capabilities": [
+        "Large format",
+        "Retail displays"
+      ],
+      "status": "Available"
+    }
+  ],
+  "printShops": [
+    {
+      "id": "shop-1",
+      "name": "Paper & Press Studio",
+      "contact": "Eliud Maina",
+      "location": "Nairobi CBD",
+      "capabilities": [
+        "Digital",
+        "Business cards",
+        "Flyers"
+      ],
+      "internalNote": "Demonstration production partner; fictional.",
+      "status": "Active"
+    },
+    {
+      "id": "shop-2",
+      "name": "Eastline Printworks",
+      "contact": "Salma Noor",
+      "location": "Industrial Area",
+      "capabilities": [
+        "Offset",
+        "Brochures",
+        "Booklets"
+      ],
+      "internalNote": "Demonstration production partner; fictional.",
+      "status": "Active"
+    },
+    {
+      "id": "shop-3",
+      "name": "Mtaa Large Format",
+      "contact": "Peter Muli",
+      "location": "Westlands",
+      "capabilities": [
+        "Large format",
+        "Banners",
+        "Posters"
+      ],
+      "internalNote": "Demonstration production partner; fictional.",
+      "status": "Active"
+    },
+    {
+      "id": "shop-4",
+      "name": "Brightleaf Digital",
+      "contact": "Grace Atieno",
+      "location": "Kilimani",
+      "capabilities": [
+        "Digital",
+        "Stickers",
+        "Labels"
+      ],
+      "internalNote": "Demonstration production partner; fictional.",
+      "status": "Active"
+    },
+    {
+      "id": "shop-5",
+      "name": "Kijani Finishing House",
+      "contact": "Daniel Kiprotich",
+      "location": "Ruaraka",
+      "capabilities": [
+        "Finishing",
+        "Booklets",
+        "Binding"
+      ],
+      "internalNote": "Demonstration production partner; fictional.",
+      "status": "Active"
+    }
+  ],
+  "products": [
+    {
+      "id": "product-1",
+      "name": "Business cards",
+      "category": "Stationery",
+      "description": "350gsm art card · matte or gloss",
+      "unit": "copies",
+      "specifications": [
+        "Size",
+        "Stock",
+        "Colour",
+        "Finishing"
+      ]
+    },
+    {
+      "id": "product-2",
+      "name": "Flyers",
+      "category": "Marketing",
+      "description": "A5 / A4 · full colour",
+      "unit": "copies",
+      "specifications": [
+        "Size",
+        "Stock",
+        "Colour",
+        "Finishing"
+      ]
+    },
+    {
+      "id": "product-3",
+      "name": "Brochures",
+      "category": "Marketing",
+      "description": "A4 tri-fold · 150gsm",
+      "unit": "copies",
+      "specifications": [
+        "Size",
+        "Stock",
+        "Colour",
+        "Finishing"
+      ]
+    },
+    {
+      "id": "product-4",
+      "name": "Posters",
+      "category": "Large format",
+      "description": "A2 / A1 · gloss",
+      "unit": "copies",
+      "specifications": [
+        "Size",
+        "Stock",
+        "Colour",
+        "Finishing"
+      ]
+    },
+    {
+      "id": "product-5",
+      "name": "Booklets",
+      "category": "Editorial",
+      "description": "A5 · saddle stitched",
+      "unit": "copies",
+      "specifications": [
+        "Size",
+        "Stock",
+        "Colour",
+        "Finishing"
+      ]
+    },
+    {
+      "id": "product-6",
+      "name": "Banners",
+      "category": "Large format",
+      "description": "PVC · eyelets available",
+      "unit": "copies",
+      "specifications": [
+        "Size",
+        "Stock",
+        "Colour",
+        "Finishing"
+      ]
+    },
+    {
+      "id": "product-7",
+      "name": "Stickers",
+      "category": "Packaging",
+      "description": "Die-cut vinyl",
+      "unit": "copies",
+      "specifications": [
+        "Size",
+        "Stock",
+        "Colour",
+        "Finishing"
+      ]
+    },
+    {
+      "id": "product-8",
+      "name": "Letterheads",
+      "category": "Stationery",
+      "description": "100gsm uncoated",
+      "unit": "copies",
+      "specifications": [
+        "Size",
+        "Stock",
+        "Colour",
+        "Finishing"
+      ]
+    },
+    {
+      "id": "product-9",
+      "name": "Calendars",
+      "category": "Editorial",
+      "description": "Wall or desk formats",
+      "unit": "copies",
+      "specifications": [
+        "Size",
+        "Stock",
+        "Colour",
+        "Finishing"
+      ]
+    },
+    {
+      "id": "product-10",
+      "name": "Presentation folders",
+      "category": "Stationery",
+      "description": "300gsm with pockets",
+      "unit": "copies",
+      "specifications": [
+        "Size",
+        "Stock",
+        "Colour",
+        "Finishing"
+      ]
+    }
+  ],
+  "quoteRequests": [
+    {
+      "id": "request-01",
+      "reference": "PR-2600",
+      "buyerId": "buyer-1",
+      "managerId": "manager-3",
+      "productId": "product-1",
+      "quantity": 500,
+      "specifications": {
+        "size": "A5",
+        "stock": "350gsm art card",
+        "colour": "Full colour, both sides",
+        "finishing": "Matt lamination"
+      },
+      "requiredDate": "2026-12-31T09:30:00Z",
+      "deliveryLocation": "Westlands, Nairobi",
+      "createdAt": "2026-11-29T09:30:00Z",
+      "state": "quote_sent",
+      "jobId": "job-01"
+    },
+    {
+      "id": "request-02",
+      "reference": "PR-2601",
+      "buyerId": "buyer-2",
+      "managerId": "manager-4",
+      "productId": "product-2",
+      "quantity": 1000,
+      "specifications": {
+        "size": "A4",
+        "stock": "150gsm silk",
+        "colour": "Full colour, both sides",
+        "finishing": "Trimmed"
+      },
+      "requiredDate": "2027-01-01T09:30:00Z",
+      "deliveryLocation": "Kilimani, Nairobi",
+      "createdAt": "2026-11-30T09:30:00Z",
+      "state": "draft",
+      "jobId": "job-02"
+    },
+    {
+      "id": "request-03",
+      "reference": "PR-2602",
+      "buyerId": "buyer-3",
+      "managerId": "manager-5",
+      "productId": "product-3",
+      "quantity": 250,
+      "specifications": {
+        "size": "90 × 55 mm",
+        "stock": "100gsm uncoated",
+        "colour": "Full colour, both sides",
+        "finishing": "Saddle stitch"
+      },
+      "requiredDate": "2027-01-02T09:30:00Z",
+      "deliveryLocation": "Mombasa CBD",
+      "createdAt": "2026-12-01T09:30:00Z",
+      "state": "revision_requested",
+      "jobId": "job-03"
+    },
+    {
+      "id": "request-04",
+      "reference": "PR-2603",
+      "buyerId": "buyer-4",
+      "managerId": "manager-1",
+      "productId": "product-4",
+      "quantity": 2000,
+      "specifications": {
+        "size": "A2",
+        "stock": "350gsm art card",
+        "colour": "Full colour, both sides",
+        "finishing": "Matt lamination"
+      },
+      "requiredDate": "2027-01-03T09:30:00Z",
+      "deliveryLocation": "Ruiru, Kiambu",
+      "createdAt": "2026-12-02T09:30:00Z",
+      "state": "accepted",
+      "jobId": "job-04"
+    },
+    {
+      "id": "request-05",
+      "reference": "PR-2604",
+      "buyerId": "buyer-5",
+      "managerId": "manager-2",
+      "productId": "product-5",
+      "quantity": 750,
+      "specifications": {
+        "size": "A5",
+        "stock": "150gsm silk",
+        "colour": "Full colour, both sides",
+        "finishing": "Trimmed"
+      },
+      "requiredDate": "2027-01-04T09:30:00Z",
+      "deliveryLocation": "Westlands, Nairobi",
+      "createdAt": "2026-12-03T09:30:00Z",
+      "state": "accepted",
+      "jobId": "job-05"
+    },
+    {
+      "id": "request-06",
+      "reference": "PR-2605",
+      "buyerId": "buyer-6",
+      "managerId": "manager-3",
+      "productId": "product-6",
+      "quantity": 100,
+      "specifications": {
+        "size": "A4",
+        "stock": "100gsm uncoated",
+        "colour": "Full colour, both sides",
+        "finishing": "Saddle stitch"
+      },
+      "requiredDate": "2027-01-05T09:30:00Z",
+      "deliveryLocation": "Kilimani, Nairobi",
+      "createdAt": "2026-12-04T09:30:00Z",
+      "state": "accepted",
+      "jobId": "job-06"
+    },
+    {
+      "id": "request-07",
+      "reference": "PR-2606",
+      "buyerId": "buyer-7",
+      "managerId": "manager-4",
+      "productId": "product-7",
+      "quantity": 1500,
+      "specifications": {
+        "size": "90 × 55 mm",
+        "stock": "350gsm art card",
+        "colour": "Full colour, both sides",
+        "finishing": "Matt lamination"
+      },
+      "requiredDate": "2027-01-06T09:30:00Z",
+      "deliveryLocation": "Mombasa CBD",
+      "createdAt": "2026-12-05T09:30:00Z",
+      "state": "accepted",
+      "jobId": "job-07"
+    },
+    {
+      "id": "request-08",
+      "reference": "PR-2607",
+      "buyerId": "buyer-8",
+      "managerId": "manager-5",
+      "productId": "product-8",
+      "quantity": 300,
+      "specifications": {
+        "size": "A2",
+        "stock": "150gsm silk",
+        "colour": "Full colour, both sides",
+        "finishing": "Trimmed"
+      },
+      "requiredDate": "2027-01-07T09:30:00Z",
+      "deliveryLocation": "Ruiru, Kiambu",
+      "createdAt": "2026-12-06T09:30:00Z",
+      "state": "accepted",
+      "jobId": "job-08"
+    },
+    {
+      "id": "request-09",
+      "reference": "PR-2608",
+      "buyerId": "buyer-1",
+      "managerId": "manager-1",
+      "productId": "product-9",
+      "quantity": 500,
+      "specifications": {
+        "size": "A5",
+        "stock": "100gsm uncoated",
+        "colour": "Full colour, both sides",
+        "finishing": "Saddle stitch"
+      },
+      "requiredDate": "2027-01-08T09:30:00Z",
+      "deliveryLocation": "Westlands, Nairobi",
+      "createdAt": "2026-12-07T09:30:00Z",
+      "state": "accepted",
+      "jobId": "job-09"
+    },
+    {
+      "id": "request-10",
+      "reference": "PR-2609",
+      "buyerId": "buyer-2",
+      "managerId": "manager-2",
+      "productId": "product-10",
+      "quantity": 1000,
+      "specifications": {
+        "size": "A4",
+        "stock": "350gsm art card",
+        "colour": "Full colour, both sides",
+        "finishing": "Matt lamination"
+      },
+      "requiredDate": "2027-01-09T09:30:00Z",
+      "deliveryLocation": "Kilimani, Nairobi",
+      "createdAt": "2026-12-08T09:30:00Z",
+      "state": "accepted",
+      "jobId": "job-10"
+    },
+    {
+      "id": "request-11",
+      "reference": "PR-2610",
+      "buyerId": "buyer-3",
+      "managerId": "manager-3",
+      "productId": "product-1",
+      "quantity": 250,
+      "specifications": {
+        "size": "90 × 55 mm",
+        "stock": "150gsm silk",
+        "colour": "Full colour, both sides",
+        "finishing": "Trimmed"
+      },
+      "requiredDate": "2027-01-10T09:30:00Z",
+      "deliveryLocation": "Mombasa CBD",
+      "createdAt": "2026-12-09T09:30:00Z",
+      "state": "accepted",
+      "jobId": "job-11"
+    },
+    {
+      "id": "request-12",
+      "reference": "PR-2611",
+      "buyerId": "buyer-4",
+      "managerId": "manager-4",
+      "productId": "product-2",
+      "quantity": 2000,
+      "specifications": {
+        "size": "A2",
+        "stock": "100gsm uncoated",
+        "colour": "Full colour, both sides",
+        "finishing": "Saddle stitch"
+      },
+      "requiredDate": "2027-01-11T09:30:00Z",
+      "deliveryLocation": "Ruiru, Kiambu",
+      "createdAt": "2026-12-10T09:30:00Z",
+      "state": "accepted",
+      "jobId": "job-12"
+    },
+    {
+      "id": "request-13",
+      "reference": "PR-2612",
+      "buyerId": "buyer-5",
+      "managerId": "manager-5",
+      "productId": "product-3",
+      "quantity": 750,
+      "specifications": {
+        "size": "A5",
+        "stock": "350gsm art card",
+        "colour": "Full colour, both sides",
+        "finishing": "Matt lamination"
+      },
+      "requiredDate": "2027-01-12T09:30:00Z",
+      "deliveryLocation": "Westlands, Nairobi",
+      "createdAt": "2026-12-11T09:30:00Z",
+      "state": "accepted",
+      "jobId": "job-13"
+    },
+    {
+      "id": "request-14",
+      "reference": "PR-2613",
+      "buyerId": "buyer-6",
+      "managerId": "manager-1",
+      "productId": "product-4",
+      "quantity": 100,
+      "specifications": {
+        "size": "A4",
+        "stock": "150gsm silk",
+        "colour": "Full colour, both sides",
+        "finishing": "Trimmed"
+      },
+      "requiredDate": "2027-01-13T09:30:00Z",
+      "deliveryLocation": "Kilimani, Nairobi",
+      "createdAt": "2026-12-12T09:30:00Z",
+      "state": "accepted",
+      "jobId": "job-14"
+    },
+    {
+      "id": "request-15",
+      "reference": "PR-2614",
+      "buyerId": "buyer-7",
+      "managerId": "manager-2",
+      "productId": "product-5",
+      "quantity": 1500,
+      "specifications": {
+        "size": "90 × 55 mm",
+        "stock": "100gsm uncoated",
+        "colour": "Full colour, both sides",
+        "finishing": "Saddle stitch"
+      },
+      "requiredDate": "2027-01-14T09:30:00Z",
+      "deliveryLocation": "Mombasa CBD",
+      "createdAt": "2026-12-13T09:30:00Z",
+      "state": "accepted",
+      "jobId": "job-15"
+    },
+    {
+      "id": "request-16",
+      "reference": "PR-2615",
+      "buyerId": "buyer-8",
+      "managerId": "manager-3",
+      "productId": "product-6",
+      "quantity": 300,
+      "specifications": {
+        "size": "A2",
+        "stock": "350gsm art card",
+        "colour": "Full colour, both sides",
+        "finishing": "Matt lamination"
+      },
+      "requiredDate": "2027-01-15T09:30:00Z",
+      "deliveryLocation": "Ruiru, Kiambu",
+      "createdAt": "2026-12-14T09:30:00Z",
+      "state": "accepted",
+      "jobId": "job-16"
+    },
+    {
+      "id": "request-17",
+      "reference": "PR-2616",
+      "buyerId": "buyer-1",
+      "managerId": "manager-4",
+      "productId": "product-7",
+      "quantity": 500,
+      "specifications": {
+        "size": "A5",
+        "stock": "150gsm silk",
+        "colour": "Full colour, both sides",
+        "finishing": "Trimmed"
+      },
+      "requiredDate": "2027-01-16T09:30:00Z",
+      "deliveryLocation": "Westlands, Nairobi",
+      "createdAt": "2026-12-15T09:30:00Z",
+      "state": "accepted",
+      "jobId": "job-17"
+    },
+    {
+      "id": "request-18",
+      "reference": "PR-2617",
+      "buyerId": "buyer-2",
+      "managerId": "manager-5",
+      "productId": "product-8",
+      "quantity": 1000,
+      "specifications": {
+        "size": "A4",
+        "stock": "100gsm uncoated",
+        "colour": "Full colour, both sides",
+        "finishing": "Saddle stitch"
+      },
+      "requiredDate": "2026-12-11T17:00:00Z",
+      "deliveryLocation": "Kilimani, Nairobi",
+      "createdAt": "2026-12-02T08:30:00Z",
+      "state": "accepted",
+      "jobId": "job-18"
+    },
+    {
+      "id": "request-19",
+      "reference": "PR-2618",
+      "buyerId": "buyer-3",
+      "managerId": "manager-1",
+      "productId": "product-9",
+      "quantity": 250,
+      "specifications": {
+        "size": "90 × 55 mm",
+        "stock": "350gsm art card",
+        "colour": "Full colour, both sides",
+        "finishing": "Matt lamination"
+      },
+      "requiredDate": "2027-01-18T09:30:00Z",
+      "deliveryLocation": "Mombasa CBD",
+      "createdAt": "2026-12-17T09:30:00Z",
+      "state": "cancelled",
+      "jobId": "job-19"
+    },
+    {
+      "id": "request-20",
+      "reference": "PR-2619",
+      "buyerId": "buyer-4",
+      "managerId": "manager-2",
+      "productId": "product-10",
+      "quantity": 2000,
+      "specifications": {
+        "size": "A2",
+        "stock": "150gsm silk",
+        "colour": "Full colour, both sides",
+        "finishing": "Trimmed"
+      },
+      "requiredDate": "2027-01-19T09:30:00Z",
+      "deliveryLocation": "Ruiru, Kiambu",
+      "createdAt": "2026-12-18T09:30:00Z",
+      "state": "accepted",
+      "jobId": "job-20"
+    }
+  ],
+  "quotes": [
+    {
+      "id": "quote-01",
+      "requestId": "request-01",
+      "buyerId": "buyer-1",
+      "managerId": "manager-3",
+      "jobId": "job-01",
+      "revision": 1,
+      "status": "quote_sent",
+      "total": 12800,
+      "currency": "KES",
+      "validUntil": "2026-12-26T09:30:00Z",
+      "estimateLabel": "Estimated turnaround · confirmed for this demonstration",
+      "lineItems": [
+        {
+          "label": "Business cards · 500 copies",
+          "quantity": 500,
+          "total": 12800
+        }
+      ],
+      "customerNote": "Includes production and the agreed delivery arrangement.",
+      "history": [
+        {
+          "revision": 1,
+          "total": 12800,
+          "createdAt": "2026-12-07T09:30:00Z",
+          "note": "Quotation shared"
+        }
+      ],
+      "internal": {
+        "shopId": "shop-1",
+        "productionCost": 8064,
+        "managerMarkup": 2432,
+        "printyFee": 512
+      }
+    },
+    {
+      "id": "quote-02",
+      "requestId": "request-02",
+      "buyerId": "buyer-2",
+      "managerId": "manager-4",
+      "jobId": "job-02",
+      "revision": 1,
+      "status": "draft",
+      "total": 24600,
+      "currency": "KES",
+      "validUntil": "2026-12-26T09:30:00Z",
+      "estimateLabel": "Estimated turnaround · confirmed for this demonstration",
+      "lineItems": [
+        {
+          "label": "Flyers · 1,000 copies",
+          "quantity": 1000,
+          "total": 24600
+        }
+      ],
+      "customerNote": "Includes production and the agreed delivery arrangement.",
+      "history": [
+        {
+          "revision": 1,
+          "total": 24600,
+          "createdAt": "2026-12-07T09:30:00Z",
+          "note": "Quotation shared"
+        }
+      ],
+      "internal": {
+        "shopId": "shop-2",
+        "productionCost": 15498,
+        "managerMarkup": 4674,
+        "printyFee": 984
+      }
+    },
+    {
+      "id": "quote-03",
+      "requestId": "request-03",
+      "buyerId": "buyer-3",
+      "managerId": "manager-5",
+      "jobId": "job-03",
+      "revision": 2,
+      "status": "revision_requested",
+      "total": 9200,
+      "currency": "KES",
+      "validUntil": "2026-12-26T09:30:00Z",
+      "estimateLabel": "Estimated turnaround · confirmed for this demonstration",
+      "lineItems": [
+        {
+          "label": "Brochures · 250 copies",
+          "quantity": 250,
+          "total": 9200
+        }
+      ],
+      "customerNote": "Includes production and the agreed delivery arrangement.",
+      "history": [
+        {
+          "revision": 1,
+          "total": 8000,
+          "createdAt": "2026-12-07T09:30:00Z",
+          "note": "Initial quotation shared"
+        },
+        {
+          "revision": 2,
+          "total": 9200,
+          "createdAt": "2026-12-09T09:30:00Z",
+          "note": "Updated stock and finishing options"
+        }
+      ],
+      "internal": {
+        "shopId": "shop-3",
+        "productionCost": 5796,
+        "managerMarkup": 1748,
+        "printyFee": 368
+      }
+    },
+    {
+      "id": "quote-04",
+      "requestId": "request-04",
+      "buyerId": "buyer-4",
+      "managerId": "manager-1",
+      "jobId": "job-04",
+      "revision": 1,
+      "status": "accepted",
+      "total": 31500,
+      "currency": "KES",
+      "validUntil": "2026-12-26T09:30:00Z",
+      "estimateLabel": "Estimated turnaround · confirmed for this demonstration",
+      "lineItems": [
+        {
+          "label": "Posters · 2,000 copies",
+          "quantity": 2000,
+          "total": 31500
+        }
+      ],
+      "customerNote": "Includes production and the agreed delivery arrangement.",
+      "history": [
+        {
+          "revision": 1,
+          "total": 31500,
+          "createdAt": "2026-12-07T09:30:00Z",
+          "note": "Quotation shared"
+        }
+      ],
+      "internal": {
+        "shopId": "shop-4",
+        "productionCost": 19845,
+        "managerMarkup": 5985,
+        "printyFee": 1260
+      }
+    },
+    {
+      "id": "quote-05",
+      "requestId": "request-05",
+      "buyerId": "buyer-5",
+      "managerId": "manager-2",
+      "jobId": "job-05",
+      "revision": 1,
+      "status": "accepted",
+      "total": 18600,
+      "currency": "KES",
+      "validUntil": "2026-12-26T09:30:00Z",
+      "estimateLabel": "Estimated turnaround · confirmed for this demonstration",
+      "lineItems": [
+        {
+          "label": "Booklets · 750 copies",
+          "quantity": 750,
+          "total": 18600
+        }
+      ],
+      "customerNote": "Includes production and the agreed delivery arrangement.",
+      "history": [
+        {
+          "revision": 1,
+          "total": 18600,
+          "createdAt": "2026-12-07T09:30:00Z",
+          "note": "Quotation shared"
+        }
+      ],
+      "internal": {
+        "shopId": "shop-5",
+        "productionCost": 11718,
+        "managerMarkup": 3534,
+        "printyFee": 744
+      }
+    },
+    {
+      "id": "quote-06",
+      "requestId": "request-06",
+      "buyerId": "buyer-6",
+      "managerId": "manager-3",
+      "jobId": "job-06",
+      "revision": 1,
+      "status": "accepted",
+      "total": 7800,
+      "currency": "KES",
+      "validUntil": "2026-12-26T09:30:00Z",
+      "estimateLabel": "Estimated turnaround · confirmed for this demonstration",
+      "lineItems": [
+        {
+          "label": "Banners · 100 copies",
+          "quantity": 100,
+          "total": 7800
+        }
+      ],
+      "customerNote": "Includes production and the agreed delivery arrangement.",
+      "history": [
+        {
+          "revision": 1,
+          "total": 7800,
+          "createdAt": "2026-12-07T09:30:00Z",
+          "note": "Quotation shared"
+        }
+      ],
+      "internal": {
+        "shopId": "shop-1",
+        "productionCost": 4914,
+        "managerMarkup": 1482,
+        "printyFee": 312
+      }
+    },
+    {
+      "id": "quote-07",
+      "requestId": "request-07",
+      "buyerId": "buyer-7",
+      "managerId": "manager-4",
+      "jobId": "job-07",
+      "revision": 1,
+      "status": "accepted",
+      "total": 15900,
+      "currency": "KES",
+      "validUntil": "2026-12-26T09:30:00Z",
+      "estimateLabel": "Estimated turnaround · confirmed for this demonstration",
+      "lineItems": [
+        {
+          "label": "Stickers · 1,500 copies",
+          "quantity": 1500,
+          "total": 15900
+        }
+      ],
+      "customerNote": "Includes production and the agreed delivery arrangement.",
+      "history": [
+        {
+          "revision": 1,
+          "total": 15900,
+          "createdAt": "2026-12-07T09:30:00Z",
+          "note": "Quotation shared"
+        }
+      ],
+      "internal": {
+        "shopId": "shop-2",
+        "productionCost": 10017,
+        "managerMarkup": 3021,
+        "printyFee": 636
+      }
+    },
+    {
+      "id": "quote-08",
+      "requestId": "request-08",
+      "buyerId": "buyer-8",
+      "managerId": "manager-5",
+      "jobId": "job-08",
+      "revision": 1,
+      "status": "accepted",
+      "total": 22400,
+      "currency": "KES",
+      "validUntil": "2026-12-26T09:30:00Z",
+      "estimateLabel": "Estimated turnaround · confirmed for this demonstration",
+      "lineItems": [
+        {
+          "label": "Letterheads · 300 copies",
+          "quantity": 300,
+          "total": 22400
+        }
+      ],
+      "customerNote": "Includes production and the agreed delivery arrangement.",
+      "history": [
+        {
+          "revision": 1,
+          "total": 22400,
+          "createdAt": "2026-12-07T09:30:00Z",
+          "note": "Quotation shared"
+        }
+      ],
+      "internal": {
+        "shopId": "shop-3",
+        "productionCost": 14112,
+        "managerMarkup": 4256,
+        "printyFee": 896
+      }
+    },
+    {
+      "id": "quote-09",
+      "requestId": "request-09",
+      "buyerId": "buyer-1",
+      "managerId": "manager-1",
+      "jobId": "job-09",
+      "revision": 1,
+      "status": "accepted",
+      "total": 12800,
+      "currency": "KES",
+      "validUntil": "2026-12-26T09:30:00Z",
+      "estimateLabel": "Estimated turnaround · confirmed for this demonstration",
+      "lineItems": [
+        {
+          "label": "Calendars · 500 copies",
+          "quantity": 500,
+          "total": 12800
+        }
+      ],
+      "customerNote": "Includes production and the agreed delivery arrangement.",
+      "history": [
+        {
+          "revision": 1,
+          "total": 12800,
+          "createdAt": "2026-12-07T09:30:00Z",
+          "note": "Quotation shared"
+        }
+      ],
+      "internal": {
+        "shopId": "shop-4",
+        "productionCost": 8064,
+        "managerMarkup": 2432,
+        "printyFee": 512
+      }
+    },
+    {
+      "id": "quote-10",
+      "requestId": "request-10",
+      "buyerId": "buyer-2",
+      "managerId": "manager-2",
+      "jobId": "job-10",
+      "revision": 1,
+      "status": "accepted",
+      "total": 24600,
+      "currency": "KES",
+      "validUntil": "2026-12-26T09:30:00Z",
+      "estimateLabel": "Estimated turnaround · confirmed for this demonstration",
+      "lineItems": [
+        {
+          "label": "Presentation folders · 1,000 copies",
+          "quantity": 1000,
+          "total": 24600
+        }
+      ],
+      "customerNote": "Includes production and the agreed delivery arrangement.",
+      "history": [
+        {
+          "revision": 1,
+          "total": 24600,
+          "createdAt": "2026-12-07T09:30:00Z",
+          "note": "Quotation shared"
+        }
+      ],
+      "internal": {
+        "shopId": "shop-5",
+        "productionCost": 15498,
+        "managerMarkup": 4674,
+        "printyFee": 984
+      }
+    },
+    {
+      "id": "quote-11",
+      "requestId": "request-11",
+      "buyerId": "buyer-3",
+      "managerId": "manager-3",
+      "jobId": "job-11",
+      "revision": 1,
+      "status": "accepted",
+      "total": 9200,
+      "currency": "KES",
+      "validUntil": "2026-12-26T09:30:00Z",
+      "estimateLabel": "Estimated turnaround · confirmed for this demonstration",
+      "lineItems": [
+        {
+          "label": "Business cards · 250 copies",
+          "quantity": 250,
+          "total": 9200
+        }
+      ],
+      "customerNote": "Includes production and the agreed delivery arrangement.",
+      "history": [
+        {
+          "revision": 1,
+          "total": 9200,
+          "createdAt": "2026-12-07T09:30:00Z",
+          "note": "Quotation shared"
+        }
+      ],
+      "internal": {
+        "shopId": "shop-1",
+        "productionCost": 5796,
+        "managerMarkup": 1748,
+        "printyFee": 368
+      }
+    },
+    {
+      "id": "quote-12",
+      "requestId": "request-12",
+      "buyerId": "buyer-4",
+      "managerId": "manager-4",
+      "jobId": "job-12",
+      "revision": 1,
+      "status": "accepted",
+      "total": 31500,
+      "currency": "KES",
+      "validUntil": "2026-12-26T09:30:00Z",
+      "estimateLabel": "Estimated turnaround · confirmed for this demonstration",
+      "lineItems": [
+        {
+          "label": "Flyers · 2,000 copies",
+          "quantity": 2000,
+          "total": 31500
+        }
+      ],
+      "customerNote": "Includes production and the agreed delivery arrangement.",
+      "history": [
+        {
+          "revision": 1,
+          "total": 31500,
+          "createdAt": "2026-12-07T09:30:00Z",
+          "note": "Quotation shared"
+        }
+      ],
+      "internal": {
+        "shopId": "shop-2",
+        "productionCost": 19845,
+        "managerMarkup": 5985,
+        "printyFee": 1260
+      }
+    },
+    {
+      "id": "quote-13",
+      "requestId": "request-13",
+      "buyerId": "buyer-5",
+      "managerId": "manager-5",
+      "jobId": "job-13",
+      "revision": 1,
+      "status": "accepted",
+      "total": 18600,
+      "currency": "KES",
+      "validUntil": "2026-12-26T09:30:00Z",
+      "estimateLabel": "Estimated turnaround · confirmed for this demonstration",
+      "lineItems": [
+        {
+          "label": "Brochures · 750 copies",
+          "quantity": 750,
+          "total": 18600
+        }
+      ],
+      "customerNote": "Includes production and the agreed delivery arrangement.",
+      "history": [
+        {
+          "revision": 1,
+          "total": 18600,
+          "createdAt": "2026-12-07T09:30:00Z",
+          "note": "Quotation shared"
+        }
+      ],
+      "internal": {
+        "shopId": "shop-3",
+        "productionCost": 11718,
+        "managerMarkup": 3534,
+        "printyFee": 744
+      }
+    },
+    {
+      "id": "quote-14",
+      "requestId": "request-14",
+      "buyerId": "buyer-6",
+      "managerId": "manager-1",
+      "jobId": "job-14",
+      "revision": 1,
+      "status": "accepted",
+      "total": 7800,
+      "currency": "KES",
+      "validUntil": "2026-12-26T09:30:00Z",
+      "estimateLabel": "Estimated turnaround · confirmed for this demonstration",
+      "lineItems": [
+        {
+          "label": "Posters · 100 copies",
+          "quantity": 100,
+          "total": 7800
+        }
+      ],
+      "customerNote": "Includes production and the agreed delivery arrangement.",
+      "history": [
+        {
+          "revision": 1,
+          "total": 7800,
+          "createdAt": "2026-12-07T09:30:00Z",
+          "note": "Quotation shared"
+        }
+      ],
+      "internal": {
+        "shopId": "shop-4",
+        "productionCost": 4914,
+        "managerMarkup": 1482,
+        "printyFee": 312
+      }
+    },
+    {
+      "id": "quote-15",
+      "requestId": "request-15",
+      "buyerId": "buyer-7",
+      "managerId": "manager-2",
+      "jobId": "job-15",
+      "revision": 1,
+      "status": "accepted",
+      "total": 15900,
+      "currency": "KES",
+      "validUntil": "2026-12-26T09:30:00Z",
+      "estimateLabel": "Estimated turnaround · confirmed for this demonstration",
+      "lineItems": [
+        {
+          "label": "Booklets · 1,500 copies",
+          "quantity": 1500,
+          "total": 15900
+        }
+      ],
+      "customerNote": "Includes production and the agreed delivery arrangement.",
+      "history": [
+        {
+          "revision": 1,
+          "total": 15900,
+          "createdAt": "2026-12-07T09:30:00Z",
+          "note": "Quotation shared"
+        }
+      ],
+      "internal": {
+        "shopId": "shop-5",
+        "productionCost": 10017,
+        "managerMarkup": 3021,
+        "printyFee": 636
+      }
+    },
+    {
+      "id": "quote-16",
+      "requestId": "request-16",
+      "buyerId": "buyer-8",
+      "managerId": "manager-3",
+      "jobId": "job-16",
+      "revision": 1,
+      "status": "accepted",
+      "total": 22400,
+      "currency": "KES",
+      "validUntil": "2026-12-26T09:30:00Z",
+      "estimateLabel": "Estimated turnaround · confirmed for this demonstration",
+      "lineItems": [
+        {
+          "label": "Banners · 300 copies",
+          "quantity": 300,
+          "total": 22400
+        }
+      ],
+      "customerNote": "Includes production and the agreed delivery arrangement.",
+      "history": [
+        {
+          "revision": 1,
+          "total": 22400,
+          "createdAt": "2026-12-07T09:30:00Z",
+          "note": "Quotation shared"
+        }
+      ],
+      "internal": {
+        "shopId": "shop-1",
+        "productionCost": 14112,
+        "managerMarkup": 4256,
+        "printyFee": 896
+      }
+    },
+    {
+      "id": "quote-17",
+      "requestId": "request-17",
+      "buyerId": "buyer-1",
+      "managerId": "manager-4",
+      "jobId": "job-17",
+      "revision": 1,
+      "status": "accepted",
+      "total": 12800,
+      "currency": "KES",
+      "validUntil": "2026-12-26T09:30:00Z",
+      "estimateLabel": "Estimated turnaround · confirmed for this demonstration",
+      "lineItems": [
+        {
+          "label": "Stickers · 500 copies",
+          "quantity": 500,
+          "total": 12800
+        }
+      ],
+      "customerNote": "Includes production and the agreed delivery arrangement.",
+      "history": [
+        {
+          "revision": 1,
+          "total": 12800,
+          "createdAt": "2026-12-07T09:30:00Z",
+          "note": "Quotation shared"
+        }
+      ],
+      "internal": {
+        "shopId": "shop-2",
+        "productionCost": 8064,
+        "managerMarkup": 2432,
+        "printyFee": 512
+      }
+    },
+    {
+      "id": "quote-18",
+      "requestId": "request-18",
+      "buyerId": "buyer-2",
+      "managerId": "manager-5",
+      "jobId": "job-18",
+      "revision": 1,
+      "status": "accepted",
+      "total": 24600,
+      "currency": "KES",
+      "validUntil": "2026-12-10T17:00:00Z",
+      "estimateLabel": "Estimated turnaround · confirmed for this demonstration",
+      "lineItems": [
+        {
+          "label": "Letterheads · 1,000 copies",
+          "quantity": 1000,
+          "total": 24600
+        }
+      ],
+      "customerNote": "Includes production and the agreed delivery arrangement.",
+      "history": [
+        {
+          "revision": 1,
+          "total": 24600,
+          "createdAt": "2026-12-03T09:30:00Z",
+          "note": "Quotation shared and accepted"
+        }
+      ],
+      "internal": {
+        "shopId": "shop-3",
+        "productionCost": 15498,
+        "managerMarkup": 4674,
+        "printyFee": 984
+      }
+    },
+    {
+      "id": "quote-19",
+      "requestId": "request-19",
+      "buyerId": "buyer-3",
+      "managerId": "manager-1",
+      "jobId": "job-19",
+      "revision": 1,
+      "status": "cancelled",
+      "total": 9200,
+      "currency": "KES",
+      "validUntil": "2026-12-26T09:30:00Z",
+      "estimateLabel": "Estimated turnaround · confirmed for this demonstration",
+      "lineItems": [
+        {
+          "label": "Calendars · 250 copies",
+          "quantity": 250,
+          "total": 9200
+        }
+      ],
+      "customerNote": "Includes production and the agreed delivery arrangement.",
+      "history": [
+        {
+          "revision": 1,
+          "total": 9200,
+          "createdAt": "2026-12-07T09:30:00Z",
+          "note": "Quotation shared"
+        }
+      ],
+      "internal": {
+        "shopId": "shop-4",
+        "productionCost": 5796,
+        "managerMarkup": 1748,
+        "printyFee": 368
+      }
+    },
+    {
+      "id": "quote-20",
+      "requestId": "request-20",
+      "buyerId": "buyer-4",
+      "managerId": "manager-2",
+      "jobId": "job-20",
+      "revision": 1,
+      "status": "accepted",
+      "total": 31500,
+      "currency": "KES",
+      "validUntil": "2026-12-26T09:30:00Z",
+      "estimateLabel": "Estimated turnaround · confirmed for this demonstration",
+      "lineItems": [
+        {
+          "label": "Presentation folders · 2,000 copies",
+          "quantity": 2000,
+          "total": 31500
+        }
+      ],
+      "customerNote": "Includes production and the agreed delivery arrangement.",
+      "history": [
+        {
+          "revision": 1,
+          "total": 31500,
+          "createdAt": "2026-12-07T09:30:00Z",
+          "note": "Quotation shared"
+        }
+      ],
+      "internal": {
+        "shopId": "shop-5",
+        "productionCost": 19845,
+        "managerMarkup": 5985,
+        "printyFee": 1260
+      }
+    }
+  ],
+  "jobs": [
+    {
+      "id": "job-01",
+      "code": "PT-2600",
+      "quoteId": "quote-01",
+      "requestId": "request-01",
+      "buyerId": "buyer-1",
+      "managerId": "manager-3",
+      "printerId": null,
+      "shopId": null,
+      "productId": "product-1",
+      "quantity": 500,
+      "specifications": {
+        "size": "A5",
+        "stock": "350gsm art card",
+        "colour": "Full colour, both sides",
+        "finishing": "Matt lamination"
+      },
+      "stage": "Quote",
+      "status": "Quote prepared · awaiting your decision",
+      "detailState": "quote_sent",
+      "actionOwner": "Buyer",
+      "nextAction": "Review and accept the quotation",
+      "expectedDate": "2026-12-25T09:30:00Z",
+      "createdAt": "2026-11-30T09:30:00Z",
+      "updatedAt": "2026-12-18T09:30:00Z",
+      "exception": false,
+      "timeline": [
+        {
+          "id": "job-01-e1",
+          "stage": "Quote",
+          "title": "Request received",
+          "description": "Your manager has your print requirements.",
+          "actor": "Printy demo",
+          "at": "2026-12-01T09:30:00Z"
+        },
+        {
+          "id": "job-01-e2",
+          "stage": "Quote",
+          "title": "Quote prepared · awaiting your decision",
+          "description": "Review and accept the quotation",
+          "actor": "Buyer",
+          "at": "2026-12-18T09:30:00Z"
+        }
+      ],
+      "deliveryAddress": "Westlands, Nairobi"
+    },
+    {
+      "id": "job-02",
+      "code": "PT-2601",
+      "quoteId": "quote-02",
+      "requestId": "request-02",
+      "buyerId": "buyer-2",
+      "managerId": "manager-4",
+      "printerId": null,
+      "shopId": null,
+      "productId": "product-2",
+      "quantity": 1000,
+      "specifications": {
+        "size": "A4",
+        "stock": "150gsm silk",
+        "colour": "Full colour, both sides",
+        "finishing": "Trimmed"
+      },
+      "stage": "Quote",
+      "status": "Manager is preparing your quotation",
+      "detailState": "request_received",
+      "actionOwner": "Manager",
+      "nextAction": "Prepare customer quotation",
+      "expectedDate": "2026-12-26T09:30:00Z",
+      "createdAt": "2026-12-01T09:30:00Z",
+      "updatedAt": "2026-12-19T09:30:00Z",
+      "exception": false,
+      "timeline": [
+        {
+          "id": "job-02-e1",
+          "stage": "Quote",
+          "title": "Request received",
+          "description": "Your manager has your print requirements.",
+          "actor": "Printy demo",
+          "at": "2026-12-02T09:30:00Z"
+        },
+        {
+          "id": "job-02-e2",
+          "stage": "Quote",
+          "title": "Manager is preparing your quotation",
+          "description": "Prepare customer quotation",
+          "actor": "Manager",
+          "at": "2026-12-19T09:30:00Z"
+        }
+      ],
+      "deliveryAddress": "Kilimani, Nairobi"
+    },
+    {
+      "id": "job-03",
+      "code": "PT-2602",
+      "quoteId": "quote-03",
+      "requestId": "request-03",
+      "buyerId": "buyer-3",
+      "managerId": "manager-5",
+      "printerId": null,
+      "shopId": null,
+      "productId": "product-3",
+      "quantity": 250,
+      "specifications": {
+        "size": "90 × 55 mm",
+        "stock": "100gsm uncoated",
+        "colour": "Full colour, both sides",
+        "finishing": "Saddle stitch"
+      },
+      "stage": "Quote",
+      "status": "Revision requested",
+      "detailState": "revision_requested",
+      "actionOwner": "Manager",
+      "nextAction": "Send revised quotation",
+      "expectedDate": "2026-12-27T09:30:00Z",
+      "createdAt": "2026-12-02T09:30:00Z",
+      "updatedAt": "2026-12-20T09:30:00Z",
+      "exception": false,
+      "timeline": [
+        {
+          "id": "job-03-e1",
+          "stage": "Quote",
+          "title": "Request received",
+          "description": "Your manager has your print requirements.",
+          "actor": "Printy demo",
+          "at": "2026-12-03T09:30:00Z"
+        },
+        {
+          "id": "job-03-e2",
+          "stage": "Quote",
+          "title": "Revision requested",
+          "description": "Send revised quotation",
+          "actor": "Manager",
+          "at": "2026-12-20T09:30:00Z"
+        }
+      ],
+      "deliveryAddress": "Mombasa CBD"
+    },
+    {
+      "id": "job-04",
+      "code": "PT-2603",
+      "quoteId": "quote-04",
+      "requestId": "request-04",
+      "buyerId": "buyer-4",
+      "managerId": "manager-1",
+      "printerId": null,
+      "shopId": null,
+      "productId": "product-4",
+      "quantity": 2000,
+      "specifications": {
+        "size": "A2",
+        "stock": "350gsm art card",
+        "colour": "Full colour, both sides",
+        "finishing": "Matt lamination"
+      },
+      "stage": "Artwork",
+      "status": "Artwork review in progress",
+      "detailState": "under_review",
+      "actionOwner": "Manager",
+      "nextAction": "Review supplied artwork",
+      "expectedDate": "2026-12-28T09:30:00Z",
+      "createdAt": "2026-12-03T09:30:00Z",
+      "updatedAt": "2026-12-21T09:30:00Z",
+      "exception": false,
+      "timeline": [
+        {
+          "id": "job-04-e1",
+          "stage": "Quote",
+          "title": "Request received",
+          "description": "Your manager has your print requirements.",
+          "actor": "Printy demo",
+          "at": "2026-12-04T09:30:00Z"
+        },
+        {
+          "id": "job-04-e2",
+          "stage": "Artwork",
+          "title": "Artwork review in progress",
+          "description": "Review supplied artwork",
+          "actor": "Manager",
+          "at": "2026-12-21T09:30:00Z"
+        }
+      ],
+      "deliveryAddress": "Ruiru, Kiambu"
+    },
+    {
+      "id": "job-05",
+      "code": "PT-2604",
+      "quoteId": "quote-05",
+      "requestId": "request-05",
+      "buyerId": "buyer-5",
+      "managerId": "manager-2",
+      "printerId": null,
+      "shopId": null,
+      "productId": "product-5",
+      "quantity": 750,
+      "specifications": {
+        "size": "A5",
+        "stock": "150gsm silk",
+        "colour": "Full colour, both sides",
+        "finishing": "Trimmed"
+      },
+      "stage": "Artwork",
+      "status": "Artwork corrections requested",
+      "detailState": "changes_requested",
+      "actionOwner": "Buyer",
+      "nextAction": "Upload corrected artwork",
+      "expectedDate": "2026-12-29T09:30:00Z",
+      "createdAt": "2026-12-04T09:30:00Z",
+      "updatedAt": "2026-12-22T09:30:00Z",
+      "exception": true,
+      "timeline": [
+        {
+          "id": "job-05-e1",
+          "stage": "Quote",
+          "title": "Request received",
+          "description": "Your manager has your print requirements.",
+          "actor": "Printy demo",
+          "at": "2026-12-05T09:30:00Z"
+        },
+        {
+          "id": "job-05-e2",
+          "stage": "Artwork",
+          "title": "Artwork corrections requested",
+          "description": "Upload corrected artwork",
+          "actor": "Buyer",
+          "at": "2026-12-22T09:30:00Z"
+        }
+      ],
+      "deliveryAddress": "Westlands, Nairobi"
+    },
+    {
+      "id": "job-06",
+      "code": "PT-2605",
+      "quoteId": "quote-06",
+      "requestId": "request-06",
+      "buyerId": "buyer-6",
+      "managerId": "manager-3",
+      "printerId": null,
+      "shopId": null,
+      "productId": "product-6",
+      "quantity": 100,
+      "specifications": {
+        "size": "A4",
+        "stock": "100gsm uncoated",
+        "colour": "Full colour, both sides",
+        "finishing": "Saddle stitch"
+      },
+      "stage": "Payment",
+      "status": "Payment awaiting confirmation",
+      "detailState": "pending",
+      "actionOwner": "Buyer",
+      "nextAction": "Wait for M-Pesa confirmation",
+      "expectedDate": "2026-12-30T09:30:00Z",
+      "createdAt": "2026-12-05T09:30:00Z",
+      "updatedAt": "2026-12-23T09:30:00Z",
+      "exception": false,
+      "timeline": [
+        {
+          "id": "job-06-e1",
+          "stage": "Quote",
+          "title": "Request received",
+          "description": "Your manager has your print requirements.",
+          "actor": "Printy demo",
+          "at": "2026-12-06T09:30:00Z"
+        },
+        {
+          "id": "job-06-e2",
+          "stage": "Payment",
+          "title": "Payment awaiting confirmation",
+          "description": "Wait for M-Pesa confirmation",
+          "actor": "Buyer",
+          "at": "2026-12-23T09:30:00Z"
+        }
+      ],
+      "deliveryAddress": "Kilimani, Nairobi"
+    },
+    {
+      "id": "job-07",
+      "code": "PT-2606",
+      "quoteId": "quote-07",
+      "requestId": "request-07",
+      "buyerId": "buyer-7",
+      "managerId": "manager-4",
+      "printerId": null,
+      "shopId": null,
+      "productId": "product-7",
+      "quantity": 1500,
+      "specifications": {
+        "size": "90 × 55 mm",
+        "stock": "350gsm art card",
+        "colour": "Full colour, both sides",
+        "finishing": "Matt lamination"
+      },
+      "stage": "Payment",
+      "status": "Payment could not be confirmed",
+      "detailState": "failed",
+      "actionOwner": "Buyer",
+      "nextAction": "Retry the simulated payment",
+      "expectedDate": "2026-12-31T09:30:00Z",
+      "createdAt": "2026-12-06T09:30:00Z",
+      "updatedAt": "2026-12-24T09:30:00Z",
+      "exception": true,
+      "timeline": [
+        {
+          "id": "job-07-e1",
+          "stage": "Quote",
+          "title": "Request received",
+          "description": "Your manager has your print requirements.",
+          "actor": "Printy demo",
+          "at": "2026-12-07T09:30:00Z"
+        },
+        {
+          "id": "job-07-e2",
+          "stage": "Payment",
+          "title": "Payment could not be confirmed",
+          "description": "Retry the simulated payment",
+          "actor": "Buyer",
+          "at": "2026-12-24T09:30:00Z"
+        }
+      ],
+      "deliveryAddress": "Mombasa CBD"
+    },
+    {
+      "id": "job-08",
+      "code": "PT-2607",
+      "quoteId": "quote-08",
+      "requestId": "request-08",
+      "buyerId": "buyer-8",
+      "managerId": "manager-5",
+      "printerId": null,
+      "shopId": null,
+      "productId": "product-8",
+      "quantity": 300,
+      "specifications": {
+        "size": "A2",
+        "stock": "150gsm silk",
+        "colour": "Full colour, both sides",
+        "finishing": "Trimmed"
+      },
+      "stage": "Payment",
+      "status": "Ready for payment",
+      "detailState": "not_started",
+      "actionOwner": "Buyer",
+      "nextAction": "Pay after artwork approval",
+      "expectedDate": "2027-01-01T09:30:00Z",
+      "createdAt": "2026-12-07T09:30:00Z",
+      "updatedAt": "2026-12-25T09:30:00Z",
+      "exception": false,
+      "timeline": [
+        {
+          "id": "job-08-e1",
+          "stage": "Quote",
+          "title": "Request received",
+          "description": "Your manager has your print requirements.",
+          "actor": "Printy demo",
+          "at": "2026-12-08T09:30:00Z"
+        },
+        {
+          "id": "job-08-e2",
+          "stage": "Payment",
+          "title": "Ready for payment",
+          "description": "Pay after artwork approval",
+          "actor": "Buyer",
+          "at": "2026-12-25T09:30:00Z"
+        }
+      ],
+      "deliveryAddress": "Ruiru, Kiambu"
+    },
+    {
+      "id": "job-09",
+      "code": "PT-2608",
+      "quoteId": "quote-09",
+      "requestId": "request-09",
+      "buyerId": "buyer-1",
+      "managerId": "manager-1",
+      "printerId": "printer-3",
+      "shopId": "shop-4",
+      "productId": "product-9",
+      "quantity": 500,
+      "specifications": {
+        "size": "A5",
+        "stock": "100gsm uncoated",
+        "colour": "Full colour, both sides",
+        "finishing": "Saddle stitch"
+      },
+      "stage": "Production",
+      "status": "Printer acceptance needed",
+      "detailState": "assigned",
+      "actionOwner": "Printer",
+      "nextAction": "Accept or decline this assignment",
+      "expectedDate": "2027-01-02T09:30:00Z",
+      "createdAt": "2026-12-08T09:30:00Z",
+      "updatedAt": "2026-12-26T09:30:00Z",
+      "exception": false,
+      "timeline": [
+        {
+          "id": "job-09-e1",
+          "stage": "Quote",
+          "title": "Request received",
+          "description": "Your manager has your print requirements.",
+          "actor": "Printy demo",
+          "at": "2026-12-09T09:30:00Z"
+        },
+        {
+          "id": "job-09-e2",
+          "stage": "Production",
+          "title": "Printer acceptance needed",
+          "description": "Accept or decline this assignment",
+          "actor": "Printer",
+          "at": "2026-12-26T09:30:00Z"
+        }
+      ],
+      "deliveryAddress": "Westlands, Nairobi"
+    },
+    {
+      "id": "job-10",
+      "code": "PT-2609",
+      "quoteId": "quote-10",
+      "requestId": "request-10",
+      "buyerId": "buyer-2",
+      "managerId": "manager-2",
+      "printerId": "printer-4",
+      "shopId": "shop-5",
+      "productId": "product-10",
+      "quantity": 1000,
+      "specifications": {
+        "size": "A4",
+        "stock": "350gsm art card",
+        "colour": "Full colour, both sides",
+        "finishing": "Matt lamination"
+      },
+      "stage": "Production",
+      "status": "Production underway",
+      "detailState": "printing",
+      "actionOwner": "Printer",
+      "nextAction": "Update the production progress",
+      "expectedDate": "2027-01-03T09:30:00Z",
+      "createdAt": "2026-12-09T09:30:00Z",
+      "updatedAt": "2026-12-27T09:30:00Z",
+      "exception": false,
+      "timeline": [
+        {
+          "id": "job-10-e1",
+          "stage": "Quote",
+          "title": "Request received",
+          "description": "Your manager has your print requirements.",
+          "actor": "Printy demo",
+          "at": "2026-12-10T09:30:00Z"
+        },
+        {
+          "id": "job-10-e2",
+          "stage": "Production",
+          "title": "Production underway",
+          "description": "Update the production progress",
+          "actor": "Printer",
+          "at": "2026-12-27T09:30:00Z"
+        }
+      ],
+      "deliveryAddress": "Kilimani, Nairobi"
+    },
+    {
+      "id": "job-11",
+      "code": "PT-2610",
+      "quoteId": "quote-11",
+      "requestId": "request-11",
+      "buyerId": "buyer-3",
+      "managerId": "manager-3",
+      "printerId": "printer-5",
+      "shopId": "shop-1",
+      "productId": "product-1",
+      "quantity": 250,
+      "specifications": {
+        "size": "90 × 55 mm",
+        "stock": "150gsm silk",
+        "colour": "Full colour, both sides",
+        "finishing": "Trimmed"
+      },
+      "stage": "Production",
+      "status": "Production delayed",
+      "detailState": "delayed",
+      "actionOwner": "Manager",
+      "nextAction": "Coordinate a revised plan",
+      "expectedDate": "2027-01-04T09:30:00Z",
+      "createdAt": "2026-12-10T09:30:00Z",
+      "updatedAt": "2026-12-28T09:30:00Z",
+      "exception": true,
+      "timeline": [
+        {
+          "id": "job-11-e1",
+          "stage": "Quote",
+          "title": "Request received",
+          "description": "Your manager has your print requirements.",
+          "actor": "Printy demo",
+          "at": "2026-12-11T09:30:00Z"
+        },
+        {
+          "id": "job-11-e2",
+          "stage": "Production",
+          "title": "Production delayed",
+          "description": "Coordinate a revised plan",
+          "actor": "Manager",
+          "at": "2026-12-28T09:30:00Z"
+        }
+      ],
+      "deliveryAddress": "Mombasa CBD"
+    },
+    {
+      "id": "job-12",
+      "code": "PT-2611",
+      "quoteId": "quote-12",
+      "requestId": "request-12",
+      "buyerId": "buyer-4",
+      "managerId": "manager-4",
+      "printerId": "printer-6",
+      "shopId": "shop-2",
+      "productId": "product-2",
+      "quantity": 2000,
+      "specifications": {
+        "size": "A2",
+        "stock": "100gsm uncoated",
+        "colour": "Full colour, both sides",
+        "finishing": "Saddle stitch"
+      },
+      "stage": "Production",
+      "status": "Printer declined assignment",
+      "detailState": "reassignment_required",
+      "actionOwner": "Manager",
+      "nextAction": "Select another production partner",
+      "expectedDate": "2027-01-05T09:30:00Z",
+      "createdAt": "2026-12-11T09:30:00Z",
+      "updatedAt": "2026-12-29T09:30:00Z",
+      "exception": true,
+      "timeline": [
+        {
+          "id": "job-12-e1",
+          "stage": "Quote",
+          "title": "Request received",
+          "description": "Your manager has your print requirements.",
+          "actor": "Printy demo",
+          "at": "2026-12-12T09:30:00Z"
+        },
+        {
+          "id": "job-12-e2",
+          "stage": "Production",
+          "title": "Printer declined assignment",
+          "description": "Select another production partner",
+          "actor": "Manager",
+          "at": "2026-12-29T09:30:00Z"
+        }
+      ],
+      "deliveryAddress": "Ruiru, Kiambu"
+    },
+    {
+      "id": "job-13",
+      "code": "PT-2612",
+      "quoteId": "quote-13",
+      "requestId": "request-13",
+      "buyerId": "buyer-5",
+      "managerId": "manager-5",
+      "printerId": "printer-1",
+      "shopId": "shop-3",
+      "productId": "product-3",
+      "quantity": 750,
+      "specifications": {
+        "size": "A5",
+        "stock": "350gsm art card",
+        "colour": "Full colour, both sides",
+        "finishing": "Matt lamination"
+      },
+      "stage": "Production",
+      "status": "Finishing in progress",
+      "detailState": "finishing",
+      "actionOwner": "Printer",
+      "nextAction": "Record finishing progress",
+      "expectedDate": "2027-01-06T09:30:00Z",
+      "createdAt": "2026-12-12T09:30:00Z",
+      "updatedAt": "2026-12-30T09:30:00Z",
+      "exception": false,
+      "timeline": [
+        {
+          "id": "job-13-e1",
+          "stage": "Quote",
+          "title": "Request received",
+          "description": "Your manager has your print requirements.",
+          "actor": "Printy demo",
+          "at": "2026-12-13T09:30:00Z"
+        },
+        {
+          "id": "job-13-e2",
+          "stage": "Production",
+          "title": "Finishing in progress",
+          "description": "Record finishing progress",
+          "actor": "Printer",
+          "at": "2026-12-30T09:30:00Z"
+        }
+      ],
+      "deliveryAddress": "Westlands, Nairobi"
+    },
+    {
+      "id": "job-14",
+      "code": "PT-2613",
+      "quoteId": "quote-14",
+      "requestId": "request-14",
+      "buyerId": "buyer-6",
+      "managerId": "manager-1",
+      "printerId": "printer-2",
+      "shopId": "shop-4",
+      "productId": "product-4",
+      "quantity": 100,
+      "specifications": {
+        "size": "A4",
+        "stock": "150gsm silk",
+        "colour": "Full colour, both sides",
+        "finishing": "Trimmed"
+      },
+      "stage": "Quality Check",
+      "status": "Quality inspection failed",
+      "detailState": "failed",
+      "actionOwner": "Manager",
+      "nextAction": "Arrange corrective rework",
+      "expectedDate": "2027-01-07T09:30:00Z",
+      "createdAt": "2026-12-13T09:30:00Z",
+      "updatedAt": "2026-12-31T09:30:00Z",
+      "exception": true,
+      "timeline": [
+        {
+          "id": "job-14-e1",
+          "stage": "Quote",
+          "title": "Request received",
+          "description": "Your manager has your print requirements.",
+          "actor": "Printy demo",
+          "at": "2026-12-14T09:30:00Z"
+        },
+        {
+          "id": "job-14-e2",
+          "stage": "Quality Check",
+          "title": "Quality inspection failed",
+          "description": "Arrange corrective rework",
+          "actor": "Manager",
+          "at": "2026-12-31T09:30:00Z"
+        }
+      ],
+      "deliveryAddress": "Kilimani, Nairobi"
+    },
+    {
+      "id": "job-15",
+      "code": "PT-2614",
+      "quoteId": "quote-15",
+      "requestId": "request-15",
+      "buyerId": "buyer-7",
+      "managerId": "manager-2",
+      "printerId": "printer-3",
+      "shopId": "shop-5",
+      "productId": "product-5",
+      "quantity": 1500,
+      "specifications": {
+        "size": "90 × 55 mm",
+        "stock": "100gsm uncoated",
+        "colour": "Full colour, both sides",
+        "finishing": "Saddle stitch"
+      },
+      "stage": "Quality Check",
+      "status": "Quality check passed",
+      "detailState": "passed",
+      "actionOwner": "Manager",
+      "nextAction": "Arrange dispatch",
+      "expectedDate": "2027-01-08T09:30:00Z",
+      "createdAt": "2026-12-14T09:30:00Z",
+      "updatedAt": "2027-01-01T09:30:00Z",
+      "exception": false,
+      "timeline": [
+        {
+          "id": "job-15-e1",
+          "stage": "Quote",
+          "title": "Request received",
+          "description": "Your manager has your print requirements.",
+          "actor": "Printy demo",
+          "at": "2026-12-15T09:30:00Z"
+        },
+        {
+          "id": "job-15-e2",
+          "stage": "Quality Check",
+          "title": "Quality check passed",
+          "description": "Arrange dispatch",
+          "actor": "Manager",
+          "at": "2027-01-01T09:30:00Z"
+        }
+      ],
+      "deliveryAddress": "Mombasa CBD"
+    },
+    {
+      "id": "job-16",
+      "code": "PT-2615",
+      "quoteId": "quote-16",
+      "requestId": "request-16",
+      "buyerId": "buyer-8",
+      "managerId": "manager-3",
+      "printerId": "printer-4",
+      "shopId": "shop-1",
+      "productId": "product-6",
+      "quantity": 300,
+      "specifications": {
+        "size": "A2",
+        "stock": "350gsm art card",
+        "colour": "Full colour, both sides",
+        "finishing": "Matt lamination"
+      },
+      "stage": "Delivery",
+      "status": "Delivery dispatched",
+      "detailState": "dispatched",
+      "actionOwner": "Buyer",
+      "nextAction": "Confirm receipt at handover",
+      "expectedDate": "2027-01-09T09:30:00Z",
+      "createdAt": "2026-12-15T09:30:00Z",
+      "updatedAt": "2027-01-02T09:30:00Z",
+      "exception": false,
+      "timeline": [
+        {
+          "id": "job-16-e1",
+          "stage": "Quote",
+          "title": "Request received",
+          "description": "Your manager has your print requirements.",
+          "actor": "Printy demo",
+          "at": "2026-12-16T09:30:00Z"
+        },
+        {
+          "id": "job-16-e2",
+          "stage": "Delivery",
+          "title": "Delivery dispatched",
+          "description": "Confirm receipt at handover",
+          "actor": "Buyer",
+          "at": "2027-01-02T09:30:00Z"
+        }
+      ],
+      "deliveryAddress": "Ruiru, Kiambu"
+    },
+    {
+      "id": "job-17",
+      "code": "PT-2616",
+      "quoteId": "quote-17",
+      "requestId": "request-17",
+      "buyerId": "buyer-1",
+      "managerId": "manager-4",
+      "printerId": "printer-5",
+      "shopId": "shop-2",
+      "productId": "product-7",
+      "quantity": 500,
+      "specifications": {
+        "size": "A5",
+        "stock": "150gsm silk",
+        "colour": "Full colour, both sides",
+        "finishing": "Trimmed"
+      },
+      "stage": "Delivery",
+      "status": "Delivery attempt unsuccessful",
+      "detailState": "delivery_failed",
+      "actionOwner": "Manager",
+      "nextAction": "Reschedule delivery",
+      "expectedDate": "2027-01-10T09:30:00Z",
+      "createdAt": "2026-12-16T09:30:00Z",
+      "updatedAt": "2027-01-03T09:30:00Z",
+      "exception": true,
+      "timeline": [
+        {
+          "id": "job-17-e1",
+          "stage": "Quote",
+          "title": "Request received",
+          "description": "Your manager has your print requirements.",
+          "actor": "Printy demo",
+          "at": "2026-12-17T09:30:00Z"
+        },
+        {
+          "id": "job-17-e2",
+          "stage": "Delivery",
+          "title": "Delivery attempt unsuccessful",
+          "description": "Reschedule delivery",
+          "actor": "Manager",
+          "at": "2027-01-03T09:30:00Z"
+        }
+      ],
+      "deliveryAddress": "Westlands, Nairobi"
+    },
+    {
+      "id": "job-18",
+      "code": "PT-2617",
+      "quoteId": "quote-18",
+      "requestId": "request-18",
+      "buyerId": "buyer-2",
+      "managerId": "manager-5",
+      "printerId": "printer-6",
+      "shopId": "shop-3",
+      "productId": "product-8",
+      "quantity": 1000,
+      "specifications": {
+        "size": "A4",
+        "stock": "100gsm uncoated",
+        "colour": "Full colour, both sides",
+        "finishing": "Saddle stitch"
+      },
+      "stage": "Delivery",
+      "status": "Order completed",
+      "detailState": "completed",
+      "actionOwner": "None",
+      "nextAction": "No action required",
+      "expectedDate": "2026-12-11T14:15:00Z",
+      "createdAt": "2026-12-02T08:30:00Z",
+      "updatedAt": "2026-12-11T14:15:00Z",
+      "exception": false,
+      "timeline": [
+        {
+          "id": "job-18-e1",
+          "stage": "Quote",
+          "title": "Quote request received",
+          "description": "Your manager reviewed the print requirements and prepared a customer-facing quotation.",
+          "actor": "Mercy Njeri · Manager",
+          "at": "2026-12-02T09:00:00Z"
+        },
+        {
+          "id": "job-18-e2",
+          "stage": "Quote",
+          "title": "Quotation accepted",
+          "description": "Buyer approved revision 1.",
+          "actor": "Brian Wairimu · Buyer",
+          "at": "2026-12-03T10:15:00Z"
+        },
+        {
+          "id": "job-18-e3",
+          "stage": "Artwork",
+          "title": "Artwork submitted",
+          "description": "Version 1 received for manager review.",
+          "actor": "Brian Wairimu · Buyer",
+          "at": "2026-12-04T08:45:00Z"
+        },
+        {
+          "id": "job-18-e4",
+          "stage": "Artwork",
+          "title": "Artwork approved",
+          "description": "Print-ready artwork approved by the manager.",
+          "actor": "Mercy Njeri · Manager",
+          "at": "2026-12-04T13:10:00Z"
+        },
+        {
+          "id": "job-18-e5",
+          "stage": "Payment",
+          "title": "Payment confirmed",
+          "description": "Simulated provider callback confirmed the quoted KES amount. No real payment occurred.",
+          "actor": "Printy demo callback",
+          "at": "2026-12-04T13:22:00Z"
+        },
+        {
+          "id": "job-18-e6",
+          "stage": "Production",
+          "title": "Production started",
+          "description": "Manager coordinated the production assignment; printer accepted.",
+          "actor": "Production team · Demo",
+          "at": "2026-12-05T08:00:00Z"
+        },
+        {
+          "id": "job-18-e7",
+          "stage": "Production",
+          "title": "Printing and finishing completed",
+          "description": "The demonstration print run and finishing steps were recorded.",
+          "actor": "Production team · Demo",
+          "at": "2026-12-08T16:30:00Z"
+        },
+        {
+          "id": "job-18-e8",
+          "stage": "Quality Check",
+          "title": "Quality check passed",
+          "description": "Quantity and print quality were verified before dispatch.",
+          "actor": "Mercy Njeri · Manager",
+          "at": "2026-12-09T09:00:00Z"
+        },
+        {
+          "id": "job-18-e9",
+          "stage": "Delivery",
+          "title": "Dispatched",
+          "description": "Order left for the named delivery area; dispatch was not treated as completion.",
+          "actor": "Delivery coordination · Demo",
+          "at": "2026-12-10T10:00:00Z"
+        },
+        {
+          "id": "job-18-e10",
+          "stage": "Delivery",
+          "title": "Receipt confirmed · order complete",
+          "description": "Buyer confirmed handover in the demonstration.",
+          "actor": "Brian Wairimu · Buyer",
+          "at": "2026-12-11T14:15:00Z"
+        }
+      ],
+      "deliveryAddress": "Kilimani, Nairobi"
+    },
+    {
+      "id": "job-19",
+      "code": "PT-2618",
+      "quoteId": "quote-19",
+      "requestId": "request-19",
+      "buyerId": "buyer-3",
+      "managerId": "manager-1",
+      "printerId": null,
+      "shopId": null,
+      "productId": "product-9",
+      "quantity": 250,
+      "specifications": {
+        "size": "90 × 55 mm",
+        "stock": "350gsm art card",
+        "colour": "Full colour, both sides",
+        "finishing": "Matt lamination"
+      },
+      "stage": "Quote",
+      "status": "Request withdrawn",
+      "detailState": "cancelled",
+      "actionOwner": "None",
+      "nextAction": "No action required",
+      "expectedDate": "2027-01-12T09:30:00Z",
+      "createdAt": "2026-12-18T09:30:00Z",
+      "updatedAt": "2027-01-05T09:30:00Z",
+      "exception": false,
+      "timeline": [
+        {
+          "id": "job-19-e1",
+          "stage": "Quote",
+          "title": "Request received",
+          "description": "Your manager has your print requirements.",
+          "actor": "Printy demo",
+          "at": "2026-12-19T09:30:00Z"
+        },
+        {
+          "id": "job-19-e2",
+          "stage": "Quote",
+          "title": "Request withdrawn",
+          "description": "No action required",
+          "actor": "None",
+          "at": "2027-01-05T09:30:00Z"
+        }
+      ],
+      "deliveryAddress": "Mombasa CBD"
+    },
+    {
+      "id": "job-20",
+      "code": "PT-2619",
+      "quoteId": "quote-20",
+      "requestId": "request-20",
+      "buyerId": "buyer-4",
+      "managerId": "manager-2",
+      "printerId": "printer-2",
+      "shopId": "shop-5",
+      "productId": "product-10",
+      "quantity": 2000,
+      "specifications": {
+        "size": "A2",
+        "stock": "150gsm silk",
+        "colour": "Full colour, both sides",
+        "finishing": "Trimmed"
+      },
+      "stage": "Production",
+      "status": "Rework in progress",
+      "detailState": "rework",
+      "actionOwner": "Printer",
+      "nextAction": "Complete the corrective run",
+      "expectedDate": "2027-01-13T09:30:00Z",
+      "createdAt": "2026-12-19T09:30:00Z",
+      "updatedAt": "2027-01-06T09:30:00Z",
+      "exception": false,
+      "timeline": [
+        {
+          "id": "job-20-e1",
+          "stage": "Quote",
+          "title": "Request received",
+          "description": "Your manager has your print requirements.",
+          "actor": "Printy demo",
+          "at": "2026-12-20T09:30:00Z"
+        },
+        {
+          "id": "job-20-e2",
+          "stage": "Production",
+          "title": "Rework in progress",
+          "description": "Complete the corrective run",
+          "actor": "Printer",
+          "at": "2027-01-06T09:30:00Z"
+        }
+      ],
+      "deliveryAddress": "Ruiru, Kiambu"
+    }
+  ],
+  "artwork": [
+    {
+      "id": "art-04",
+      "jobId": "job-04",
+      "fileName": "posters-artwork-v1.pdf",
+      "fileType": "PDF",
+      "size": "4.8 MB",
+      "version": 1,
+      "uploadedAt": "2026-12-14T09:30:00Z",
+      "uploadedBy": "David Kiptoo",
+      "reviewState": "approved",
+      "reviewNote": "File received for manager review.",
+      "demoFile": true
+    },
+    {
+      "id": "art-05",
+      "jobId": "job-05",
+      "fileName": "booklets-artwork-v1.pdf",
+      "fileType": "PDF",
+      "size": "4.8 MB",
+      "version": 1,
+      "uploadedAt": "2026-12-15T09:30:00Z",
+      "uploadedBy": "Faith Muthoni",
+      "reviewState": "changes_requested",
+      "reviewNote": "Please extend the background artwork to the bleed line and embed fonts.",
+      "demoFile": true
+    },
+    {
+      "id": "art-06",
+      "jobId": "job-06",
+      "fileName": "banners-artwork-v1.pdf",
+      "fileType": "PDF",
+      "size": "4.8 MB",
+      "version": 1,
+      "uploadedAt": "2026-12-16T09:30:00Z",
+      "uploadedBy": "Kevin Kariuki",
+      "reviewState": "approved",
+      "reviewNote": "Reviewed for production readiness.",
+      "demoFile": true
+    },
+    {
+      "id": "art-07",
+      "jobId": "job-07",
+      "fileName": "stickers-artwork-v1.pdf",
+      "fileType": "PDF",
+      "size": "4.8 MB",
+      "version": 1,
+      "uploadedAt": "2026-12-17T09:30:00Z",
+      "uploadedBy": "Njeri Otieno",
+      "reviewState": "approved",
+      "reviewNote": "Reviewed for production readiness.",
+      "demoFile": true
+    },
+    {
+      "id": "art-08",
+      "jobId": "job-08",
+      "fileName": "letterheads-artwork-v1.pdf",
+      "fileType": "PDF",
+      "size": "4.8 MB",
+      "version": 1,
+      "uploadedAt": "2026-12-18T09:30:00Z",
+      "uploadedBy": "Moses Mwangi",
+      "reviewState": "approved",
+      "reviewNote": "Reviewed for production readiness.",
+      "demoFile": true
+    },
+    {
+      "id": "art-09",
+      "jobId": "job-09",
+      "fileName": "calendars-artwork-v1.pdf",
+      "fileType": "PDF",
+      "size": "4.8 MB",
+      "version": 1,
+      "uploadedAt": "2026-12-19T09:30:00Z",
+      "uploadedBy": "Amina Kamau",
+      "reviewState": "approved",
+      "reviewNote": "Reviewed for production readiness.",
+      "demoFile": true
+    },
+    {
+      "id": "art-10",
+      "jobId": "job-10",
+      "fileName": "presentation-folders-artwork-v1.pdf",
+      "fileType": "PDF",
+      "size": "4.8 MB",
+      "version": 1,
+      "uploadedAt": "2026-12-20T09:30:00Z",
+      "uploadedBy": "Brian Wairimu",
+      "reviewState": "approved",
+      "reviewNote": "Reviewed for production readiness.",
+      "demoFile": true
+    },
+    {
+      "id": "art-11",
+      "jobId": "job-11",
+      "fileName": "business-cards-artwork-v1.pdf",
+      "fileType": "PDF",
+      "size": "4.8 MB",
+      "version": 1,
+      "uploadedAt": "2026-12-21T09:30:00Z",
+      "uploadedBy": "Wanjiku Ochieng",
+      "reviewState": "approved",
+      "reviewNote": "Reviewed for production readiness.",
+      "demoFile": true
+    },
+    {
+      "id": "art-12",
+      "jobId": "job-12",
+      "fileName": "flyers-artwork-v1.pdf",
+      "fileType": "PDF",
+      "size": "4.8 MB",
+      "version": 1,
+      "uploadedAt": "2026-12-22T09:30:00Z",
+      "uploadedBy": "David Kiptoo",
+      "reviewState": "approved",
+      "reviewNote": "Reviewed for production readiness.",
+      "demoFile": true
+    },
+    {
+      "id": "art-13",
+      "jobId": "job-13",
+      "fileName": "brochures-artwork-v1.pdf",
+      "fileType": "PDF",
+      "size": "4.8 MB",
+      "version": 1,
+      "uploadedAt": "2026-12-23T09:30:00Z",
+      "uploadedBy": "Faith Muthoni",
+      "reviewState": "approved",
+      "reviewNote": "Reviewed for production readiness.",
+      "demoFile": true
+    },
+    {
+      "id": "art-14",
+      "jobId": "job-14",
+      "fileName": "posters-artwork-v1.pdf",
+      "fileType": "PDF",
+      "size": "4.8 MB",
+      "version": 1,
+      "uploadedAt": "2026-12-24T09:30:00Z",
+      "uploadedBy": "Kevin Kariuki",
+      "reviewState": "approved",
+      "reviewNote": "Reviewed for production readiness.",
+      "demoFile": true
+    },
+    {
+      "id": "art-15",
+      "jobId": "job-15",
+      "fileName": "booklets-artwork-v1.pdf",
+      "fileType": "PDF",
+      "size": "4.8 MB",
+      "version": 1,
+      "uploadedAt": "2026-12-25T09:30:00Z",
+      "uploadedBy": "Njeri Otieno",
+      "reviewState": "approved",
+      "reviewNote": "Reviewed for production readiness.",
+      "demoFile": true
+    },
+    {
+      "id": "art-16",
+      "jobId": "job-16",
+      "fileName": "banners-artwork-v1.pdf",
+      "fileType": "PDF",
+      "size": "4.8 MB",
+      "version": 1,
+      "uploadedAt": "2026-12-26T09:30:00Z",
+      "uploadedBy": "Moses Mwangi",
+      "reviewState": "approved",
+      "reviewNote": "Reviewed for production readiness.",
+      "demoFile": true
+    },
+    {
+      "id": "art-17",
+      "jobId": "job-17",
+      "fileName": "stickers-artwork-v1.pdf",
+      "fileType": "PDF",
+      "size": "4.8 MB",
+      "version": 1,
+      "uploadedAt": "2026-12-27T09:30:00Z",
+      "uploadedBy": "Amina Kamau",
+      "reviewState": "approved",
+      "reviewNote": "Reviewed for production readiness.",
+      "demoFile": true
+    },
+    {
+      "id": "art-18",
+      "jobId": "job-18",
+      "fileName": "letterheads-artwork-v1.pdf",
+      "fileType": "PDF",
+      "size": "4.8 MB",
+      "version": 1,
+      "uploadedAt": "2026-12-04T08:45:00Z",
+      "uploadedBy": "Brian Wairimu",
+      "reviewState": "approved",
+      "reviewNote": "Reviewed for production readiness.",
+      "demoFile": true
+    },
+    {
+      "id": "art-20",
+      "jobId": "job-20",
+      "fileName": "presentation-folders-artwork-v1.pdf",
+      "fileType": "PDF",
+      "size": "4.8 MB",
+      "version": 1,
+      "uploadedAt": "2026-12-30T09:30:00Z",
+      "uploadedBy": "David Kiptoo",
+      "reviewState": "approved",
+      "reviewNote": "Reviewed for production readiness.",
+      "demoFile": true
+    }
+  ],
+  "payments": [
+    {
+      "id": "pay-06",
+      "jobId": "job-06",
+      "buyerId": "buyer-6",
+      "amount": 7800,
+      "method": "M-Pesa (simulated)",
+      "state": "pending",
+      "reference": null,
+      "createdAt": "2026-12-20T09:30:00Z",
+      "attempts": []
+    },
+    {
+      "id": "pay-07",
+      "jobId": "job-07",
+      "buyerId": "buyer-7",
+      "amount": 15900,
+      "method": "M-Pesa (simulated)",
+      "state": "failed",
+      "reference": null,
+      "createdAt": "2026-12-21T09:30:00Z",
+      "attempts": [
+        {
+          "attempt": 1,
+          "state": "failed",
+          "at": "2026-12-22T09:30:00Z"
+        }
+      ]
+    },
+    {
+      "id": "pay-08",
+      "jobId": "job-08",
+      "buyerId": "buyer-8",
+      "amount": 22400,
+      "method": "M-Pesa (simulated)",
+      "state": "confirmed",
+      "reference": "DEMO-0008",
+      "createdAt": "2026-12-22T09:30:00Z",
+      "attempts": []
+    },
+    {
+      "id": "pay-09",
+      "jobId": "job-09",
+      "buyerId": "buyer-1",
+      "amount": 12800,
+      "method": "M-Pesa (simulated)",
+      "state": "confirmed",
+      "reference": "DEMO-0009",
+      "createdAt": "2026-12-23T09:30:00Z",
+      "attempts": []
+    },
+    {
+      "id": "pay-10",
+      "jobId": "job-10",
+      "buyerId": "buyer-2",
+      "amount": 24600,
+      "method": "M-Pesa (simulated)",
+      "state": "confirmed",
+      "reference": "DEMO-0010",
+      "createdAt": "2026-12-24T09:30:00Z",
+      "attempts": []
+    },
+    {
+      "id": "pay-11",
+      "jobId": "job-11",
+      "buyerId": "buyer-3",
+      "amount": 9200,
+      "method": "M-Pesa (simulated)",
+      "state": "confirmed",
+      "reference": "DEMO-0011",
+      "createdAt": "2026-12-25T09:30:00Z",
+      "attempts": []
+    },
+    {
+      "id": "pay-12",
+      "jobId": "job-12",
+      "buyerId": "buyer-4",
+      "amount": 31500,
+      "method": "M-Pesa (simulated)",
+      "state": "confirmed",
+      "reference": "DEMO-0012",
+      "createdAt": "2026-12-26T09:30:00Z",
+      "attempts": []
+    },
+    {
+      "id": "pay-13",
+      "jobId": "job-13",
+      "buyerId": "buyer-5",
+      "amount": 18600,
+      "method": "M-Pesa (simulated)",
+      "state": "confirmed",
+      "reference": "DEMO-0013",
+      "createdAt": "2026-12-27T09:30:00Z",
+      "attempts": []
+    },
+    {
+      "id": "pay-14",
+      "jobId": "job-14",
+      "buyerId": "buyer-6",
+      "amount": 7800,
+      "method": "M-Pesa (simulated)",
+      "state": "failed",
+      "reference": null,
+      "createdAt": "2026-12-28T09:30:00Z",
+      "attempts": [
+        {
+          "attempt": 1,
+          "state": "failed",
+          "at": "2026-12-29T09:30:00Z"
+        }
+      ]
+    },
+    {
+      "id": "pay-15",
+      "jobId": "job-15",
+      "buyerId": "buyer-7",
+      "amount": 15900,
+      "method": "M-Pesa (simulated)",
+      "state": "confirmed",
+      "reference": "DEMO-0015",
+      "createdAt": "2026-12-29T09:30:00Z",
+      "attempts": []
+    },
+    {
+      "id": "pay-16",
+      "jobId": "job-16",
+      "buyerId": "buyer-8",
+      "amount": 22400,
+      "method": "M-Pesa (simulated)",
+      "state": "confirmed",
+      "reference": "DEMO-0016",
+      "createdAt": "2026-12-30T09:30:00Z",
+      "attempts": []
+    },
+    {
+      "id": "pay-17",
+      "jobId": "job-17",
+      "buyerId": "buyer-1",
+      "amount": 12800,
+      "method": "M-Pesa (simulated)",
+      "state": "confirmed",
+      "reference": "DEMO-0017",
+      "createdAt": "2026-12-31T09:30:00Z",
+      "attempts": []
+    },
+    {
+      "id": "pay-18",
+      "jobId": "job-18",
+      "buyerId": "buyer-2",
+      "amount": 24600,
+      "method": "M-Pesa (simulated)",
+      "state": "confirmed",
+      "reference": "DEMO-18OK",
+      "createdAt": "2026-12-04T13:22:00Z",
+      "attempts": [
+        {
+          "attempt": 1,
+          "state": "confirmed",
+          "at": "2026-12-04T13:22:00Z"
+        }
+      ]
+    },
+    {
+      "id": "pay-20",
+      "jobId": "job-20",
+      "buyerId": "buyer-4",
+      "amount": 31500,
+      "method": "M-Pesa (simulated)",
+      "state": "confirmed",
+      "reference": "DEMO-0020",
+      "createdAt": "2027-01-03T09:30:00Z",
+      "attempts": []
+    }
+  ],
+  "productionEvents": [
+    {
+      "id": "prod-9-1",
+      "jobId": "job-09",
+      "printerId": "printer-3",
+      "activity": "Assignment response",
+      "state": "accepted",
+      "at": "2026-12-25T09:30:00Z",
+      "note": "Production brief received."
+    },
+    {
+      "id": "prod-9-2",
+      "jobId": "job-09",
+      "printerId": "printer-3",
+      "activity": "Production update",
+      "state": "assigned",
+      "at": "2026-12-26T09:30:00Z",
+      "note": "Demonstration progress update; no real production occurred."
+    },
+    {
+      "id": "prod-10-1",
+      "jobId": "job-10",
+      "printerId": "printer-4",
+      "activity": "Assignment response",
+      "state": "accepted",
+      "at": "2026-12-26T09:30:00Z",
+      "note": "Production brief received."
+    },
+    {
+      "id": "prod-10-2",
+      "jobId": "job-10",
+      "printerId": "printer-4",
+      "activity": "Production update",
+      "state": "printing",
+      "at": "2026-12-27T09:30:00Z",
+      "note": "Demonstration progress update; no real production occurred."
+    },
+    {
+      "id": "prod-11-1",
+      "jobId": "job-11",
+      "printerId": "printer-5",
+      "activity": "Assignment response",
+      "state": "accepted",
+      "at": "2026-12-27T09:30:00Z",
+      "note": "Production brief received."
+    },
+    {
+      "id": "prod-11-2",
+      "jobId": "job-11",
+      "printerId": "printer-5",
+      "activity": "Production update",
+      "state": "delayed",
+      "at": "2026-12-28T09:30:00Z",
+      "note": "Demonstration progress update; no real production occurred."
+    },
+    {
+      "id": "prod-12-1",
+      "jobId": "job-12",
+      "printerId": "printer-6",
+      "activity": "Assignment response",
+      "state": "rejected",
+      "at": "2026-12-28T09:30:00Z",
+      "note": "Unable to fulfil requested schedule; manager is selecting another partner."
+    },
+    {
+      "id": "prod-12-2",
+      "jobId": "job-12",
+      "printerId": "printer-6",
+      "activity": "Production update",
+      "state": "reassignment_required",
+      "at": "2026-12-29T09:30:00Z",
+      "note": "Demonstration progress update; no real production occurred."
+    },
+    {
+      "id": "prod-13-1",
+      "jobId": "job-13",
+      "printerId": "printer-1",
+      "activity": "Assignment response",
+      "state": "accepted",
+      "at": "2026-12-29T09:30:00Z",
+      "note": "Production brief received."
+    },
+    {
+      "id": "prod-13-2",
+      "jobId": "job-13",
+      "printerId": "printer-1",
+      "activity": "Production update",
+      "state": "finishing",
+      "at": "2026-12-30T09:30:00Z",
+      "note": "Demonstration progress update; no real production occurred."
+    },
+    {
+      "id": "prod-14-1",
+      "jobId": "job-14",
+      "printerId": "printer-2",
+      "activity": "Assignment response",
+      "state": "accepted",
+      "at": "2026-12-30T09:30:00Z",
+      "note": "Production brief received."
+    },
+    {
+      "id": "prod-14-2",
+      "jobId": "job-14",
+      "printerId": "printer-2",
+      "activity": "Production update",
+      "state": "failed",
+      "at": "2026-12-31T09:30:00Z",
+      "note": "Demonstration progress update; no real production occurred."
+    },
+    {
+      "id": "prod-15-1",
+      "jobId": "job-15",
+      "printerId": "printer-3",
+      "activity": "Assignment response",
+      "state": "accepted",
+      "at": "2026-12-31T09:30:00Z",
+      "note": "Production brief received."
+    },
+    {
+      "id": "prod-15-2",
+      "jobId": "job-15",
+      "printerId": "printer-3",
+      "activity": "Production update",
+      "state": "passed",
+      "at": "2027-01-01T09:30:00Z",
+      "note": "Demonstration progress update; no real production occurred."
+    },
+    {
+      "id": "prod-16-1",
+      "jobId": "job-16",
+      "printerId": "printer-4",
+      "activity": "Assignment response",
+      "state": "accepted",
+      "at": "2027-01-01T09:30:00Z",
+      "note": "Production brief received."
+    },
+    {
+      "id": "prod-16-2",
+      "jobId": "job-16",
+      "printerId": "printer-4",
+      "activity": "Production update",
+      "state": "dispatched",
+      "at": "2027-01-02T09:30:00Z",
+      "note": "Demonstration progress update; no real production occurred."
+    },
+    {
+      "id": "prod-17-1",
+      "jobId": "job-17",
+      "printerId": "printer-5",
+      "activity": "Assignment response",
+      "state": "accepted",
+      "at": "2027-01-02T09:30:00Z",
+      "note": "Production brief received."
+    },
+    {
+      "id": "prod-17-2",
+      "jobId": "job-17",
+      "printerId": "printer-5",
+      "activity": "Production update",
+      "state": "delivery_failed",
+      "at": "2027-01-03T09:30:00Z",
+      "note": "Demonstration progress update; no real production occurred."
+    },
+    {
+      "id": "prod-18-1",
+      "jobId": "job-18",
+      "printerId": "printer-6",
+      "activity": "Assignment response",
+      "state": "accepted",
+      "at": "2026-12-05T08:00:00Z",
+      "note": "Production brief received."
+    },
+    {
+      "id": "prod-18-2",
+      "jobId": "job-18",
+      "printerId": "printer-6",
+      "activity": "Printing and finishing",
+      "state": "completed",
+      "at": "2026-12-08T16:30:00Z",
+      "note": "The demo run and finishing were completed before inspection."
+    },
+    {
+      "id": "prod-20-1",
+      "jobId": "job-20",
+      "printerId": "printer-2",
+      "activity": "Assignment response",
+      "state": "accepted",
+      "at": "2027-01-05T09:30:00Z",
+      "note": "Production brief received."
+    },
+    {
+      "id": "prod-20-2",
+      "jobId": "job-20",
+      "printerId": "printer-2",
+      "activity": "Production update",
+      "state": "rework",
+      "at": "2027-01-06T09:30:00Z",
+      "note": "Demonstration progress update; no real production occurred."
+    }
+  ],
+  "qualityChecks": [
+    {
+      "id": "qc-14",
+      "jobId": "job-14",
+      "inspector": "Mercy Njeri",
+      "result": "failed",
+      "quantityVerified": null,
+      "defects": [
+        "Colour drift on 24 copies"
+      ],
+      "action": "Reprint affected sheets, then request reinspection.",
+      "at": "2026-12-31T09:30:00Z"
+    },
+    {
+      "id": "qc-15",
+      "jobId": "job-15",
+      "inspector": "Peter Kamau",
+      "result": "passed",
+      "quantityVerified": 1500,
+      "defects": [],
+      "action": "Count and print quality verified.",
+      "at": "2027-01-01T09:30:00Z"
+    },
+    {
+      "id": "qc-success-18",
+      "jobId": "job-18",
+      "inspector": "Mercy Njeri",
+      "result": "passed",
+      "quantityVerified": 1000,
+      "defects": [],
+      "action": "Quantity and print quality verified before dispatch.",
+      "at": "2026-12-09T09:00:00Z"
+    }
+  ],
+  "deliveries": [
+    {
+      "id": "del-16",
+      "jobId": "job-16",
+      "method": "Managed courier (demo)",
+      "destination": "Ruiru, Kiambu",
+      "state": "dispatched",
+      "dispatchAt": "2027-01-02T09:30:00Z",
+      "receiptConfirmed": false,
+      "recipient": null,
+      "note": "Demonstration only; no courier has been dispatched."
+    },
+    {
+      "id": "del-17",
+      "jobId": "job-17",
+      "method": "Managed courier (demo)",
+      "destination": "Westlands, Nairobi",
+      "state": "delivery_failed",
+      "dispatchAt": "2027-01-03T09:30:00Z",
+      "receiptConfirmed": false,
+      "recipient": null,
+      "note": "Demonstration only; no courier has been dispatched."
+    },
+    {
+      "id": "del-18",
+      "jobId": "job-18",
+      "method": "Managed courier (demo)",
+      "destination": "Kilimani, Nairobi",
+      "state": "completed",
+      "dispatchAt": "2026-12-10T10:00:00Z",
+      "receiptConfirmed": true,
+      "recipient": "Brian Wairimu",
+      "note": "Demonstration only; no courier has been dispatched."
+    }
+  ],
+  "messages": [
+    {
+      "id": "msg-1",
+      "jobId": "job-01",
+      "conversationId": "conversation-buyer-1",
+      "senderId": "manager-3",
+      "senderRole": "manager",
+      "recipientId": "buyer-1",
+      "recipientRole": "buyer",
+      "body": "Hi Amina, I am coordinating your business cards order. The next step is: review and accept the quotation.",
+      "at": "2026-12-18T09:30:00Z",
+      "read": true
+    },
+    {
+      "id": "msg-2",
+      "jobId": "job-02",
+      "conversationId": "conversation-buyer-2",
+      "senderId": "manager-4",
+      "senderRole": "manager",
+      "recipientId": "buyer-2",
+      "recipientRole": "buyer",
+      "body": "Hi Brian, I am coordinating your flyers order. The next step is: prepare customer quotation.",
+      "at": "2026-12-19T09:30:00Z",
+      "read": false
+    },
+    {
+      "id": "msg-3",
+      "jobId": "job-03",
+      "conversationId": "conversation-buyer-3",
+      "senderId": "manager-5",
+      "senderRole": "manager",
+      "recipientId": "buyer-3",
+      "recipientRole": "buyer",
+      "body": "Hi Wanjiku, I am coordinating your brochures order. The next step is: send revised quotation.",
+      "at": "2026-12-20T09:30:00Z",
+      "read": false
+    },
+    {
+      "id": "msg-4",
+      "jobId": "job-04",
+      "conversationId": "conversation-buyer-4",
+      "senderId": "manager-1",
+      "senderRole": "manager",
+      "recipientId": "buyer-4",
+      "recipientRole": "buyer",
+      "body": "Hi David, I am coordinating your posters order. The next step is: review supplied artwork.",
+      "at": "2026-12-21T09:30:00Z",
+      "read": true
+    },
+    {
+      "id": "msg-5",
+      "jobId": "job-05",
+      "conversationId": "conversation-buyer-5",
+      "senderId": "manager-2",
+      "senderRole": "manager",
+      "recipientId": "buyer-5",
+      "recipientRole": "buyer",
+      "body": "Hi Faith, I am coordinating your booklets order. The next step is: upload corrected artwork.",
+      "at": "2026-12-22T09:30:00Z",
+      "read": false
+    },
+    {
+      "id": "msg-6",
+      "jobId": "job-06",
+      "conversationId": "conversation-buyer-6",
+      "senderId": "manager-3",
+      "senderRole": "manager",
+      "recipientId": "buyer-6",
+      "recipientRole": "buyer",
+      "body": "Hi Kevin, I am coordinating your banners order. The next step is: wait for m-pesa confirmation.",
+      "at": "2026-12-23T09:30:00Z",
+      "read": false
+    },
+    {
+      "id": "msg-7",
+      "jobId": "job-07",
+      "conversationId": "conversation-buyer-7",
+      "senderId": "manager-4",
+      "senderRole": "manager",
+      "recipientId": "buyer-7",
+      "recipientRole": "buyer",
+      "body": "Hi Njeri, I am coordinating your stickers order. The next step is: retry the simulated payment.",
+      "at": "2026-12-24T09:30:00Z",
+      "read": true
+    },
+    {
+      "id": "msg-8",
+      "jobId": "job-08",
+      "conversationId": "conversation-buyer-8",
+      "senderId": "manager-5",
+      "senderRole": "manager",
+      "recipientId": "buyer-8",
+      "recipientRole": "buyer",
+      "body": "Hi Moses, I am coordinating your letterheads order. The next step is: pay after artwork approval.",
+      "at": "2026-12-25T09:30:00Z",
+      "read": false
+    },
+    {
+      "id": "msg-9",
+      "jobId": "job-09",
+      "conversationId": "conversation-buyer-1",
+      "senderId": "manager-1",
+      "senderRole": "manager",
+      "recipientId": "buyer-1",
+      "recipientRole": "buyer",
+      "body": "Hi Amina, I am coordinating your calendars order. The next step is: accept or decline this assignment.",
+      "at": "2026-12-26T09:30:00Z",
+      "read": false
+    },
+    {
+      "id": "msg-10",
+      "jobId": "job-10",
+      "conversationId": "conversation-buyer-2",
+      "senderId": "manager-2",
+      "senderRole": "manager",
+      "recipientId": "buyer-2",
+      "recipientRole": "buyer",
+      "body": "Hi Brian, I am coordinating your presentation folders order. The next step is: update the production progress.",
+      "at": "2026-12-27T09:30:00Z",
+      "read": true
+    },
+    {
+      "id": "msg-11",
+      "jobId": "job-11",
+      "conversationId": "conversation-buyer-3",
+      "senderId": "manager-3",
+      "senderRole": "manager",
+      "recipientId": "buyer-3",
+      "recipientRole": "buyer",
+      "body": "Hi Wanjiku, I am coordinating your business cards order. The next step is: coordinate a revised plan.",
+      "at": "2026-12-28T09:30:00Z",
+      "read": false
+    },
+    {
+      "id": "msg-12",
+      "jobId": "job-12",
+      "conversationId": "conversation-buyer-4",
+      "senderId": "manager-4",
+      "senderRole": "manager",
+      "recipientId": "buyer-4",
+      "recipientRole": "buyer",
+      "body": "Hi David, I am coordinating your flyers order. The next step is: select another production partner.",
+      "at": "2026-12-29T09:30:00Z",
+      "read": false
+    },
+    {
+      "id": "msg-13",
+      "jobId": "job-13",
+      "conversationId": "conversation-buyer-5",
+      "senderId": "manager-5",
+      "senderRole": "manager",
+      "recipientId": "buyer-5",
+      "recipientRole": "buyer",
+      "body": "Hi Faith, I am coordinating your brochures order. The next step is: record finishing progress.",
+      "at": "2026-12-30T09:30:00Z",
+      "read": true
+    },
+    {
+      "id": "msg-14",
+      "jobId": "job-14",
+      "conversationId": "conversation-buyer-6",
+      "senderId": "manager-1",
+      "senderRole": "manager",
+      "recipientId": "buyer-6",
+      "recipientRole": "buyer",
+      "body": "Hi Kevin, I am coordinating your posters order. The next step is: arrange corrective rework.",
+      "at": "2026-12-31T09:30:00Z",
+      "read": false
+    },
+    {
+      "id": "msg-15",
+      "jobId": "job-15",
+      "conversationId": "conversation-buyer-7",
+      "senderId": "manager-2",
+      "senderRole": "manager",
+      "recipientId": "buyer-7",
+      "recipientRole": "buyer",
+      "body": "Hi Njeri, I am coordinating your booklets order. The next step is: arrange dispatch.",
+      "at": "2027-01-01T09:30:00Z",
+      "read": false
+    },
+    {
+      "id": "msg-16",
+      "jobId": "job-16",
+      "conversationId": "conversation-buyer-8",
+      "senderId": "manager-3",
+      "senderRole": "manager",
+      "recipientId": "buyer-8",
+      "recipientRole": "buyer",
+      "body": "Hi Moses, I am coordinating your banners order. The next step is: confirm receipt at handover.",
+      "at": "2027-01-02T09:30:00Z",
+      "read": true
+    },
+    {
+      "id": "msg-17",
+      "jobId": "job-17",
+      "conversationId": "conversation-buyer-1",
+      "senderId": "manager-4",
+      "senderRole": "manager",
+      "recipientId": "buyer-1",
+      "recipientRole": "buyer",
+      "body": "Hi Amina, I am coordinating your stickers order. The next step is: reschedule delivery.",
+      "at": "2027-01-03T09:30:00Z",
+      "read": false
+    },
+    {
+      "id": "msg-18",
+      "jobId": "job-18",
+      "conversationId": "conversation-buyer-2",
+      "senderId": "manager-5",
+      "senderRole": "manager",
+      "recipientId": "buyer-2",
+      "recipientRole": "buyer",
+      "body": "Hi Brian, I am coordinating your letterheads order. The next step is: no action required.",
+      "at": "2026-12-11T12:30:00Z",
+      "read": false
+    },
+    {
+      "id": "msg-19",
+      "jobId": "job-19",
+      "conversationId": "conversation-buyer-3",
+      "senderId": "manager-1",
+      "senderRole": "manager",
+      "recipientId": "buyer-3",
+      "recipientRole": "buyer",
+      "body": "Hi Wanjiku, I am coordinating your calendars order. The next step is: no action required.",
+      "at": "2027-01-05T09:30:00Z",
+      "read": true
+    },
+    {
+      "id": "msg-20",
+      "jobId": "job-20",
+      "conversationId": "conversation-buyer-4",
+      "senderId": "manager-2",
+      "senderRole": "manager",
+      "recipientId": "buyer-4",
+      "recipientRole": "buyer",
+      "body": "Hi David, I am coordinating your presentation folders order. The next step is: complete the corrective run.",
+      "at": "2027-01-06T09:30:00Z",
+      "read": false
+    }
+  ],
+  "notifications": [
+    {
+      "id": "notice-1",
+      "userId": "buyer-1",
+      "jobId": "job-01",
+      "type": "quote",
+      "title": "Quote prepared · awaiting your decision",
+      "message": "Review and accept the quotation",
+      "at": "2026-12-18T09:30:00Z",
+      "read": true
+    },
+    {
+      "id": "notice-2",
+      "userId": "buyer-2",
+      "jobId": "job-02",
+      "type": "quote",
+      "title": "Manager is preparing your quotation",
+      "message": "Prepare customer quotation",
+      "at": "2026-12-19T09:30:00Z",
+      "read": false
+    },
+    {
+      "id": "notice-3",
+      "userId": "buyer-3",
+      "jobId": "job-03",
+      "type": "quote",
+      "title": "Revision requested",
+      "message": "Send revised quotation",
+      "at": "2026-12-20T09:30:00Z",
+      "read": false
+    },
+    {
+      "id": "notice-4",
+      "userId": "buyer-4",
+      "jobId": "job-04",
+      "type": "artwork",
+      "title": "Artwork review in progress",
+      "message": "Review supplied artwork",
+      "at": "2026-12-21T09:30:00Z",
+      "read": false
+    },
+    {
+      "id": "notice-5",
+      "userId": "buyer-5",
+      "jobId": "job-05",
+      "type": "artwork",
+      "title": "Artwork corrections requested",
+      "message": "Upload corrected artwork",
+      "at": "2026-12-22T09:30:00Z",
+      "read": true
+    },
+    {
+      "id": "notice-6",
+      "userId": "buyer-6",
+      "jobId": "job-06",
+      "type": "payment",
+      "title": "Payment awaiting confirmation",
+      "message": "Wait for M-Pesa confirmation",
+      "at": "2026-12-23T09:30:00Z",
+      "read": false
+    },
+    {
+      "id": "notice-7",
+      "userId": "buyer-7",
+      "jobId": "job-07",
+      "type": "payment",
+      "title": "Payment could not be confirmed",
+      "message": "Retry the simulated payment",
+      "at": "2026-12-24T09:30:00Z",
+      "read": false
+    },
+    {
+      "id": "notice-8",
+      "userId": "buyer-8",
+      "jobId": "job-08",
+      "type": "payment",
+      "title": "Ready for payment",
+      "message": "Pay after artwork approval",
+      "at": "2026-12-25T09:30:00Z",
+      "read": false
+    },
+    {
+      "id": "notice-9",
+      "userId": "buyer-1",
+      "jobId": "job-09",
+      "type": "production",
+      "title": "Printer acceptance needed",
+      "message": "Accept or decline this assignment",
+      "at": "2026-12-26T09:30:00Z",
+      "read": true
+    },
+    {
+      "id": "notice-10",
+      "userId": "buyer-2",
+      "jobId": "job-10",
+      "type": "production",
+      "title": "Production underway",
+      "message": "Update the production progress",
+      "at": "2026-12-27T09:30:00Z",
+      "read": false
+    },
+    {
+      "id": "notice-11",
+      "userId": "buyer-3",
+      "jobId": "job-11",
+      "type": "production",
+      "title": "Production delayed",
+      "message": "Coordinate a revised plan",
+      "at": "2026-12-28T09:30:00Z",
+      "read": false
+    },
+    {
+      "id": "notice-12",
+      "userId": "buyer-4",
+      "jobId": "job-12",
+      "type": "production",
+      "title": "Printer declined assignment",
+      "message": "Select another production partner",
+      "at": "2026-12-29T09:30:00Z",
+      "read": false
+    },
+    {
+      "id": "notice-13",
+      "userId": "buyer-5",
+      "jobId": "job-13",
+      "type": "production",
+      "title": "Finishing in progress",
+      "message": "Record finishing progress",
+      "at": "2026-12-30T09:30:00Z",
+      "read": true
+    },
+    {
+      "id": "notice-14",
+      "userId": "buyer-6",
+      "jobId": "job-14",
+      "type": "quality_check",
+      "title": "Quality inspection failed",
+      "message": "Arrange corrective rework",
+      "at": "2026-12-31T09:30:00Z",
+      "read": false
+    },
+    {
+      "id": "notice-15",
+      "userId": "buyer-7",
+      "jobId": "job-15",
+      "type": "quality_check",
+      "title": "Quality check passed",
+      "message": "Arrange dispatch",
+      "at": "2027-01-01T09:30:00Z",
+      "read": false
+    },
+    {
+      "id": "notice-16",
+      "userId": "buyer-8",
+      "jobId": "job-16",
+      "type": "delivery",
+      "title": "Delivery dispatched",
+      "message": "Confirm receipt at handover",
+      "at": "2027-01-02T09:30:00Z",
+      "read": false
+    },
+    {
+      "id": "notice-17",
+      "userId": "buyer-1",
+      "jobId": "job-17",
+      "type": "delivery",
+      "title": "Delivery attempt unsuccessful",
+      "message": "Reschedule delivery",
+      "at": "2027-01-03T09:30:00Z",
+      "read": true
+    },
+    {
+      "id": "notice-18",
+      "userId": "buyer-2",
+      "jobId": "job-18",
+      "type": "delivery",
+      "title": "Order completed",
+      "message": "No action required",
+      "at": "2026-12-11T14:15:00Z",
+      "read": false
+    },
+    {
+      "id": "notice-19",
+      "userId": "buyer-3",
+      "jobId": "job-19",
+      "type": "quote",
+      "title": "Request withdrawn",
+      "message": "No action required",
+      "at": "2027-01-05T09:30:00Z",
+      "read": false
+    },
+    {
+      "id": "notice-20",
+      "userId": "buyer-4",
+      "jobId": "job-20",
+      "type": "production",
+      "title": "Rework in progress",
+      "message": "Complete the corrective run",
+      "at": "2027-01-06T09:30:00Z",
+      "read": false
+    }
+  ],
+  "scenarioPresets": [
+    {
+      "id": "successful-order",
+      "name": "Successful order",
+      "description": "Follow a completed order from Quote through Delivery",
+      "jobId": "job-18"
+    },
+    {
+      "id": "quote-revision",
+      "name": "Quote revision",
+      "description": "Compare versions and send a revised quotation",
+      "jobId": "job-03"
+    },
+    {
+      "id": "artwork-correction",
+      "name": "Artwork correction",
+      "description": "Review changes, upload corrected artwork, approve",
+      "jobId": "job-05"
+    },
+    {
+      "id": "payment-pending",
+      "name": "Payment pending",
+      "description": "Wait safely for confirmation",
+      "jobId": "job-06"
+    },
+    {
+      "id": "payment-failed",
+      "name": "Failed payment",
+      "description": "Retry after an unsuccessful attempt",
+      "jobId": "job-07"
+    },
+    {
+      "id": "printer-rejection",
+      "name": "Printer rejection",
+      "description": "Manager reassigns after a decline",
+      "jobId": "job-12"
+    },
+    {
+      "id": "production-delay",
+      "name": "Production delay",
+      "description": "Resolve an active production exception",
+      "jobId": "job-11"
+    },
+    {
+      "id": "quality-failure",
+      "name": "Quality failure",
+      "description": "Block delivery, arrange rework and reinspect",
+      "jobId": "job-14"
+    },
+    {
+      "id": "delivery-failure",
+      "name": "Delivery failure",
+      "description": "Reschedule a failed handover",
+      "jobId": "job-17"
+    },
+    {
+      "id": "cancelled-order",
+      "name": "Cancelled request",
+      "description": "Review a pre-acceptance withdrawal",
+      "jobId": "job-19"
+    },
+    {
+      "id": "multiple-active-jobs",
+      "name": "Multiple active jobs",
+      "description": "Manager workload across stages",
+      "jobId": "job-10"
+    },
+    {
+      "id": "quote-awaiting-buyer",
+      "name": "Quote awaiting buyer",
+      "description": "Review a manager-submitted quotation and choose what happens next.",
+      "jobId": "job-01"
+    },
+    {
+      "id": "rework-in-progress",
+      "name": "Rework in progress",
+      "description": "Follow corrective production work before quality reinspection.",
+      "jobId": "job-20"
+    },
+    {
+      "id": "ready-for-dispatch",
+      "name": "Ready for dispatch",
+      "description": "Quality has passed; manager action is needed before dispatch.",
+      "jobId": "job-15"
+    },
+    {
+      "id": "payment-timeout",
+      "name": "Payment timeout",
+      "description": "An M-Pesa request times out without a verified result; review before retry.",
+      "jobId": "job-06"
+    }
+  ]
+}

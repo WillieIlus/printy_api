@@ -1,0 +1,10 @@
+node_modules/
+.nuxt/
+.output/
+.cache/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+.DS_Store
