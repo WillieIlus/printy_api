@@ -14,6 +14,7 @@ from typing import Any, Mapping
 
 from quotes.models import QuoteOverride
 from quotes.overrides import active_overrides, apply_overrides_to_canonical
+from quotes.request_specs import request_specs
 from services.pricing.role_projection import (
     ROLE_BUYER,
     ROLE_MANAGER,
@@ -122,7 +123,7 @@ def build_job_engine_payload(job: Any) -> dict[str, Any]:
     request = getattr(job, "source_quote_request", None)
     response_snapshot = _as_dict(getattr(quote, "response_snapshot", None))
     request_snapshot = _as_dict(getattr(request, "request_snapshot", None))
-    calculator_inputs = _as_dict(request_snapshot.get("calculator_inputs"))
+    calculator_inputs = request_specs(request_snapshot)
     sources = _sources(job)
     breakdown = _nested_breakdown(sources)
     paper = _as_dict(breakdown.get("paper"))
@@ -197,9 +198,9 @@ def build_job_engine_payload(job: Any) -> dict[str, Any]:
 def _spec_summary(job: Any) -> dict[str, Any]:
     request = getattr(job, "source_quote_request", None)
     request_snapshot = _as_dict(getattr(request, "request_snapshot", None))
-    calculator_inputs = _as_dict(request_snapshot.get("calculator_inputs"))
+    calculator_inputs = request_specs(request_snapshot)
     summary = {
-        "product_type": _first(calculator_inputs.get("product_type"), job.title),
+        "product_type": calculator_inputs.get("product_type"),
         "quantity": _first(calculator_inputs.get("quantity"), request_snapshot.get("quantity")),
         "size_label": _first(
             calculator_inputs.get("size_label"),

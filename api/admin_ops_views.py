@@ -418,6 +418,14 @@ class AdminCustodyReleaseView(APIView):
         )
 
 
+def _status_before_dispute(job: ManagedJob) -> str:
+    event = job.events.filter(event_type="issue_raised").order_by("-created_at", "-id").first()
+    previous = (event.metadata or {}).get("previous_status") if event is not None else None
+    if previous:
+        return previous
+    return ManagedJobStatus.COMPLETED if getattr(job, "delivered_at", None) else ManagedJobStatus.READY
+
+
 def _dispute_queryset():
     return ManagedJob.objects.filter(
         Q(dispute_open=True)
@@ -528,11 +536,7 @@ class AdminDisputeResolveView(APIView):
         if resolution == "release":
             job.payout_hold = False
             if str(job.status) == ManagedJobStatus.DISPUTED:
-                job.status = (
-                    ManagedJobStatus.COMPLETED
-                    if getattr(job, "delivered_at", None)
-                    else ManagedJobStatus.READY
-                )
+                job.status = _status_before_dispute(job)
             _mark_admin_dispute_completion(job)
             job.exception_status = ManagedJobExceptionStatus.CLEAR
             job.dispute_open = False
@@ -569,11 +573,7 @@ class AdminDisputeResolveView(APIView):
             job.save(update_fields=["status", "payment_status", "exception_status", "dispute_open", "ops_review_required", "payout_hold", "updated_at"])
         else:
             if str(job.status) == ManagedJobStatus.DISPUTED:
-                job.status = (
-                    ManagedJobStatus.COMPLETED
-                    if getattr(job, "delivered_at", None)
-                    else ManagedJobStatus.READY
-                )
+                job.status = _status_before_dispute(job)
             _mark_admin_dispute_completion(job)
             job.exception_status = ManagedJobExceptionStatus.CLEAR
             job.dispute_open = False

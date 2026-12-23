@@ -556,7 +556,12 @@ def create_quote_message(
             message.email_error = error_text
             message.email_sent = False
             message.save(update_fields=["email_status", "email_error", "email_sent", "updated_at"])
-            if create_failure_notice:
+            if create_failure_notice and not QuoteRequestMessage.objects.filter(
+                quote_request=quote_request,
+                quote=quote,
+                recipient=recipient,
+                message_type=QuoteRequestMessage.MessageType.EMAIL_DELIVERY_FAILED,
+            ).exists():
                 QuoteRequestMessage.objects.create(
                     quote_request=quote_request,
                     quote=quote,

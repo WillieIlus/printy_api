@@ -209,6 +209,7 @@ def build_tracked_job(job: ManagedJob, *, now: datetime | None = None) -> dict[s
         "artwork_status_label": artwork_state["artwork_status_label"],
         "artwork_confirmation": get_artwork_confirmation_payload(job),
         "artwork_workflow": get_artwork_workflow_payload(job),
+        "dispute_open": job.dispute_open,
         "next_step": next_step,
         "attention": build_attention(job, "buyer", next_step),
         "short_title": build_job_title(job, long_form=False),

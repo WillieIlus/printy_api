@@ -2570,6 +2570,15 @@ class ClientResponseRejectView(APIView):
         quote.save(
             update_fields=["status", "rejected_at", "rejection_reason", "rejection_message", "updated_at"]
         )
+        open_offers = (
+            QuoteOfferStatus.SENT,
+            QuoteOfferStatus.REVISED,
+            QuoteOfferStatus.MODIFIED,
+            QuoteOfferStatus.ACCEPTED,
+        )
+        if not quote.quote_request.quotes.filter(status__in=open_offers).exists():
+            quote.quote_request.status = QuoteStatus.REJECTED
+            quote.quote_request.save(update_fields=["status", "updated_at"])
         from quotes.models import QuoteVersionOutcome
         from quotes.snapshots import mark_quote_outcome
 
@@ -2677,15 +2686,19 @@ class ShopResponseReplyView(APIView):
             Quote.objects.select_related("quote_request", "shop", "quote_request__created_by"),
             pk=response_id,
         )
-        if not can_manage_quotes(quote.shop, request.user):
+        quote_request = quote.quote_request
+        is_manager = request.user.id in {quote_request.assigned_manager_id, quote_request.created_by_manager_id}
+        if not (is_manager or request.user.is_staff or can_manage_quotes(quote.shop, request.user)):
             return Response({"detail": "You cannot reply to this quote response."}, status=status.HTTP_403_FORBIDDEN)
         serializer = ShopResponseReplySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        # A manager-recorded request is "created by" the manager; the buyer is on_behalf_of.
+        buyer = quote_request.on_behalf_of or quote_request.created_by
         message_obj = _create_conversation_message(
             quote_request=quote.quote_request,
             quote=quote,
             sender=request.user,
-            recipient=quote.quote_request.created_by,
+            recipient=buyer,
             sender_role=QuoteRequestMessage.SenderRole.SHOP,
             recipient_role=QuoteRequestMessage.RecipientRole.CLIENT,
             subject=serializer.validated_data.get("subject", ""),
@@ -2699,11 +2712,16 @@ class ShopResponseReplyView(APIView):
             proposed_size=serializer.validated_data.get("proposed_size", ""),
             proposed_finishing=serializer.validated_data.get("proposed_finishing"),
         )
-        if quote.quote_request.created_by_id and quote.quote_request.created_by_id != request.user.id:
+        if buyer and buyer.id != request.user.id:
+            if is_manager:
+                # Managed jobs never name the print shop to the buyer.
+                sender_name = getattr(request.user, "name", "") or "Your print manager"
+            else:
+                sender_name = project_identity(quote.shop.name, actor=CLIENT_ACTOR)
             notify_quote_event(
-                recipient=quote.quote_request.created_by,
+                recipient=buyer,
                 notification_type=Notification.SHOP_QUESTION_ASKED,
-                message=f"{project_identity(quote.shop.name, actor=CLIENT_ACTOR)} replied to your quote follow-up for Request #{quote.quote_request_id}.",
+                message=f"{sender_name} replied to your quote follow-up for Request #{quote.quote_request_id}.",
                 object_type="quote",
                 object_id=quote.id,
                 actor=request.user,

@@ -105,6 +105,7 @@ def create_request_for_client(
             # endpoints read them from the nested snapshot.
             "request_snapshot": details or {},
             "request_details": details or {},
+            "calculator_inputs": details or {},
             "client_event_log": [
                 {
                     "event": "manager_created_client_request",

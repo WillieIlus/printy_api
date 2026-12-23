@@ -1314,6 +1314,12 @@ class QuoteViewSet(viewsets.ModelViewSet):
     filterset_class = QuoteFilterSet
     filter_backends = [DjangoFilterBackend]
 
+    def get_permissions(self):
+        # Sharing checks ownership of the specific request inside the action.
+        if self.action == "share":
+            return [IsAuthenticated()]
+        return super().get_permissions()
+
     def get_queryset(self):
         return QuoteRequest.objects.select_related("shop", "created_by").prefetch_related(
             "items__product",
@@ -1365,11 +1371,33 @@ class QuoteViewSet(viewsets.ModelViewSet):
         from django.conf import settings
         from django.utils import timezone
 
+        from shops.services import can_manage_quotes
+
         quote_request = self.get_object()
         shop = quote_request.shop
+        user = request.user
+        manager = quote_request.assigned_manager or quote_request.created_by_manager
+        allowed = (
+            user.is_staff
+            or user.id in {
+                quote_request.assigned_manager_id,
+                quote_request.created_by_manager_id,
+                quote_request.created_by_id,
+                quote_request.on_behalf_of_id,
+            }
+            or (shop is not None and can_manage_quotes(shop, user))
+        )
+        if not allowed:
+            return Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
 
         # Get or create Quote for sharing
         quote = quote_request.get_latest_quote()
+        # Only staff may create an offer as a side effect of sharing.
+        if not quote and (not user.is_staff or shop is None):
+            return Response(
+                {"detail": "Send a quote on this request before sharing it.", "code": "no_quote_to_share"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         if not quote:
             from quotes.pricing_service import compute_and_store_pricing
             from django.db import transaction
@@ -1414,9 +1442,10 @@ class QuoteViewSet(viewsets.ModelViewSet):
 
         whatsapp_text = format_quote_for_whatsapp(
             quote_request,
-            company_name=shop.name or "",
-            company_phone=shop.phone_number or "",
-            turnaround="2-3 business days",
+            # A managed request is signed by the manager: the buyer never sees the shop.
+            company_name=(getattr(manager, "name", "") or "Your print manager") if manager else (getattr(shop, "name", "") or ""),
+            company_phone="" if manager else (getattr(shop, "phone_number", "") or ""),
+            turnaround=quote.turnaround_label or "To be confirmed",
             payment_terms=None,
             share_url=share_url,
         )

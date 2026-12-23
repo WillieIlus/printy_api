@@ -84,6 +84,8 @@ client_messages_router.register(r"client/messages", quote_views.ClientMessageInb
 shop_messages_router = DefaultRouter()
 shop_messages_router.register(r"shop/messages", quote_views.ShopMessageInboxViewSet, basename="shop-message")
 
+from api.dispute_views import ManagedJobDisputeView
+
 urlpatterns = [
     path("setup-status/", workflow_views.SetupStatusCompatView.as_view(), name="setup-status-compat"),
     path("shops/<slug:shop_slug>/setup-status/", workflow_views.ShopSetupStatusCompatView.as_view(), name="shop-setup-status-compat"),
@@ -218,6 +220,7 @@ urlpatterns = [
         admin_ops_views.AdminCustodyReleaseView.as_view(),
         name="admin-custody-release",
     ),
+    path("managed-jobs/<int:pk>/dispute/", ManagedJobDisputeView.as_view(), name="managed-job-dispute"),
     path("admin/disputes/", admin_ops_views.AdminDisputeListView.as_view(), name="admin-disputes"),
     path(
         "admin/disputes/<int:job_id>/",

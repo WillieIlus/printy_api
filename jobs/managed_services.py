@@ -14,6 +14,7 @@ from api.visibility import (
     resolve_topology_mode_for_quote_request,
 )
 from common.money import to_decimal
+from quotes.request_specs import product_title
 from jobs.audit_services import (
     EVENT_ASSIGNMENT_CREATED,
     EVENT_MANAGED_JOB_CREATED,
@@ -307,7 +308,10 @@ def create_managed_job_from_accepted_quote(
     initial_assignment_status = "assignment_pending" if initial_assigned_shop else "unassigned"
 
     managed_job = ManagedJob.objects.create(
-        title=quote.note[:255] if quote.note else (quote_request.notes[:255] if quote_request.notes else f"Managed job from quote {quote.quote_reference or quote.id}"),
+        title=(
+            product_title(quote_request.request_snapshot)
+            or f"Print job {quote_request.request_reference or quote.quote_reference or quote.id}"
+        )[:255],
         source_quote_request=quote_request,
         source_quote=quote,
         client=_resolve_client(quote_request),

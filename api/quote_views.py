@@ -1017,6 +1017,17 @@ class QuoteRequestAttachmentViewSet(viewsets.ModelViewSet):
         QuoteStatus.CANCELLED,
     }
 
+    @staticmethod
+    def _still_needs_artwork(qr):
+        """An accepted quote whose payment is still blocked on artwork stays open to the buyer."""
+        from quotes.artwork_review import payment_block_reason
+
+        if qr.status not in {QuoteStatus.ACCEPTED, QuoteStatus.CLOSED}:
+            return False
+        if not qr.quotes.filter(status=QuoteOfferStatus.ACCEPTED).exists():
+            return False
+        return payment_block_reason(qr) is not None
+
     def _check_access(self):
         qr = self.get_quote_request()
         user = self.request.user
@@ -1025,7 +1036,8 @@ class QuoteRequestAttachmentViewSet(viewsets.ModelViewSet):
         if user.is_staff:
             return qr, True, True  # qr, can_write, can_read
         if is_buyer:
-            return qr, qr.status not in self._BUYER_ARTWORK_CLOSED_STATUSES, True
+            can_write = qr.status not in self._BUYER_ARTWORK_CLOSED_STATUSES or self._still_needs_artwork(qr)
+            return qr, can_write, True
         if is_seller:
             return qr, False, True
         return qr, False, False
