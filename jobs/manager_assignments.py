@@ -432,7 +432,7 @@ def _lock_job(job):
     from jobs.models import ManagedJob
 
     return (
-        ManagedJob.objects.select_for_update()
+        ManagedJob.objects.select_for_update(of=("self",))
         .select_related(
             "client",
             "client__profile",
