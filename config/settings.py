@@ -520,6 +520,20 @@ OTP_RESEND_COOLDOWN_SECONDS = int(os.environ.get("OTP_RESEND_COOLDOWN_SECONDS", 
 # Test seam only — never enable in production: echoes the OTP in the API reply.
 CLIENT_OTP_ECHO = os.environ.get("CLIENT_OTP_ECHO", "false").lower() in ("1", "true", "yes")
 
+# Spend gate for self-service phone verification
+# (POST /api/auth/phone/request-code/). Every request sends one billable SMS, so
+# this is OFF unless explicitly enabled: a deployment never starts paying for
+# verification texts by accident. While it is off the endpoints answer 503
+# `otp_paused` and nothing is created or sent; numbers are verified with
+# `manage.py verify_profile_phone` (or the UserProfile admin actions) instead.
+# Flip PHONE_OTP_ENABLED=true once the SMS budget is approved.
+PHONE_OTP_ENABLED = os.environ.get("PHONE_OTP_ENABLED", "").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
+
 DIRECT_SHOP_STANDARD_MARKUP_RATE = Decimal(_get_env("DIRECT_SHOP_STANDARD_MARKUP_RATE", default="0.20"))
 
 PASSWORD_RESET_URL = f"{FRONTEND_URL}/auth/reset-password"

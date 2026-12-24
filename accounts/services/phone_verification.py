@@ -29,6 +29,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
+from django.conf import settings
 from django.db import IntegrityError
 from django.utils import timezone
 
@@ -61,11 +62,33 @@ class PhoneMessageNotSent(PhoneVerificationError):
     code = "message_not_sent"
 
 
+class PhoneVerificationPaused(PhoneVerificationError):
+    """Self-service SMS verification is switched off (PHONE_OTP_ENABLED).
+
+    Every code costs a text message, so the flow ships disabled and is turned on
+    only when the SMS budget is approved. Nothing is created and nothing is
+    sent while it is off; staff verify numbers by hand instead.
+    """
+
+    code = "otp_paused"
+
+
 @dataclass
 class PhoneOtpRequest:
     challenge: ClientOtp
     code: str
     delivery_status: str
+
+
+def otp_enabled() -> bool:
+    """Whether the billable self-service SMS flow may run."""
+    return bool(getattr(settings, "PHONE_OTP_ENABLED", False))
+
+
+PAUSED_MESSAGE = (
+    "Phone verification by SMS is paused. Contact Printy support and we will "
+    "verify your number for you."
+)
 
 
 def mask_phone(value: str) -> str:
@@ -107,6 +130,8 @@ def request_profile_phone_otp(user) -> PhoneOtpRequest:
     :class:`PhoneMessageNotSent`, or an :mod:`clients.services.otp` error
     (``OtpThrottled`` when a code was just sent).
     """
+    if not otp_enabled():
+        raise PhoneVerificationPaused(PAUSED_MESSAGE)
     phone = account_phone_normalized(user)
     if not phone:
         raise NoPhoneOnAccount("Add a phone number to your account before requesting a code.")
@@ -152,6 +177,8 @@ def confirm_profile_phone(user, code: str) -> UserProfile:
     for data problems. Safe to call twice: the second call fails the same way a
     wrong code does once the challenge is locked, so it is not a replay window.
     """
+    if not otp_enabled():
+        raise PhoneVerificationPaused(PAUSED_MESSAGE)
     phone = account_phone_normalized(user)
     if not phone:
         raise NoPhoneOnAccount("Add a phone number to your account before verifying it.")
@@ -220,6 +247,8 @@ def staff_mark_phone_verified(user, *, verified: bool = True) -> UserProfile:
 
 __all__ = [
     "NoPhoneOnAccount",
+    "PAUSED_MESSAGE",
+    "PhoneVerificationPaused",
     "PhoneBelongsToAnotherAccount",
     "PhoneMessageNotSent",
     "PhoneOtpRequest",
@@ -227,6 +256,7 @@ __all__ = [
     "account_phone_normalized",
     "confirm_profile_phone",
     "mask_phone",
+    "otp_enabled",
     "profile_phone_status",
     "request_profile_phone_otp",
     "staff_mark_phone_verified",
