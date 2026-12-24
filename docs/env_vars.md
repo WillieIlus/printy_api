@@ -152,6 +152,7 @@ from the self-service OTP flow (`POST /api/auth/phone/request-code/` →
 | `MPESA_B2C_COMMAND_ID` | `BusinessPayment` | Daraja B2C command id. |
 | `MPESA_B2C_RESULT_URL` | `https://api.printy.ke/api/payments/mpesa/b2c/result/` | `ResultURL`; the callback secret is appended automatically. HTTPS in production. |
 | `MPESA_B2C_TIMEOUT_URL` | `https://api.printy.ke/api/payments/mpesa/b2c/timeout/` | `QueueTimeOutURL`; same rules. |
+| `PAYOUT_REQUIRE_VERIFIED_PHONE` | `false` | Whether a payout also needs `UserProfile.phone_verified_at`. **Off (default):** a manager or shop owner is paid on any valid `2547XXXXXXXX` / `2541XXXXXXXX` number saved on their profile — verified or not — so money moves without waiting for an SMS. **On:** restores the strict gate (payouts wait with `recipient_phone_unverified`). Either way an invalid or missing number blocks with `recipient_phone_invalid` / `recipient_phone_missing`, and `can_receive_payouts` is still required. |
 | `AUTO_PAYOUT_MAX_AMOUNT` | `50000` | KES per single payout; above it → `needs_review`. Must be positive. |
 | `AUTO_PAYOUT_DAILY_CAP` | `200000` | KES per Nairobi day (processing + released + needs_review). Must be positive. |
 | `AUTO_PAYOUT_MAX_ATTEMPTS` | `3` | Definite B2C rejections are retried with backoff, then `needs_review`. |

@@ -23,9 +23,16 @@ Amounts come from the stored ``QuoteFinancialSplit`` (shop_payout,
 broker_payout). They must match the job/assignment copies, be whole KES, and
 sum to no more than the split's client_total.
 
-Payees must have the ``can_receive_payouts`` capability and a verified phone
-(UserProfile.phone_verified_at + phone_normalized); otherwise the payout stays
-``pending`` with an admin-visible ``waiting_reason``.
+Payees must have the ``can_receive_payouts`` capability and a usable M-Pesa
+number (a valid 2547XXXXXXXX / 2541XXXXXXXX MSISDN saved on their profile);
+otherwise the payout stays ``pending`` with an admin-visible ``waiting_reason``.
+
+Whether that number must also be *verified* is the ``PAYOUT_REQUIRE_VERIFIED_PHONE``
+policy. It is OFF by default: money moves to the number on the profile without
+waiting for an SMS code. Turning it on restores the strict gate
+(``UserProfile.phone_verified_at``), which only makes sense once
+``PHONE_OTP_ENABLED`` is on or ops verify numbers with
+``manage.py verify_profile_phone``.
 
 Money safety:
 - Lock order is always job row, then payout row.
@@ -42,6 +49,7 @@ Money safety:
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
@@ -82,6 +90,8 @@ WAIT_JOB_NOT_COMPLETED = "job_not_completed"
 WAIT_NO_RECIPIENT = "no_recipient"
 WAIT_CANNOT_RECEIVE_PAYOUTS = "recipient_cannot_receive_payouts"
 WAIT_PHONE_UNVERIFIED = "recipient_phone_unverified"
+WAIT_PHONE_MISSING = "recipient_phone_missing"
+WAIT_PHONE_INVALID = "recipient_phone_invalid"
 # needs_review (an admin must approve before money moves)
 REVIEW_LEGACY_NO_CODE = "legacy_no_handover_code"
 REVIEW_COMPLETION_UNVERIFIED = "completion_not_verified"
@@ -104,6 +114,11 @@ WAITING_REASON_TEXT = {
     WAIT_NO_RECIPIENT: "No recipient account for this party.",
     WAIT_CANNOT_RECEIVE_PAYOUTS: "The recipient account cannot receive payouts (capability off).",
     WAIT_PHONE_UNVERIFIED: "The recipient has no verified M-Pesa phone number.",
+    WAIT_PHONE_MISSING: "The recipient has no phone number saved on their account.",
+    WAIT_PHONE_INVALID: (
+        "The recipient's saved phone number is not a usable M-Pesa number "
+        "(2547XXXXXXXX or 2541XXXXXXXX)."
+    ),
     REVIEW_LEGACY_NO_CODE: "Job completed without a handover code (dispatched before handover codes).",
     REVIEW_COMPLETION_UNVERIFIED: (
         "The job has no recorded buyer handover or dispute completion (completed before handover codes); "
@@ -199,15 +214,86 @@ def dispute_open(job: ManagedJob) -> bool:
     )
 
 
-def verified_msisdn(user) -> str:
+# --- payee phone ------------------------------------------------------------------
+
+_MSISDN_RE = re.compile(r"^254[17]\d{8}$")
+
+
+def require_verified_phone() -> bool:
+    """Whether a payout needs ``UserProfile.phone_verified_at`` (off by default)."""
+    return bool(getattr(settings, "PAYOUT_REQUIRE_VERIFIED_PHONE", False))
+
+
+def _normalise_candidate(value) -> str:
+    """Digits-only Kenyan MSISDN for a stored phone, or "" when unusable."""
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    try:
+        from payments.services import normalize_mpesa_phone
+
+        return str(normalize_mpesa_phone(raw)).lstrip("+")
+    except Exception:
+        return re.sub(r"\D", "", raw).lstrip("+")
+
+
+def stored_msisdn(user) -> str:
+    """The payee's saved number as digits, valid MSISDN or not ("" when none)."""
     if user is None:
         return ""
     from accounts.models import UserProfile
 
-    profile = UserProfile.objects.filter(user=user).only("phone_normalized", "phone_verified_at").first()
-    if profile is None or not profile.phone_verified_at or not profile.phone_normalized:
+    profile = UserProfile.objects.filter(user=user).only("phone", "phone_normalized").first()
+    if profile is None:
         return ""
-    return str(profile.phone_normalized).lstrip("+")
+    candidate = str(profile.phone_normalized or "").strip().lstrip("+")
+    if candidate:
+        return candidate
+    # Legacy row written before phone_normalized existed.
+    return _normalise_candidate(profile.phone)
+
+
+def is_valid_msisdn(value) -> bool:
+    return bool(_MSISDN_RE.match(str(value or "")))
+
+
+def phone_is_verified(user) -> bool:
+    if user is None:
+        return False
+    from accounts.models import UserProfile
+
+    return UserProfile.objects.filter(
+        user=user, phone_verified_at__isnull=False
+    ).exclude(phone_normalized="").exists()
+
+
+def phone_blocker(user) -> str:
+    """The waiting reason that stops this payee being paid by phone, or ""."""
+    candidate = stored_msisdn(user)
+    if not candidate:
+        return WAIT_PHONE_MISSING
+    if not is_valid_msisdn(candidate):
+        return WAIT_PHONE_INVALID
+    if require_verified_phone() and not phone_is_verified(user):
+        return WAIT_PHONE_UNVERIFIED
+    return ""
+
+
+def payout_msisdn(user) -> str:
+    """The number to send this payee's money to, or "" when there is none usable.
+
+    Verification is required only when ``PAYOUT_REQUIRE_VERIFIED_PHONE`` is on;
+    with the default policy the number on the profile is enough, provided it is
+    a valid M-Pesa MSISDN.
+    """
+    if phone_blocker(user):
+        return ""
+    return stored_msisdn(user)
+
+
+def verified_msisdn(user) -> str:
+    """Backwards-compatible alias for :func:`payout_msisdn`."""
+    return payout_msisdn(user)
 
 
 def can_receive_payouts(user) -> bool:
@@ -300,8 +386,10 @@ def evaluate_job(job: ManagedJob) -> JobEvaluation:
             payee.waiting_reason = WAIT_NO_RECIPIENT
         elif not can_receive_payouts(payee.recipient):
             payee.waiting_reason = WAIT_CANNOT_RECEIVE_PAYOUTS
-        elif not verified_msisdn(payee.recipient):
-            payee.waiting_reason = WAIT_PHONE_UNVERIFIED
+        else:
+            blocker = phone_blocker(payee.recipient)
+            if blocker:
+                payee.waiting_reason = blocker
         if payee.amount != payee.amount.to_integral_value():
             payee.review_reason = REVIEW_NOT_WHOLE_KES
     ev.payees = candidates
@@ -467,7 +555,12 @@ def send_payout(payout_id: int, *, now=None, client=None) -> str:
             _to_review(payout, REVIEW_DAILY_CAP, source=SOURCE_AUTO, amount=str(amount))
             payout.save()
             return "needs_review"
-        msisdn = verified_msisdn(payee.recipient)
+        msisdn = payout_msisdn(payee.recipient)
+        if not msisdn:
+            # Last line of defence before money moves: never send to "".
+            _set_waiting(payout, phone_blocker(payee.recipient) or WAIT_PHONE_MISSING)
+            payout.save()
+            return "waiting"
         payout.attempt_count += 1
         key = f"PRINTY-PO{payout.pk}-A{payout.attempt_count}"
         payout.idempotency_key = key
@@ -599,16 +692,53 @@ def candidate_job_ids(limit: int | None = None) -> list[int]:
     return list(qs[:limit] if limit else qs)
 
 
-def run_auto_payouts(*, now=None, client=None, limit: int | None = None) -> dict:
-    """One cron pass. Sends nothing unless enabled and fully configured."""
+def _dry_run_row(payout: P, *, now) -> dict:
+    """What ``send_payout`` would do with this row, without doing it."""
+    ev = evaluate_job(payout.managed_job)
+    payee = next((p for p in ev.payees if p.role == payout.recipient_role), None)
+    reason = (
+        ev.review_reason
+        or (payee.review_reason if payee else "")
+        or ev.waiting_reason
+        or (payee.waiting_reason if payee else "")
+        or ""
+    )
+    if not reason and payout.status == P.STATUS_NEEDS_REVIEW:
+        reason = payout.waiting_reason or "needs_review"
+    if not reason and payout.next_attempt_at is not None and payout.next_attempt_at > now:
+        reason = "waiting_for_retry_backoff"
+    recipient = payee.recipient if payee is not None else None
+    return {
+        "payout_id": payout.pk,
+        "job_id": payout.managed_job_id,
+        "job_reference": getattr(payout.managed_job, "managed_reference", "") or "",
+        "role": payout.recipient_role,
+        "status": payout.status,
+        "amount": str(payout.amount),
+        "msisdn": payout_msisdn(recipient) if recipient is not None else "",
+        "would_send": not reason,
+        "reason": reason,
+    }
+
+
+def run_auto_payouts(
+    *, now=None, client=None, limit: int | None = None, dry_run: bool = False
+) -> dict:
+    """One cron pass. Sends nothing unless enabled and fully configured.
+
+    ``dry_run=True`` prepares payout rows (which only refreshes their
+    ``waiting_reason``) and reports what *would* be sent, without building or
+    sending a single B2C request. Use it to prove the pipeline is wired before
+    real money moves.
+    """
     now = now or timezone.now()
     summary = {"enabled": bool(getattr(settings, "AUTO_PAYOUTS_ENABLED", False)), "sent": 0, "outcomes": {}}
-    if not summary["enabled"]:
+    if not summary["enabled"] and not dry_run:
         return summary
     errors = config_errors()
-    if errors:
+    summary["config_errors"] = errors
+    if errors and not dry_run:
         logger.error("Automatic payouts are enabled but misconfigured; nothing sent: %s", errors)
-        summary["config_errors"] = errors
         return summary
     summary["timeouts"] = sweep_result_timeouts(now=now)
     summary["cancelled"] = cancel_dead_payouts()
@@ -616,7 +746,26 @@ def run_auto_payouts(*, now=None, client=None, limit: int | None = None) -> dict
     for job_id in job_ids:
         prepare_job_payouts(job_id)
     summary["jobs_checked"] = len(job_ids)
-    due_ids = list(P.objects.filter(_due_filter(now)).order_by("id").values_list("pk", flat=True))
+    if dry_run:
+        # Every open automatic payout, payable or not, so ops can see WHY a
+        # payout is not moving (the real run only looks at rows with no reason).
+        open_rows = (
+            P.objects.filter(
+                payout_run__isnull=True,
+                status__in=[P.STATUS_PENDING, P.STATUS_FAILED, P.STATUS_NEEDS_REVIEW],
+                disbursement_mode=P.DISBURSEMENT_AUTOMATIC,
+            )
+            .select_related("managed_job")
+            .order_by("id")
+        )
+        rows = [_dry_run_row(payout, now=now) for payout in open_rows]
+        summary["dry_run"] = True
+        summary["would_send"] = sum(1 for row in rows if row["would_send"])
+        summary["rows"] = rows
+        return summary
+    due_ids = list(
+        P.objects.filter(_due_filter(now)).order_by("id").values_list("pk", flat=True)
+    )
     for payout_id in due_ids:
         outcome = send_payout(payout_id, now=now, client=client)
         summary["outcomes"][payout_id] = outcome

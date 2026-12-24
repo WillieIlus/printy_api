@@ -297,16 +297,34 @@ class CustodyTests(AdminOpsBase):
         self.assertEqual(response.json()["code"], "not_completed")
 
     def test_custody_release_blocks_ineligible_job(self):
-        # 2.2 behaviour change: unverified phone blocks custody release.
-        UserProfile.objects.filter(user=self.printer).update(phone_verified_at=None)
+        # No usable M-Pesa number blocks custody release: Daraja cannot pay "".
+        UserProfile.objects.filter(user=self.printer).update(
+            phone="", phone_normalized="", phone_verified_at=None
+        )
         response = self.admin_post(f"/api/admin/custody/{self.job.id}/release/", {})
         self.assertEqual(response.status_code, 400, response.content)
-        self.assertEqual(response.json()["code"], "recipient_phone_unverified")
+        self.assertEqual(response.json()["code"], "recipient_phone_missing")
         self.assertFalse(ManagedJobPayout.objects.filter(managed_job=self.job).exists())
         listing = self.admin_get("/api/admin/custody/")
         row = next(item for item in listing.json()["results"] if item["job_id"] == self.job.id)
         self.assertFalse(row["can_release"])
         self.assertTrue(row["release_blockers"])
+
+    def test_custody_release_pays_an_unverified_but_valid_number(self):
+        # Default policy (PAYOUT_REQUIRE_VERIFIED_PHONE off): verification is not
+        # a precondition for money moving, only a usable number is.
+        UserProfile.objects.filter(user=self.printer).update(phone_verified_at=None)
+        response = self.admin_post(f"/api/admin/custody/{self.job.id}/release/", {})
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["released"], 2)
+
+    @override_settings(PAYOUT_REQUIRE_VERIFIED_PHONE=True)
+    def test_custody_release_blocks_unverified_when_the_strict_policy_is_on(self):
+        UserProfile.objects.filter(user=self.printer).update(phone_verified_at=None)
+        response = self.admin_post(f"/api/admin/custody/{self.job.id}/release/", {})
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual(response.json()["code"], "recipient_phone_unverified")
+        self.assertFalse(ManagedJobPayout.objects.filter(managed_job=self.job).exists())
 
 
 class DisputeTests(AdminOpsBase):

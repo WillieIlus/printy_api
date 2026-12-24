@@ -388,6 +388,7 @@ class BlockedCasesPayNothingTests(AutoPayoutBase):
 
 @ON
 class PayeeChecksTests(AutoPayoutBase):
+    @override_settings(PAYOUT_REQUIRE_VERIFIED_PHONE=True)
     def test_unverified_phone_waits_with_reason_then_sends(self):
         UserProfile.objects.filter(user=self.manager).update(phone_verified_at=None)
         fake, _ = self.run_payouts()
@@ -409,6 +410,7 @@ class PayeeChecksTests(AutoPayoutBase):
         self.assertEqual(shop_row.status, P.STATUS_PENDING)
         self.assertEqual(shop_row.waiting_reason, auto_payouts.WAIT_CANNOT_RECEIVE_PAYOUTS)
 
+    @override_settings(PAYOUT_REQUIRE_VERIFIED_PHONE=True)
     def test_self_service_otp_verification_unblocks_a_real_payout(self):
         """The phone gate must open from the product, not only from test helpers.
 
@@ -441,6 +443,50 @@ class PayeeChecksTests(AutoPayoutBase):
             self.payouts()["shop"].waiting_reason, auto_payouts.WAIT_PHONE_UNVERIFIED
         )
 
+    def test_valid_unverified_number_is_paid_without_verification(self):
+        """The shipping default: money moves on the saved number, no OTP needed.
+
+        Verification is optional unless PAYOUT_REQUIRE_VERIFIED_PHONE is on, so
+        a manager and shop owner who never verified anything still get paid —
+        this is what unblocks the backlog.
+        """
+        UserProfile.objects.filter(user=self.manager).update(phone_verified_at=None)
+        UserProfile.objects.filter(user=self.printer).update(phone_verified_at=None)
+
+        fake, _ = self.run_payouts()
+
+        self.assertEqual([call["occasion"] for call in fake.calls], ["manager", "shop"])
+        self.assertEqual(
+            sorted(call["msisdn"] for call in fake.calls), ["254711000001", "254711000002"]
+        )
+        self.assertEqual(
+            {row.status for row in self.payouts().values()}, {P.STATUS_PROCESSING}
+        )
+        self.assertEqual({row.waiting_reason for row in self.payouts().values()}, {""})
+
+    def test_missing_number_waits_with_missing_reason(self):
+        UserProfile.objects.filter(user=self.manager).update(
+            phone="", phone_normalized="", phone_verified_at=None
+        )
+        fake, _ = self.run_payouts()
+        self.assertEqual([call["occasion"] for call in fake.calls], ["shop"])
+        self.assertEqual(
+            self.payouts()["manager"].waiting_reason, auto_payouts.WAIT_PHONE_MISSING
+        )
+
+    def test_invalid_number_waits_with_invalid_reason(self):
+        # A stored number that is not a Kenyan M-Pesa MSISDN must never be paid,
+        # policy or no policy: Daraja would reject it and the money would sit.
+        UserProfile.objects.filter(user=self.manager).update(
+            phone="0700", phone_normalized="0700", phone_verified_at=None
+        )
+        fake, _ = self.run_payouts()
+        self.assertEqual([call["occasion"] for call in fake.calls], ["shop"])
+        self.assertEqual(
+            self.payouts()["manager"].waiting_reason, auto_payouts.WAIT_PHONE_INVALID
+        )
+
+    @override_settings(PAYOUT_REQUIRE_VERIFIED_PHONE=True)
     def test_admin_list_shows_waiting_reason(self):
         UserProfile.objects.filter(user=self.manager).update(phone_verified_at=None)
         self.run_payouts()
@@ -448,6 +494,41 @@ class PayeeChecksTests(AutoPayoutBase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["count"], 1)
         self.assertEqual(response.json()["results"][0]["recipient_role"], "manager")
+
+
+@ON
+class DryRunTests(AutoPayoutBase):
+    """`run_auto_payouts --dry-run` must never build or send a B2C request."""
+
+    def test_dry_run_reports_would_send_and_sends_nothing(self):
+        fake = FakeB2C()
+        summary = auto_payouts.run_auto_payouts(client=fake, dry_run=True)
+
+        self.assertEqual(fake.calls, [])
+        self.assertTrue(summary["dry_run"])
+        self.assertEqual(summary["would_send"], 2)
+        self.assertEqual({row["msisdn"] for row in summary["rows"]}, {"254711000001", "254711000002"})
+        self.assertEqual({row["reason"] for row in summary["rows"]}, {""})
+        # Rows are prepared but untouched: still pending, nothing in flight.
+        self.assertEqual(
+            {row.status for row in self.payouts().values()}, {P.STATUS_PENDING}
+        )
+
+    def test_dry_run_explains_a_blocked_row(self):
+        UserProfile.objects.filter(user=self.manager).update(
+            phone="", phone_normalized="", phone_verified_at=None
+        )
+        summary = auto_payouts.run_auto_payouts(client=FakeB2C(), dry_run=True)
+        manager = next(row for row in summary["rows"] if row["role"] == "manager")
+        self.assertFalse(manager["would_send"])
+        self.assertEqual(manager["reason"], auto_payouts.WAIT_PHONE_MISSING)
+        self.assertEqual(summary["would_send"], 1)
+
+    def test_dry_run_works_while_the_switch_is_off(self):
+        with override_settings(AUTO_PAYOUTS_ENABLED=False):
+            summary = auto_payouts.run_auto_payouts(client=FakeB2C(), dry_run=True)
+        self.assertFalse(summary["enabled"])
+        self.assertIn("rows", summary)
 
 
 @ON
@@ -735,6 +816,7 @@ class ManualPathSharesTheStateMachineTests(AutoPayoutBase):
         with self.assertRaises(ValidationError):
             release_managed_job_payouts(managed_job=self.job, released_by=self.admin)
 
+    @override_settings(PAYOUT_REQUIRE_VERIFIED_PHONE=True)
     def test_manual_release_of_pending_auto_row_reuses_the_row_and_logs(self):
         UserProfile.objects.filter(user=self.manager).update(phone_verified_at=None)
         UserProfile.objects.filter(user=self.printer).update(phone_verified_at=None)
