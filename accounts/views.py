@@ -294,12 +294,29 @@ class PhoneVerificationRequestView(APIView):
                 },
                 status=status.HTTP_200_OK,
             )
+        if not service.otp_enabled():
+            # PHONE_OTP_ENABLED is off: every code would be a billable SMS, so
+            # the flow ships paused. Nothing is created, nothing is sent.
+            return Response(
+                {
+                    "detail": service.PAUSED_MESSAGE,
+                    "code": service.PhoneVerificationPaused.code,
+                    "otp_paused": True,
+                    "phone_masked": status_info["masked"],
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
 
         try:
             outcome = service.request_profile_phone_otp(request.user)
         except service.PhoneBelongsToAnotherAccount as exc:
             return Response(
                 {"detail": str(exc), "code": exc.code}, status=status.HTTP_409_CONFLICT
+            )
+        except service.PhoneVerificationPaused as exc:
+            return Response(
+                {"detail": str(exc), "code": exc.code, "otp_paused": True},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
         except service.PhoneMessageNotSent as exc:
             return Response(
@@ -339,8 +356,19 @@ class PhoneVerificationVerifyView(APIView):
     throttle_scope = "auth_phone_otp_verify"
 
     def post(self, request):
-        from accounts.services import phone_verification as service
         from clients.services.otp import OtpError, OtpExpired, OtpInvalid, OtpLocked
+
+        from accounts.services import phone_verification as service
+
+        if not service.otp_enabled():
+            return Response(
+                {
+                    "detail": service.PAUSED_MESSAGE,
+                    "code": service.PhoneVerificationPaused.code,
+                    "otp_paused": True,
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
 
         code = str(request.data.get("code") or "").strip()
         if not code:
@@ -351,6 +379,11 @@ class PhoneVerificationVerifyView(APIView):
 
         try:
             profile = service.confirm_profile_phone(request.user, code)
+        except service.PhoneVerificationPaused as exc:
+            return Response(
+                {"detail": str(exc), "code": exc.code, "otp_paused": True},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         except service.NoPhoneOnAccount as exc:
             return Response(
                 {"detail": str(exc), "code": exc.code}, status=status.HTTP_400_BAD_REQUEST

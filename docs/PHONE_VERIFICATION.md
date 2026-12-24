@@ -15,6 +15,36 @@ either is missing, the payout stays `pending` with
 `GET /api/admin/payouts/?waiting_reason=recipient_phone_unverified` and in the
 admin money summary for the job. Nothing is sent to Daraja.
 
+## Shipping state: the SMS flow is paused by default
+
+Each verification code is a **billable** Africa's Talking message, so the
+self-service flow ships **off**: `PHONE_OTP_ENABLED` is unset/false unless you
+explicitly set it to `true`.
+
+While it is paused:
+
+- `POST /api/auth/phone/request-code/` and `/api/auth/phone/verify/` answer
+  `503 {"code": "otp_paused"}` — no OTP row is created, no SMS is sent, nothing
+  is billed;
+- an account that is already verified still gets the truthful
+  `200 {"already_verified": true}`, and an account with no number still gets
+  `400 no_phone`;
+- numbers are verified by staff only:
+  `python manage.py verify_profile_phone --email …` or the UserProfile admin
+  actions (see the runbook below) — neither sends a message.
+
+Turn it on when the SMS budget is approved:
+
+```bash
+# in .env, then restart gunicorn
+PHONE_OTP_ENABLED=true
+```
+
+Pausing this flow does **not** stop the two older SMS paths — a manager sharing
+a client link, and the client-link OTP on `/api/client-links/…/otp/` — from
+sending. Those are governed by `MESSAGE_PROVIDER` alone: `stub` sends nothing
+and fails closed in production, `africastalking` bills per message.
+
 ## Prerequisite: a real SMS provider
 
 Codes are delivered through `clients.services.messaging`, i.e. `MESSAGE_PROVIDER`
@@ -44,6 +74,7 @@ about the new one. Re-saving the same number keeps it.
 
 ```http
 POST /api/auth/phone/request-code/          (authenticated, no body)
+503 {"code": "otp_paused"}        # PHONE_OTP_ENABLED is off (the default)
 200 {"detail": "We sent a verification code to your phone.",
      "code": "otp_sent", "phone_masked": "25471***78",
      "expires_at": "…", "resend_cooldown_seconds": 60}

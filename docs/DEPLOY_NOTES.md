@@ -170,9 +170,11 @@ Follow `docs/DARAJA_PRODUCTION_CHECKLIST.md`, in particular:
    leaves it empty. They use
    `POST /api/auth/phone/request-code/` → `POST /api/auth/phone/verify/`;
    ops can override with `manage.py verify_profile_phone` after a call-back.
-   See `docs/PHONE_VERIFICATION.md`. This needs a live `MESSAGE_PROVIDER`
-   (Africa's Talking); with the stub in production `check --deploy` warns with
-   `printy.W904` and every OTP answers 503.
+   See `docs/PHONE_VERIFICATION.md`. The SMS flow itself ships **paused**
+   (`PHONE_OTP_ENABLED` unset/false, `503 otp_paused`, nothing billed); set it
+   to `true` only when the SMS budget is approved. Running it also needs a live
+   `MESSAGE_PROVIDER` (Africa's Talking); with the stub in production
+   `check --deploy` warns with `printy.W904` and every OTP answers 503.
 
 ## 7. Rotating `MPESA_CALLBACK_SECRET`
 

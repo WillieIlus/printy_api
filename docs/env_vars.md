@@ -162,6 +162,7 @@ from the self-service OTP flow (`POST /api/auth/phone/request-code/` →
 
 | Variable | Example | Notes |
 | --- | --- | --- |
+| `PHONE_OTP_ENABLED` | `false` | Spend gate for the self-service verification SMS. **Off by default**: every code is a billable Africa's Talking message, so while it is off `POST /api/auth/phone/request-code/` answers `503 otp_paused`, creates no challenge and sends nothing (numbers are verified with `manage.py verify_profile_phone` or the UserProfile admin actions, which cost nothing). Turn it on once the SMS budget is approved. It does **not** affect the existing client-link OTP or manager share-link messages. |
 | `THROTTLE_RATE_AUTH_PHONE_OTP_REQUEST` | `5/hour` | Per-IP cap on `POST /api/auth/phone/request-code/` (one SMS each). The number itself is also limited by `OTP_RESEND_COOLDOWN_SECONDS`. |
 | `THROTTLE_RATE_AUTH_PHONE_OTP_VERIFY` | `20/hour` | Per-IP cap on `POST /api/auth/phone/verify/`. The code locks after `OTP_MAX_ATTEMPTS`. |
 

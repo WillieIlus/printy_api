@@ -381,7 +381,9 @@ every item below is ticked. Code: `jobs/auto_payouts.py`, `jobs/payout_state.py`
    staff override (`manage.py verify_profile_phone`, UserProfile admin actions).
    Every other phone write — sign-up, `PATCH /api/auth/me/`, the manager form,
    the M-Pesa "save number" helper — stores the number **unverified**, and
-   changing the number clears an existing stamp. See
+   changing the number clears an existing stamp. The SMS flow is paused by
+   default (`PHONE_OTP_ENABLED`); until it is enabled, verify numbers with
+   `manage.py verify_profile_phone` before turning payouts on. See
    `docs/PHONE_VERIFICATION.md`.
 7. The payout is under `AUTO_PAYOUT_MAX_AMOUNT` and today's total (Nairobi
    day: processing + released + needs_review) stays under
