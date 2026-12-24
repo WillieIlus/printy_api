@@ -129,6 +129,47 @@ Recommended production security flags:
 | `MPESA_RECOVERY_MAX_AGE_HOURS` | `24` (default) | Prompts older than this are no longer queried by the recovery run. **If missing**, 24. A whole number ≥ 1, otherwise startup fails. |
 | `MPESA_TRUSTED_PROXIES` | `127.0.0.1,::1` (default) | Reverse proxies whose `X-Forwarded-For` is trusted when resolving the callback source IP. The source IP is `REMOTE_ADDR` unless that peer is a trusted proxy; only then is `X-Forwarded-For` read right-to-left, skipping trusted hops. A raw `X-Forwarded-For` from any other peer is ignored, so it cannot be spoofed to pass the allowlist. Add your load balancer's address if nginx is not on the same host. |
 
+## Automatic payouts (Daraja B2C)
+
+Off by default. With `AUTO_PAYOUTS_ENABLED` unset, no B2C request is ever
+built: completed jobs keep their payouts `pending` and ops release them by hand
+from the admin desk. The runner is a cron job (`python manage.py
+run_auto_payouts`, see `scripts/printy.cron`) — the switch alone sends nothing.
+
+A payout is only sent to a manager or shop owner who has **both** a saved
+normalised phone and `UserProfile.phone_verified_at` set. Verification comes
+from the self-service OTP flow (`POST /api/auth/phone/request-code/` →
+`POST /api/auth/phone/verify/`) or a staff override
+(`manage.py verify_profile_phone`, admin actions). See
+`docs/PHONE_VERIFICATION.md`.
+
+| Variable | Example | Notes |
+| --- | --- | --- |
+| `AUTO_PAYOUTS_ENABLED` | `false` | Kill switch. In production the app refuses to boot with it on and any required B2C value missing, placeholder-looking, non-HTTPS or too short (fail closed). |
+| `MPESA_B2C_SHORTCODE` | `replace-with-b2c-shortcode` | B2C shortcode (PartyA). Required when on. |
+| `MPESA_B2C_INITIATOR_NAME` | `replace-with-b2c-initiator` | Falls back to `MPESA_INITIATOR_NAME`. |
+| `MPESA_B2C_SECURITY_CREDENTIAL` | `replace-with-b2c-security-credential` | Initiator password encrypted with the Safaricom certificate. Falls back to `MPESA_SECURITY_CREDENTIAL`. |
+| `MPESA_B2C_COMMAND_ID` | `BusinessPayment` | Daraja B2C command id. |
+| `MPESA_B2C_RESULT_URL` | `https://api.printy.ke/api/payments/mpesa/b2c/result/` | `ResultURL`; the callback secret is appended automatically. HTTPS in production. |
+| `MPESA_B2C_TIMEOUT_URL` | `https://api.printy.ke/api/payments/mpesa/b2c/timeout/` | `QueueTimeOutURL`; same rules. |
+| `AUTO_PAYOUT_MAX_AMOUNT` | `50000` | KES per single payout; above it → `needs_review`. Must be positive. |
+| `AUTO_PAYOUT_DAILY_CAP` | `200000` | KES per Nairobi day (processing + released + needs_review). Must be positive. |
+| `AUTO_PAYOUT_MAX_ATTEMPTS` | `3` | Definite B2C rejections are retried with backoff, then `needs_review`. |
+| `AUTO_PAYOUT_RETRY_BASE_SECONDS` | `300` | Backoff = base × 2^(attempt−1). |
+| `AUTO_PAYOUT_RESULT_TIMEOUT_MINUTES` | `60` | No result callback by then → `needs_review`. |
+
+## Account phone verification
+
+| Variable | Example | Notes |
+| --- | --- | --- |
+| `THROTTLE_RATE_AUTH_PHONE_OTP_REQUEST` | `5/hour` | Per-IP cap on `POST /api/auth/phone/request-code/` (one SMS each). The number itself is also limited by `OTP_RESEND_COOLDOWN_SECONDS`. |
+| `THROTTLE_RATE_AUTH_PHONE_OTP_VERIFY` | `20/hour` | Per-IP cap on `POST /api/auth/phone/verify/`. The code locks after `OTP_MAX_ATTEMPTS`. |
+
+Both endpoints reuse `OTP_LENGTH`, `OTP_TTL_MINUTES`, `OTP_MAX_ATTEMPTS` and
+`OTP_RESEND_COOLDOWN_SECONDS`, and deliver through the configured
+`MESSAGE_PROVIDER` (Africa's Talking, or the stub which fails closed outside
+dev/test).
+
 Production safety behavior already enforced in code:
 - `SECRET_KEY` cannot stay as a placeholder when `DEBUG=False`
 - `ALLOWED_HOSTS` must be set explicitly, contain no wildcard, and include

@@ -261,11 +261,16 @@ def send_client_message(
     quote_request=None,
     client=None,
     redact=(),
+    respect_opt_out: bool = True,
 ) -> MessageDelivery:
     """Deliver (or skip) one client message and log the attempt.
 
     Opt-out is honoured before any provider call. Strings in ``redact`` (an
     OTP code) are masked in the stored body and in any error text.
+
+    ``respect_opt_out=False`` is for messages the account holder asks for
+    themselves (verifying their own phone number). A manager opt-out must never
+    stop a person from verifying the number they own.
     """
     try:
         normalized = normalize_client_phone(recipient)
@@ -282,7 +287,7 @@ def send_client_message(
     )
     provider_body = build_client_message_body(message, manager_name=manager_name)
 
-    if normalized and ClientContactPreference.objects.filter(
+    if respect_opt_out and normalized and ClientContactPreference.objects.filter(
         phone_normalized=normalized, opted_out=True
     ).exists():
         delivery.status = MessageDelivery.Status.SKIPPED_OPT_OUT

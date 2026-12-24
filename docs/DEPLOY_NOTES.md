@@ -150,11 +150,29 @@ Follow `docs/DARAJA_PRODUCTION_CHECKLIST.md`, in particular:
    - the access log shows the masked path.
 3. **Run the go-live reconciliation:** compare Printy's paid payments with
    the Daraja statement daily for the first two weeks.
-4. **Schedule lost-confirmation recovery (audit #1c, Prompt 7):** add a
-   cron entry that runs `python manage.py mpesa_recover_payments` every
-   5 minutes (see the checklist section "Recovering a canonical payment
-   whose callback was lost"). It needs no new variables; the optional
-   `MPESA_RECOVERY_*` rate limits are in `docs/env_vars.md`.
+4. **Install the scheduled jobs:** `scripts/install_cron.sh` (or
+   `PRINTY_INSTALL_CRON=1 scripts/deploy.sh`) writes one marked block into the
+   app user's crontab with two entries:
+   - `python manage.py mpesa_recover_payments` every 5 minutes — lost-callback
+     recovery (audit #1c, Prompt 7);
+   - `python manage.py run_auto_payouts` every 5 minutes — automatic payouts.
+
+   Both are safe no-ops until configured: with `AUTO_PAYOUTS_ENABLED` off the
+   payout runner only refreshes payout rows and their `waiting_reason`, and
+   sends nothing. Re-running the installer is idempotent and keeps every
+   hand-written crontab entry. The optional `MPESA_RECOVERY_*`,
+   `AUTO_PAYOUT_*` and `MPESA_B2C_*` variables are in `docs/env_vars.md`;
+   `scripts/printy.cron` is the template.
+
+5. **Tell managers and printers how to verify their phone number** before you
+   turn automatic payouts on. A payout is only sent to an account whose
+   `UserProfile.phone_verified_at` is set, and every self-service phone write
+   leaves it empty. They use
+   `POST /api/auth/phone/request-code/` → `POST /api/auth/phone/verify/`;
+   ops can override with `manage.py verify_profile_phone` after a call-back.
+   See `docs/PHONE_VERIFICATION.md`. This needs a live `MESSAGE_PROVIDER`
+   (Africa's Talking); with the stub in production `check --deploy` warns with
+   `printy.W904` and every OTP answers 503.
 
 ## 7. Rotating `MPESA_CALLBACK_SECRET`
 

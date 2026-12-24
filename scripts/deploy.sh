@@ -18,6 +18,9 @@
 #   PRINTY_RELOAD_NGINX 1 to also reload nginx      (default: skip; see note below)
 #   PRINTY_MIGRATE_PLAN 1 to stop after listing pending migrations, changing nothing
 #   PRINTY_SKIP_PIP     1 to skip dependency install (offline / fast redeploys)
+#   PRINTY_INSTALL_CRON 1 to (re)install the scheduled jobs from scripts/printy.cron
+#                       (lost-callback recovery + automatic payouts). Default: skip
+#                       and print a hint, so a deploy never quietly changes cron.
 #   PRINTY_DEPLOY_LOG   log file                    (default: <app dir>/deploy.log)
 
 set -Eeuo pipefail
@@ -28,6 +31,7 @@ HEALTH_URL="${PRINTY_HEALTH_URL:-https://api.printy.ke/api/public/products/}"
 RELOAD_NGINX="${PRINTY_RELOAD_NGINX:-0}"
 MIGRATE_PLAN="${PRINTY_MIGRATE_PLAN:-0}"
 SKIP_PIP="${PRINTY_SKIP_PIP:-0}"
+INSTALL_CRON="${PRINTY_INSTALL_CRON:-0}"
 GUNICORN_UNIT="${PRINTY_GUNICORN_UNIT:-gunicorn}"
 STARTED_AT="$(date +%s)"
 STEP="startup"
@@ -175,6 +179,19 @@ step "Django Sites framework"
 
 step "Collecting static files"
 "$PY" manage.py collectstatic --noinput
+
+# -------------------------------------------------------------- scheduled jobs --
+
+# Lost-callback recovery and automatic payouts only run from cron; a deploy that
+# ships the code but not the schedule leaves payouts unsent. Installing cron is
+# opt-in because it writes outside the checkout.
+if [ "$INSTALL_CRON" = "1" ]; then
+  step "Installing scheduled jobs (scripts/printy.cron)"
+  PRINTY_APP_DIR="$APP_DIR" PRINTY_PYTHON="$APP_DIR/env/bin/python" "$APP_DIR/scripts/install_cron.sh"
+else
+  info "scheduled jobs not touched (set PRINTY_INSTALL_CRON=1 to install them):"
+  info "    scripts/install_cron.sh   # mpesa_recover_payments + run_auto_payouts every 5 min"
+fi
 
 # One-time setup NOT done here, by design: create_printy_manager_user and
 # create_printy_house_broker_user, then pin PRINTY_MANAGER_USER_ID /

@@ -1,4 +1,4 @@
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.models import Group
 from django.contrib.sites.models import Site
@@ -170,7 +170,12 @@ class UserProfileAdmin(admin.ModelAdmin):
         "phone_normalized",
         "phone_verified_at",
     ]
-    actions = ["activate_broker_profiles", "deactivate_broker_profiles"]
+    actions = [
+        "activate_broker_profiles",
+        "deactivate_broker_profiles",
+        "mark_phone_verified",
+        "clear_phone_verification",
+    ]
     fieldsets = (
         (
             "Account and contact",
@@ -259,6 +264,63 @@ class UserProfileAdmin(admin.ModelAdmin):
     @admin.action(description="Deactivate selected broker/partner profiles")
     def deactivate_broker_profiles(self, request, queryset):
         queryset.update(broker_profile_active=False)
+
+    # `phone_verified_at` is read-only in this form, and every self-service
+    # write resets it, so staff need an explicit override for people who verify
+    # their M-Pesa number over a phone call. Without it, automatic payouts for
+    # that account stay pending with `recipient_phone_unverified` forever.
+    @admin.action(
+        description="Phone: mark selected numbers as verified (staff override after a call-back)"
+    )
+    def mark_phone_verified(self, request, queryset):
+        from accounts.services import phone_verification as service
+
+        verified = no_phone = conflict = 0
+        for profile in queryset.select_related("user"):
+            try:
+                service.staff_mark_phone_verified(profile.user, verified=True)
+                verified += 1
+            except service.NoPhoneOnAccount:
+                no_phone += 1
+            except service.PhoneBelongsToAnotherAccount as exc:
+                conflict += 1
+                self.message_user(
+                    request, f"{profile.user}: {exc}", level=messages.ERROR
+                )
+        if verified:
+            self.message_user(
+                request, f"{verified} phone number(s) marked verified.", level=messages.SUCCESS
+            )
+        if no_phone:
+            self.message_user(
+                request, f"{no_phone} profile(s) skipped: no phone number saved.", level=messages.WARNING
+            )
+        if conflict:
+            self.message_user(
+                request,
+                f"{conflict} profile(s) skipped: the number is verified on another account.",
+                level=messages.WARNING,
+            )
+
+    @admin.action(description="Phone: clear verification on selected numbers")
+    def clear_phone_verification(self, request, queryset):
+        from accounts.services import phone_verification as service
+
+        cleared = no_phone = 0
+        for profile in queryset.select_related("user"):
+            try:
+                service.staff_mark_phone_verified(profile.user, verified=False)
+                cleared += 1
+            except service.NoPhoneOnAccount:
+                no_phone += 1
+        if cleared:
+            self.message_user(
+                request, f"Verification cleared on {cleared} phone number(s).", level=messages.SUCCESS
+            )
+        if no_phone:
+            self.message_user(
+                request, f"{no_phone} profile(s) skipped: no phone number saved.", level=messages.WARNING
+            )
 
 
 @admin.register(ManagerLock)

@@ -1,0 +1,157 @@
+# Account phone verification (and why payouts depend on it)
+
+Automatic Daraja B2C payouts will not send a manager or shop owner their money
+unless their account carries **both** a normalised phone number and a
+verification stamp:
+
+```python
+UserProfile.phone_normalized   # 2547XXXXXXXX
+UserProfile.phone_verified_at  # set only when the number was proven
+```
+
+`jobs/auto_payouts.py` reads exactly those two fields (`verified_msisdn()`). When
+either is missing, the payout stays `pending` with
+`waiting_reason = "recipient_phone_unverified"`, visible in
+`GET /api/admin/payouts/?waiting_reason=recipient_phone_unverified` and in the
+admin money summary for the job. Nothing is sent to Daraja.
+
+## Prerequisite: a real SMS provider
+
+Codes are delivered through `clients.services.messaging`, i.e. `MESSAGE_PROVIDER`
+(`africastalking`, or `stub`). In production the stub **never sends**: the OTP
+request answers `503 message_not_sent`, and the same is already true of every
+client-link OTP. `manage.py check --deploy` warns with `printy.W904` when
+`DEBUG=False` and the provider is not `africastalking`.
+
+Until the SMS account is live, verify numbers with the staff override below —
+otherwise self-registered managers and printers can never reach a payout.
+
+## The three ways a number gets verified
+
+| Path | Who | Proves ownership? |
+| --- | --- | --- |
+| `POST /api/auth/phone/request-code/` → `POST /api/auth/phone/verify/` | The account holder | **Yes** — a one-time code goes to the number itself |
+| Admin action *Phone: mark selected numbers as verified* / `manage.py verify_profile_phone` | Printy staff, after a call-back or a receipt in the person's name | No — a deliberate human override, logged |
+| Claiming a manager-created client invite (`claim_client_invite`) | Clients onboarded by a manager | No — the manager typed the number; this pre-dates the OTP flow |
+
+Every other write of `UserProfile.phone` — sign-up, `PATCH /api/auth/me/`, the
+manager profile form, the M-Pesa "save this number" helper, and the Django admin
+phone field — stores the number **unverified**. Changing to a different number
+always clears an existing stamp: proof of owning the old number says nothing
+about the new one. Re-saving the same number keeps it.
+
+## Self-service flow
+
+```http
+POST /api/auth/phone/request-code/          (authenticated, no body)
+200 {"detail": "We sent a verification code to your phone.",
+     "code": "otp_sent", "phone_masked": "25471***78",
+     "expires_at": "…", "resend_cooldown_seconds": 60}
+200 {"code": "already_verified", "already_verified": true, …}   # no SMS sent
+400 {"code": "no_phone"}          # add a phone first
+409 {"code": "phone_in_use"}      # verified on another Printy account
+429 {"code": "otp_throttled"}     # inside OTP_RESEND_COOLDOWN_SECONDS
+503 {"code": "message_not_sent"}  # SMS provider down; nothing was sent
+```
+
+```http
+POST /api/auth/phone/verify/   {"code": "123456"}
+200 {"detail": "Phone verified.", "code": "phone_verified",
+     "is_phone_verified": true, "phone_masked": "25471***78"}
+400 {"code": "otp_invalid" | "otp_expired" | "no_phone"}
+409 {"code": "phone_in_use"}
+429 {"code": "otp_locked"}        # too many attempts; request a new code
+```
+
+Behaviour worth knowing:
+
+- The number is always taken from the profile. A caller cannot ask Printy to
+  send codes to arbitrary numbers.
+- Codes are stored hashed (Django password hashers), expire after
+  `OTP_TTL_MINUTES` (default 10), lock after `OTP_MAX_ATTEMPTS` (default 5), and
+  resends are throttled by `OTP_RESEND_COOLDOWN_SECONDS` (default 60) plus the
+  per-IP `auth_phone_otp_request` scope (5/hour).
+- Challenges carry their own purpose (`profile_phone`), so an OTP requested to
+  act on a quote link can never verify an account phone, and vice versa.
+- Delivery goes through the configured `MESSAGE_PROVIDER` (Africa's Talking).
+  A failed send returns 503 and **never** stamps the number. A manager-message
+  opt-out does not block someone verifying their own line.
+- `CLIENT_OTP_ECHO=true` (local/test only) adds `code_debug` to the response so
+  a developer can finish the flow without a real SMS. Never enable it in
+  production.
+
+## Staff override (ops runbook)
+
+When a manager or printer verifies their number over a call, or the payout must
+go out before they can complete the OTP:
+
+```bash
+cd ~/apps/printy_api && source env/bin/activate
+
+# see what would change
+python manage.py verify_profile_phone --email shop@example.com --dry-run
+
+# verify (or --clear to remove verification)
+python manage.py verify_profile_phone --email shop@example.com
+python manage.py verify_profile_phone --phone 0712345678
+python manage.py verify_profile_phone --user-id 42 --clear
+```
+
+The same override exists in Django admin → *User profiles* → select rows →
+*Phone: mark selected numbers as verified* / *Phone: clear verification*. Both
+refuse a number that is already verified on a different account (the database
+enforces `accounts_profile_verified_phone_unique`), and both are logged.
+
+## Diagnosing stuck payouts
+
+```bash
+python manage.py shell -c "
+from django.db.models import Count
+from jobs.models import ManagedJobPayout as P
+print(list(P.objects.values('status','waiting_reason').annotate(n=Count('id')).order_by('-n')))
+"
+```
+
+- `recipient_phone_unverified` → the recipient's number is stored but not
+  verified: they should use the OTP flow, or ops uses the override above.
+- `payment_not_verified`, `lateness_hold`, `dispute_open`, `job_not_completed`
+  → the job itself is not payable yet; nothing to do with the phone.
+- `recipient_cannot_receive_payouts` → capability off (role/`capability_overrides`).
+- `needs_review` reasons → see `docs/DARAJA_PRODUCTION_CHECKLIST.md`.
+
+## "This phone number is already verified on another Printy account"
+
+The database allows a number to be verified on **one** account only
+(`accounts_profile_verified_phone_unique`), and both the OTP flow and the staff
+override honour it. The usual cause is a manager who typed a shop owner's or
+relative's number into a client invite: claiming that invite stamped the number
+verified on the client account (the invite path proves nothing about ownership).
+
+Fix it in this order:
+
+```bash
+# 1. find the account that owns the number
+python manage.py shell -c "
+from accounts.models import UserProfile
+for p in UserProfile.objects.filter(phone_normalized='254712345678'):
+    print(p.user_id, p.user.email, p.user.role, p.phone_verified_at)
+"
+
+# 2. clear the wrong stamp (the number itself stays on that profile)
+python manage.py verify_profile_phone --user-id <client-id> --clear
+
+# 3. verify the account that should own it
+python manage.py verify_profile_phone --user-id <shop-owner-id>
+```
+
+Deleting the phone from the wrong profile works too, but clearing verification
+is enough and keeps the client's contact details intact.
+
+## Related
+
+- `docs/DARAJA_PRODUCTION_CHECKLIST.md` — full payout eligibility, B2C settings,
+  cron scheduling, go-live checks.
+- `docs/env_vars.md` — every `AUTO_PAYOUT_*`, `MPESA_B2C_*` and OTP throttle
+  variable.
+- `scripts/printy.cron` / `scripts/install_cron.sh` — the `run_auto_payouts`
+  schedule (and `mpesa_recover_payments`).
