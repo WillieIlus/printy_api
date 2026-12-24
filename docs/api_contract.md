@@ -20,6 +20,8 @@ Key endpoints and request/response examples. Public API origin: `https://api.pri
 | GET | `/api/auth/me/` | Bearer | Current user |
 | POST | `/api/auth/register/` | No | Register new user |
 | POST | `/api/auth/social/google/` | No | Google ID-token login |
+| POST | `/api/auth/phone/request-code/` | Bearer | Send an OTP to the account's own phone |
+| POST | `/api/auth/phone/verify/` | Bearer | Verify the OTP (sets `phone_verified_at`, which payouts require) |
 
 ### Account security rules (audit #3 / #4)
 

@@ -211,6 +211,16 @@ REST_FRAMEWORK = {
         "auth_email_resend": os.environ.get("THROTTLE_RATE_AUTH_EMAIL_RESEND", "5/hour"),
         "auth_google_login": os.environ.get("THROTTLE_RATE_AUTH_GOOGLE_LOGIN", "20/min"),
         "auth_invite_claim": os.environ.get("THROTTLE_RATE_AUTH_INVITE_CLAIM", "10/hour"),
+        # Self-service phone verification (sets UserProfile.phone_verified_at,
+        # which automatic payouts require). Requesting costs one SMS, so it is
+        # capped harder than verifying; both are inside the OTP service's own
+        # resend cooldown and attempt limit as well.
+        "auth_phone_otp_request": os.environ.get(
+            "THROTTLE_RATE_AUTH_PHONE_OTP_REQUEST", "5/hour"
+        ),
+        "auth_phone_otp_verify": os.environ.get(
+            "THROTTLE_RATE_AUTH_PHONE_OTP_VERIFY", "20/hour"
+        ),
         # Audit #9: signed-out calculator artwork uploads (up to 50MB each).
         "guest_artwork_upload": os.environ.get("THROTTLE_RATE_GUEST_ARTWORK_UPLOAD", "30/hour"),
         # Manager assignment switching / auto-choice endpoints.
@@ -1216,6 +1226,45 @@ def _evaluate_shared_cache(*, required, caches, num_proxies=None):
             )
         )
     return messages
+
+
+def _evaluate_messaging_provider(*, provider, debug):
+    """Pure evaluation of the outbound SMS provider (unit-testable).
+
+    printy.W904: production is running the logging stub. Nothing is sent, so
+    phone verification (``POST /api/auth/phone/request-code/``) and every
+    client-link OTP answer 503 -- and a phone that is never verified keeps that
+    account's automatic payouts pending. Not an Error: a deployment may
+    legitimately predate the SMS account.
+    """
+    from django.core.checks import Warning
+
+    name = str(provider or "").strip().lower() or "stub"
+    if debug or name == "africastalking":
+        return []
+    return [
+        Warning(
+            f"MESSAGE_PROVIDER is {name!r}: no SMS is delivered, so phone "
+            "verification and client-link OTP codes cannot reach anyone.",
+            hint=(
+                "Set MESSAGE_PROVIDER=africastalking with live Africa's Talking "
+                "credentials and a registered sender ID. Until then, verify "
+                "numbers with `manage.py verify_profile_phone` before enabling "
+                "automatic payouts."
+            ),
+            id="printy.W904",
+        )
+    ]
+
+
+@_django_checks.register(_django_checks.Tags.compatibility)
+def check_messaging_provider(app_configs=None, **kwargs):
+    from django.conf import settings as _running_settings
+
+    return _evaluate_messaging_provider(
+        provider=getattr(_running_settings, "MESSAGE_PROVIDER", "stub"),
+        debug=bool(getattr(_running_settings, "DEBUG", False)),
+    )
 
 
 @_django_checks.register(_django_checks.Tags.security)

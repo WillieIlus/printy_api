@@ -257,6 +257,137 @@ def _mask_phone(phone: str) -> str:
     return f"{digits[:5]}***{digits[-2:]}"
 
 
+class PhoneVerificationRequestView(APIView):
+    """POST /api/auth/phone/request-code/ -- send a code to the account's number.
+
+    This is the only self-service path that can lead to
+    ``UserProfile.phone_verified_at`` being set, which payouts require. The
+    number itself always comes from the profile: a caller cannot use this to
+    spray codes at arbitrary numbers.
+    """
+
+    permission_classes = [IsAuthenticated]
+    throttle_classes = AUTH_THROTTLE_CLASSES
+    throttle_scope = "auth_phone_otp_request"
+
+    def post(self, request):
+        from accounts.services import phone_verification as service
+        from clients.services.otp import OtpError, OtpThrottled
+
+        status_info = service.profile_phone_status(request.user)
+        if not status_info["normalized"]:
+            return Response(
+                {
+                    "detail": "Add a phone number to your account before requesting a code.",
+                    "code": service.NoPhoneOnAccount.code,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if status_info["verified"]:
+            # Idempotent: the app may ask on every load. No SMS is sent.
+            return Response(
+                {
+                    "detail": "This phone number is already verified.",
+                    "code": "already_verified",
+                    "already_verified": True,
+                    "phone_masked": status_info["masked"],
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        try:
+            outcome = service.request_profile_phone_otp(request.user)
+        except service.PhoneBelongsToAnotherAccount as exc:
+            return Response(
+                {"detail": str(exc), "code": exc.code}, status=status.HTTP_409_CONFLICT
+            )
+        except service.PhoneMessageNotSent as exc:
+            return Response(
+                {"detail": str(exc), "code": exc.code},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        except OtpThrottled as exc:
+            return Response(
+                {"detail": str(exc), "code": "otp_throttled"},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+        except OtpError as exc:
+            return Response(
+                {"detail": str(exc), "code": "otp_error"}, status=status.HTTP_400_BAD_REQUEST
+            )
+
+        body = {
+            "detail": "We sent a verification code to your phone.",
+            "code": "otp_sent",
+            "phone_masked": status_info["masked"],
+            "expires_at": outcome.challenge.expires_at.isoformat(),
+            "resend_cooldown_seconds": int(
+                getattr(django_settings, "OTP_RESEND_COOLDOWN_SECONDS", 60)
+            ),
+        }
+        # Test seam only: the plaintext code is never echoed in production.
+        if getattr(django_settings, "CLIENT_OTP_ECHO", False):
+            body["code_debug"] = outcome.code
+        return Response(body, status=status.HTTP_200_OK)
+
+
+class PhoneVerificationVerifyView(APIView):
+    """POST /api/auth/phone/verify/ -- confirm the code and verify the number."""
+
+    permission_classes = [IsAuthenticated]
+    throttle_classes = AUTH_THROTTLE_CLASSES
+    throttle_scope = "auth_phone_otp_verify"
+
+    def post(self, request):
+        from accounts.services import phone_verification as service
+        from clients.services.otp import OtpError, OtpExpired, OtpInvalid, OtpLocked
+
+        code = str(request.data.get("code") or "").strip()
+        if not code:
+            return Response(
+                {"detail": "Enter the code we sent you.", "code": "code_required"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            profile = service.confirm_profile_phone(request.user, code)
+        except service.NoPhoneOnAccount as exc:
+            return Response(
+                {"detail": str(exc), "code": exc.code}, status=status.HTTP_400_BAD_REQUEST
+            )
+        except service.PhoneBelongsToAnotherAccount as exc:
+            return Response(
+                {"detail": str(exc), "code": exc.code}, status=status.HTTP_409_CONFLICT
+            )
+        except OtpLocked as exc:
+            return Response(
+                {"detail": str(exc), "code": "otp_locked"},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+        except OtpExpired as exc:
+            return Response(
+                {"detail": str(exc), "code": "otp_expired"}, status=status.HTTP_400_BAD_REQUEST
+            )
+        except OtpInvalid as exc:
+            return Response(
+                {"detail": str(exc), "code": "otp_invalid"}, status=status.HTTP_400_BAD_REQUEST
+            )
+        except OtpError as exc:
+            return Response(
+                {"detail": str(exc), "code": "otp_error"}, status=status.HTTP_400_BAD_REQUEST
+            )
+
+        return Response(
+            {
+                "detail": "Phone verified.",
+                "code": "phone_verified",
+                "is_phone_verified": True,
+                "phone_masked": service.mask_phone(profile.phone_normalized),
+            },
+            status=status.HTTP_200_OK,
+        )
+
+
 class UserDetailView(generics.RetrieveUpdateAPIView):
     """Current user profile."""
 

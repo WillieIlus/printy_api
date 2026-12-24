@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import timedelta
 from decimal import Decimal
 from io import StringIO
+from unittest import mock
 
 from django.contrib.admin.models import LogEntry
 from django.core.exceptions import ValidationError
@@ -19,6 +20,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.models import User, UserProfile
+from accounts.services.phone import set_profile_phone
 from config.payout_config import auto_payout_config_errors
 from config.test_settings import TEST_B2C_SETTINGS
 from jobs import auto_payouts
@@ -406,6 +408,38 @@ class PayeeChecksTests(AutoPayoutBase):
         shop_row = self.payouts()["shop"]
         self.assertEqual(shop_row.status, P.STATUS_PENDING)
         self.assertEqual(shop_row.waiting_reason, auto_payouts.WAIT_CANNOT_RECEIVE_PAYOUTS)
+
+    def test_self_service_otp_verification_unblocks_a_real_payout(self):
+        """The phone gate must open from the product, not only from test helpers.
+
+        A manager or shop owner who signs up normally has a stored number with
+        no verification stamp, so every payout waits. This walks the real
+        endpoints (request a code, verify it) and asserts Daraja is then called
+        for that party — the end-to-end promise of
+        ``accounts/services/phone_verification.py``.
+        """
+        set_profile_phone(self.manager, "0722000001", verified=False)
+        set_profile_phone(self.printer, "0722000002", verified=False)
+
+        fake, _ = self.run_payouts()
+        self.assertEqual(fake.calls, [])
+
+        api = APIClient()
+        api.force_authenticate(self.manager)
+        with mock.patch("clients.services.otp.generate_code", return_value="135790"):
+            requested = api.post("/api/auth/phone/request-code/", {}, format="json")
+            self.assertEqual(requested.status_code, 200, requested.content)
+            verified = api.post("/api/auth/phone/verify/", {"code": "135790"}, format="json")
+        self.assertEqual(verified.status_code, 200, verified.content)
+
+        fake2, _ = self.run_payouts()
+        self.assertEqual([call["occasion"] for call in fake2.calls], ["manager"])
+        self.assertEqual(fake2.calls[0]["msisdn"], "254722000001")
+        self.assertEqual(self.payouts()["manager"].status, P.STATUS_PROCESSING)
+        # The shop owner never verified, so that payout is still waiting.
+        self.assertEqual(
+            self.payouts()["shop"].waiting_reason, auto_payouts.WAIT_PHONE_UNVERIFIED
+        )
 
     def test_admin_list_shows_waiting_reason(self):
         UserProfile.objects.filter(user=self.manager).update(phone_verified_at=None)

@@ -12,6 +12,8 @@ from .views import (
     PasswordResetConfirmView,
     PasswordResetRequestView,
     PartnerRegisterView,
+    PhoneVerificationRequestView,
+    PhoneVerificationVerifyView,
     ProductionRegisterView,
     RegisterView,
     ResendEmailConfirmationView,
@@ -37,4 +39,7 @@ path("resend-confirmation/", ResendEmailConfirmationView.as_view(), name="resend
     path("password-change/", PasswordChangeView.as_view(), name="password_change"),
     path("social/google/", GoogleSocialLoginView.as_view(), name="social_google_login"),
     path("client-invites/claim/", ClientInviteClaimView.as_view(), name="client_invite_claim"),
+    # Self-service phone verification (the gate automatic payouts read).
+    path("phone/request-code/", PhoneVerificationRequestView.as_view(), name="phone_request_code"),
+    path("phone/verify/", PhoneVerificationVerifyView.as_view(), name="phone_verify"),
 ]

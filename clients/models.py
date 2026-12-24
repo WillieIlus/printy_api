@@ -148,10 +148,17 @@ class ClientOtp(TimeStampedModel):
     The plaintext code is never stored; only a salted hash. Verification marks
     the challenge verified and issues a short ``verified_token`` that the
     link-scoped action endpoints require.
+
+    ``purpose`` keeps challenges from crossing over: an OTP requested to act on
+    a quote link can never verify an account phone, and vice versa.
     """
 
     class Purpose(models.TextChoices):
         CLIENT_ACTIONS = "client_actions", "Client actions"
+        # Self-service verification of the phone saved on a UserProfile. This is
+        # the flow that sets ``UserProfile.phone_verified_at``, which payouts
+        # require before money can be sent to a manager or shop owner.
+        PROFILE_PHONE = "profile_phone", "Account phone verification"
 
     quote_request = models.ForeignKey(
         "quotes.QuoteRequest",

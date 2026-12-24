@@ -1,0 +1,24 @@
+# Printy API - scheduled jobs (template)
+#
+# Install with scripts/install_cron.sh, which substitutes the real app dir and
+# venv paths and replaces only its own marked block in the crontab:
+#
+#     scripts/install_cron.sh                 # install / refresh the block
+#     scripts/install_cron.sh --dry-run       # print what would be installed
+#     scripts/install_cron.sh --remove        # delete the block
+#
+# Or set PRINTY_INSTALL_CRON=1 when running scripts/deploy.sh.
+#
+# __APP_DIR__ and __PYTHON__ below are placeholders filled in by the installer;
+# paths are absolute because cron starts in $HOME with a minimal environment.
+
+# Lost-confirmation recovery for M-Pesa STK payments (audit #1c).
+*/5 * * * * cd __APP_DIR__ && __PYTHON__ manage.py mpesa_recover_payments >> __APP_DIR__/logs/cron.log 2>&1
+
+# Automatic payouts to managers and shop owners (Daraja B2C).
+#
+# Runs nothing unless AUTO_PAYOUTS_ENABLED is on AND every B2C setting is
+# complete: the command fails closed and logs why. With the switch off it is a
+# cheap no-op that creates/refreshes payout rows and their waiting reasons, so
+# the admin desk always shows why a payout has not gone out.
+*/5 * * * * cd __APP_DIR__ && __PYTHON__ manage.py run_auto_payouts >> __APP_DIR__/logs/cron.log 2>&1

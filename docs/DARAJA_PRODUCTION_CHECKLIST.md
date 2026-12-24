@@ -375,6 +375,14 @@ every item below is ticked. Code: `jobs/auto_payouts.py`, `jobs/payout_state.py`
 6. The payee can receive payouts (`can_receive_payouts`) and has a verified
    phone (`UserProfile.phone_verified_at` + `phone_normalized`). Otherwise the
    payout stays `pending` with a `waiting_reason` that admins can see.
+
+   Verification comes from the self-service OTP flow
+   (`POST /api/auth/phone/request-code/` → `POST /api/auth/phone/verify/`) or a
+   staff override (`manage.py verify_profile_phone`, UserProfile admin actions).
+   Every other phone write — sign-up, `PATCH /api/auth/me/`, the manager form,
+   the M-Pesa "save number" helper — stores the number **unverified**, and
+   changing the number clears an existing stamp. See
+   `docs/PHONE_VERIFICATION.md`.
 7. The payout is under `AUTO_PAYOUT_MAX_AMOUNT` and today's total (Nairobi
    day: processing + released + needs_review) stays under
    `AUTO_PAYOUT_DAILY_CAP`; otherwise `needs_review`.
@@ -407,6 +415,17 @@ short callback secret. With it off, nothing is required and nothing is sent.
 # cron, e.g. every 5 minutes
 python manage.py run_auto_payouts
 ```
+
+`scripts/printy.cron` holds the entry and `scripts/install_cron.sh` installs it
+idempotently for the app user (it also installs `mpesa_recover_payments`):
+
+```bash
+scripts/install_cron.sh --dry-run   # show the resulting crontab
+scripts/install_cron.sh             # install / refresh only Printy's block
+PRINTY_INSTALL_CRON=1 scripts/deploy.sh   # or do it as part of a deploy
+```
+
+Without that cron line, `AUTO_PAYOUTS_ENABLED=true` alone sends nothing.
 
 Each run: moves `processing` payouts with no result after
 `AUTO_PAYOUT_RESULT_TIMEOUT_MINUTES` to `needs_review`, cancels unsent payouts
@@ -464,6 +483,10 @@ manager payouts, clients: 403).
 - [ ] One sandbox payout run end-to-end (`run_auto_payouts` → result callback →
       `released`, receipt stored).
 - [ ] Caps agreed with finance.
-- [ ] Cron installed; an alert on `needs_review` payouts.
+- [ ] Cron installed (`scripts/install_cron.sh`); an alert on `needs_review`
+      payouts.
+- [ ] Managers and shop owners told how to verify their number
+      (`docs/PHONE_VERIFICATION.md`); ops know the `verify_profile_phone`
+      override for anyone who cannot complete the OTP.
 - [ ] Then set `AUTO_PAYOUTS_ENABLED=true`. To stop: set it back to false.
       In-flight payouts still reconcile from their callbacks.
