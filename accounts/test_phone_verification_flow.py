@@ -312,3 +312,62 @@ class OtpEchoSeamTests(TestCase):
             response = _api_for(user).post(REQUEST_URL, {}, format="json")
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(response.json()["code_debug"], FIXED_CODE)
+
+
+@override_settings(PHONE_OTP_ENABLED=False)
+class PhoneOtpPausedTests(TestCase):
+    """PHONE_OTP_ENABLED is off: no billable SMS is ever sent.
+
+    This is the shipping default. Africa's Talking charges per message, so the
+    self-service flow stays paused until the budget is approved: the endpoints
+    answer 503 `otp_paused`, create no challenge and log no delivery. Staff
+    verification (command / admin actions) keeps working, because it sends
+    nothing.
+    """
+
+    def setUp(self):
+        self.user = _manager(email="paused@printy.test", phone="0777000111")
+        self.api = _api_for(self.user)
+
+    def test_request_is_paused_and_costs_nothing(self):
+        response = self.api.post(REQUEST_URL, {}, format="json")
+        self.assertEqual(response.status_code, 503)
+        body = response.json()
+        self.assertEqual(body["code"], "otp_paused")
+        self.assertTrue(body["otp_paused"])
+        self.assertIn("paused", body["detail"])
+        self.assertFalse(
+            ClientOtp.objects.filter(purpose=ClientOtp.Purpose.PROFILE_PHONE).exists()
+        )
+        self.assertFalse(MessageDelivery.objects.filter(client=self.user).exists())
+
+    def test_verify_is_paused(self):
+        response = self.api.post(VERIFY_URL, {"code": FIXED_CODE}, format="json")
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["code"], "otp_paused")
+        self.assertIsNone(UserProfile.objects.get(user=self.user).phone_verified_at)
+
+    def test_already_verified_account_still_gets_a_truthful_answer(self):
+        set_profile_phone(self.user, "0777000111", verified=True)
+        response = self.api.post(REQUEST_URL, {}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["already_verified"])
+
+    def test_account_without_a_phone_is_told_to_add_one(self):
+        bare = User.objects.create_user(
+            email="paused-bare@printy.test", password="pw", role=User.Role.PRODUCTION
+        )
+        response = _api_for(bare).post(REQUEST_URL, {}, format="json")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["code"], "no_phone")
+
+    def test_staff_override_still_works_while_paused(self):
+        call_command("verify_profile_phone", "--email", "paused@printy.test", verbosity=0)
+        self.assertIsNotNone(UserProfile.objects.get(user=self.user).phone_verified_at)
+        self.assertFalse(MessageDelivery.objects.filter(client=self.user).exists())
+
+    def test_service_layer_refuses_even_if_a_view_forgets(self):
+        with self.assertRaises(service.PhoneVerificationPaused):
+            service.request_profile_phone_otp(self.user)
+        with self.assertRaises(service.PhoneVerificationPaused):
+            service.confirm_profile_phone(self.user, FIXED_CODE)

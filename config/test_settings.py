@@ -75,6 +75,12 @@ for _name, _value in _DEFAULT_TEST_ENV.items():
 
 from .settings import *  # noqa: E402,F401,F403
 
+# The self-service phone-verification flow sends one billable SMS per request,
+# so it ships OFF (PHONE_OTP_ENABLED unset) and is switched on here only so the
+# suite can exercise the endpoints. The paused behaviour is asserted with
+# override_settings(PHONE_OTP_ENABLED=False).
+PHONE_OTP_ENABLED = True
+
 SQLITE_DATABASE_NAME = os.environ.get("SQLITE_DATABASE_NAME", "printy_test.sqlite3")
 
 # Audit #10d: SQLite by default (zero setup). TEST_DB_ENGINE=postgresql runs

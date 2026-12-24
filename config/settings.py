@@ -520,6 +520,20 @@ OTP_RESEND_COOLDOWN_SECONDS = int(os.environ.get("OTP_RESEND_COOLDOWN_SECONDS", 
 # Test seam only — never enable in production: echoes the OTP in the API reply.
 CLIENT_OTP_ECHO = os.environ.get("CLIENT_OTP_ECHO", "false").lower() in ("1", "true", "yes")
 
+# Spend gate for self-service phone verification
+# (POST /api/auth/phone/request-code/). Every request sends one billable SMS, so
+# this is OFF unless explicitly enabled: a deployment never starts paying for
+# verification texts by accident. While it is off the endpoints answer 503
+# `otp_paused` and nothing is created or sent; numbers are verified with
+# `manage.py verify_profile_phone` (or the UserProfile admin actions) instead.
+# Flip PHONE_OTP_ENABLED=true once the SMS budget is approved.
+PHONE_OTP_ENABLED = os.environ.get("PHONE_OTP_ENABLED", "").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
+
 DIRECT_SHOP_STANDARD_MARKUP_RATE = Decimal(_get_env("DIRECT_SHOP_STANDARD_MARKUP_RATE", default="0.20"))
 
 PASSWORD_RESET_URL = f"{FRONTEND_URL}/auth/reset-password"
@@ -741,6 +755,15 @@ from config.payout_config import auto_payout_config_errors as _auto_payout_confi
 from config.payout_config import env_flag as _env_flag  # noqa: E402
 
 AUTO_PAYOUTS_ENABLED = _env_flag(_get_env("AUTO_PAYOUTS_ENABLED", default=""))
+# Payee phone policy. OFF (the current default): a manager or shop owner is paid
+# on any valid M-Pesa number saved on their profile, verified or not, so money
+# moves now instead of waiting for a number to be proven. ON: restore the strict
+# gate that requires UserProfile.phone_verified_at (see
+# docs/PHONE_VERIFICATION.md). Either way the number must be a usable
+# 2547XXXXXXXX / 2541XXXXXXXX MSISDN and the payee must hold can_receive_payouts.
+PAYOUT_REQUIRE_VERIFIED_PHONE = _env_flag(
+    _get_env("PAYOUT_REQUIRE_VERIFIED_PHONE", default="")
+)
 MPESA_B2C_SHORTCODE = _get_env("MPESA_B2C_SHORTCODE", default="")
 MPESA_B2C_INITIATOR_NAME = _get_env("MPESA_B2C_INITIATOR_NAME", default="") or MPESA_INITIATOR_NAME
 MPESA_B2C_SECURITY_CREDENTIAL = _get_env("MPESA_B2C_SECURITY_CREDENTIAL", default="") or MPESA_SECURITY_CREDENTIAL

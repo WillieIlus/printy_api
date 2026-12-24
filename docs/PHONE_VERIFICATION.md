@@ -1,19 +1,58 @@
-# Account phone verification (and why payouts depend on it)
+# Account phone verification (optional, and paused by default)
 
-Automatic Daraja B2C payouts will not send a manager or shop owner their money
-unless their account carries **both** a normalised phone number and a
-verification stamp:
+**Current policy: verification is NOT required for payouts.** A manager or shop
+owner is paid on any valid M-Pesa number saved on their profile, proven or not,
+so money moves now. This is the `PAYOUT_REQUIRE_VERIFIED_PHONE` setting and it is
+**off by default**:
 
 ```python
-UserProfile.phone_normalized   # 2547XXXXXXXX
-UserProfile.phone_verified_at  # set only when the number was proven
+UserProfile.phone_normalized   # 2547XXXXXXXX  <-- what a payout actually needs
+UserProfile.phone_verified_at  # optional; only checked when the policy is on
 ```
 
-`jobs/auto_payouts.py` reads exactly those two fields (`verified_msisdn()`). When
-either is missing, the payout stays `pending` with
-`waiting_reason = "recipient_phone_unverified"`, visible in
-`GET /api/admin/payouts/?waiting_reason=recipient_phone_unverified` and in the
-admin money summary for the job. Nothing is sent to Daraja.
+What still blocks a payout (visible as `waiting_reason` on
+`GET /api/admin/payouts/` and in the job's money summary):
+
+| Reason | Meaning |
+| --- | --- |
+| `recipient_phone_missing` | no phone saved on the account |
+| `recipient_phone_invalid` | the saved value is not a usable `2547…` / `2541…` MSISDN |
+| `recipient_phone_unverified` | only when `PAYOUT_REQUIRE_VERIFIED_PHONE=true` |
+| `recipient_cannot_receive_payouts` | role/override lacks `can_receive_payouts` |
+
+Set `PAYOUT_REQUIRE_VERIFIED_PHONE=true` later to restore the strict gate — that
+only makes sense once `PHONE_OTP_ENABLED=true` (so people can prove a number) or
+ops verify numbers by hand.
+
+## Shipping state: the SMS flow is paused by default
+
+Each verification code is a **billable** Africa's Talking message, so the
+self-service flow ships **off**: `PHONE_OTP_ENABLED` is unset/false unless you
+explicitly set it to `true`.
+
+While it is paused:
+
+- `POST /api/auth/phone/request-code/` and `/api/auth/phone/verify/` answer
+  `503 {"code": "otp_paused"}` — no OTP row is created, no SMS is sent, nothing
+  is billed;
+- an account that is already verified still gets the truthful
+  `200 {"already_verified": true}`, and an account with no number still gets
+  `400 no_phone`;
+- numbers are verified by staff only:
+  `python manage.py verify_profile_phone --email …` or the UserProfile admin
+  actions (see the runbook below) — neither sends a message.
+
+Turn it on when the SMS budget is approved:
+
+```bash
+# in .env, then restart gunicorn
+PHONE_OTP_ENABLED=true
+```
+
+Pausing this flow does **not** stop the two older SMS paths — a manager sharing
+a client link, and the client-link OTP on `/api/client-links/…/otp/` — from
+sending. Those are governed by `MESSAGE_PROVIDER` alone: `stub` sends nothing
+and fails closed in production, `africastalking` bills per message.
 
 ## Prerequisite: a real SMS provider
 
@@ -28,11 +67,14 @@ otherwise self-registered managers and printers can never reach a payout.
 
 ## The three ways a number gets verified
 
-| Path | Who | Proves ownership? |
-| --- | --- | --- |
-| `POST /api/auth/phone/request-code/` → `POST /api/auth/phone/verify/` | The account holder | **Yes** — a one-time code goes to the number itself |
-| Admin action *Phone: mark selected numbers as verified* / `manage.py verify_profile_phone` | Printy staff, after a call-back or a receipt in the person's name | No — a deliberate human override, logged |
-| Claiming a manager-created client invite (`claim_client_invite`) | Clients onboarded by a manager | No — the manager typed the number; this pre-dates the OTP flow |
+None of these is required for a payout today (see the policy above); they exist
+so a number *can* be proven, and so the strict policy can be switched back on.
+
+| Path | Who | Proves ownership? | Costs an SMS? |
+| --- | --- | --- | --- |
+| `POST /api/auth/phone/request-code/` → `POST /api/auth/phone/verify/` | The account holder | **Yes** — a one-time code goes to the number itself | Yes (paused by default) |
+| Admin action *Phone: mark selected numbers as verified* / `manage.py verify_profile_phone` | Printy staff, after a call-back or a receipt in the person's name | No — a deliberate human override, logged | No |
+| Claiming a manager-created client invite (`claim_client_invite`) | Clients onboarded by a manager | No — the manager typed the number; this pre-dates the OTP flow | No |
 
 Every other write of `UserProfile.phone` — sign-up, `PATCH /api/auth/me/`, the
 manager profile form, the M-Pesa "save this number" helper, and the Django admin
@@ -44,6 +86,7 @@ about the new one. Re-saving the same number keeps it.
 
 ```http
 POST /api/auth/phone/request-code/          (authenticated, no body)
+503 {"code": "otp_paused"}        # PHONE_OTP_ENABLED is off (the default)
 200 {"detail": "We sent a verification code to your phone.",
      "code": "otp_sent", "phone_masked": "25471***78",
      "expires_at": "…", "resend_cooldown_seconds": 60}
@@ -104,6 +147,14 @@ enforces `accounts_profile_verified_phone_unique`), and both are logged.
 
 ## Diagnosing stuck payouts
 
+Fastest check — a dry run prepares the rows and says, per payout, whether it
+would send and why not (it never contacts Daraja):
+
+```bash
+python manage.py run_auto_payouts --dry-run
+```
+
+
 ```bash
 python manage.py shell -c "
 from django.db.models import Count
@@ -112,8 +163,11 @@ print(list(P.objects.values('status','waiting_reason').annotate(n=Count('id')).o
 "
 ```
 
-- `recipient_phone_unverified` → the recipient's number is stored but not
-  verified: they should use the OTP flow, or ops uses the override above.
+- `recipient_phone_missing` / `recipient_phone_invalid` → the account has no
+  usable number: the person updates their phone in the app, or ops fixes it.
+- `recipient_phone_unverified` → only appears while
+  `PAYOUT_REQUIRE_VERIFIED_PHONE=true`; then they use the OTP flow or ops uses
+  the override above.
 - `payment_not_verified`, `lateness_hold`, `dispute_open`, `job_not_completed`
   → the job itself is not payable yet; nothing to do with the phone.
 - `recipient_cannot_receive_payouts` → capability off (role/`capability_overrides`).

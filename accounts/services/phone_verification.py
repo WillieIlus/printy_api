@@ -2,9 +2,8 @@
 
 Why this exists
 ---------------
-``UserProfile.phone_verified_at`` is what :mod:`jobs.auto_payouts` reads before
-it sends a manager's or shop owner's money. Before this module there was **no
-product path** that set it for a normal account:
+``UserProfile.phone_verified_at`` is the "this number is proven" flag. No product
+path used to set it for a normal account:
 
 * sign-up, ``PATCH /api/auth/me/``, the manager profile form and the M-Pesa
   "save this number" helper all write the number with ``verified=False``;
@@ -13,15 +12,22 @@ product path** that set it for a normal account:
 * Django admin shows ``phone_normalized`` / ``phone_verified_at`` read-only, so
   staff could not fix it either.
 
-The result was that every payout for a self-registered manager or printer sat
-``pending`` with ``waiting_reason="recipient_phone_unverified"`` forever.
-
 This module adds the missing proof: a one-time code sent to the number itself.
 It reuses :mod:`clients.services.otp` (hashed, expiring, attempt-limited,
 resend-throttled codes) under its own purpose, so a link OTP can never verify an
 account phone. Staff can still override by hand — see
 ``accounts/management/commands/verify_profile_phone.py`` and the UserProfile
 admin actions — for people who verify over a phone call.
+
+Two independent switches decide how it is used:
+
+* ``PHONE_OTP_ENABLED`` — OFF by default, because every code is a billable SMS.
+  While off, both endpoints answer ``503 otp_paused`` and nothing is sent;
+  staff verify numbers instead.
+* ``PAYOUT_REQUIRE_VERIFIED_PHONE`` — OFF by default, so
+  :mod:`jobs.auto_payouts` pays a manager or shop owner on any valid number
+  saved on their profile and does **not** wait for this stamp. Turn it on to
+  require the proof established here.
 """
 
 from __future__ import annotations
@@ -29,6 +35,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
+from django.conf import settings
 from django.db import IntegrityError
 from django.utils import timezone
 
@@ -61,11 +68,33 @@ class PhoneMessageNotSent(PhoneVerificationError):
     code = "message_not_sent"
 
 
+class PhoneVerificationPaused(PhoneVerificationError):
+    """Self-service SMS verification is switched off (PHONE_OTP_ENABLED).
+
+    Every code costs a text message, so the flow ships disabled and is turned on
+    only when the SMS budget is approved. Nothing is created and nothing is
+    sent while it is off; staff verify numbers by hand instead.
+    """
+
+    code = "otp_paused"
+
+
 @dataclass
 class PhoneOtpRequest:
     challenge: ClientOtp
     code: str
     delivery_status: str
+
+
+def otp_enabled() -> bool:
+    """Whether the billable self-service SMS flow may run."""
+    return bool(getattr(settings, "PHONE_OTP_ENABLED", False))
+
+
+PAUSED_MESSAGE = (
+    "Phone verification by SMS is paused. Contact Printy support and we will "
+    "verify your number for you."
+)
 
 
 def mask_phone(value: str) -> str:
@@ -107,6 +136,8 @@ def request_profile_phone_otp(user) -> PhoneOtpRequest:
     :class:`PhoneMessageNotSent`, or an :mod:`clients.services.otp` error
     (``OtpThrottled`` when a code was just sent).
     """
+    if not otp_enabled():
+        raise PhoneVerificationPaused(PAUSED_MESSAGE)
     phone = account_phone_normalized(user)
     if not phone:
         raise NoPhoneOnAccount("Add a phone number to your account before requesting a code.")
@@ -152,6 +183,8 @@ def confirm_profile_phone(user, code: str) -> UserProfile:
     for data problems. Safe to call twice: the second call fails the same way a
     wrong code does once the challenge is locked, so it is not a replay window.
     """
+    if not otp_enabled():
+        raise PhoneVerificationPaused(PAUSED_MESSAGE)
     phone = account_phone_normalized(user)
     if not phone:
         raise NoPhoneOnAccount("Add a phone number to your account before verifying it.")
@@ -220,6 +253,8 @@ def staff_mark_phone_verified(user, *, verified: bool = True) -> UserProfile:
 
 __all__ = [
     "NoPhoneOnAccount",
+    "PAUSED_MESSAGE",
+    "PhoneVerificationPaused",
     "PhoneBelongsToAnotherAccount",
     "PhoneMessageNotSent",
     "PhoneOtpRequest",
@@ -227,6 +262,7 @@ __all__ = [
     "account_phone_normalized",
     "confirm_profile_phone",
     "mask_phone",
+    "otp_enabled",
     "profile_phone_status",
     "request_profile_phone_otp",
     "staff_mark_phone_verified",
