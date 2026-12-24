@@ -244,6 +244,11 @@ def mark_assignment_in_production(*, assignment: JobAssignment, actor=None, note
     _ensure_current_status(assignment=assignment, allowed={JobAssignmentStatus.ACCEPTED}, action="start printing")
     # Law 6.2: no job enters production without a due date.
     assert_due_date_for_production(assignment.managed_job)
+    from jobs.artwork_workflow import artwork_blocks_production
+
+    blocked = artwork_blocks_production(assignment.managed_job)
+    if blocked:
+        raise ValueError(blocked)
     assignment = _transition_assignment(
         assignment=assignment,
         actor=actor,

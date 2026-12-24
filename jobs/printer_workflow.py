@@ -24,6 +24,11 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
+from jobs.artwork_workflow import (
+    artwork_blocks_production,
+    awaiting_printer_acknowledgement,
+    printer_acknowledge_artwork,
+)
 from jobs.finishing import finishing_labels
 from jobs.choices import (
     JobAssignmentStatus,
@@ -71,6 +76,7 @@ BUDGET_MINUTES = {
 }
 
 ACTION_ARTWORK_CHECKED = "Artwork checked"
+ACTION_ARTWORK_RECEIVED = "I have the artwork"
 ACTION_START_PRINTING = "Start printing"
 ACTION_PRINTING_DONE = "Printing done"
 ACTION_QC_PASSED = "QC passed"
@@ -130,7 +136,11 @@ def stage_plan(*, assignment: JobAssignment) -> list[PrinterStagePlan]:
             key="artwork_check",
             label="Artwork check",
             kind="single",
-            done_action=ACTION_ARTWORK_CHECKED,
+            done_action=(
+                ACTION_ARTWORK_RECEIVED
+                if awaiting_printer_acknowledgement(assignment.managed_job)
+                else ACTION_ARTWORK_CHECKED
+            ),
             budget_minutes=BUDGET_MINUTES["artwork_check"],
         )
     )
@@ -603,7 +613,14 @@ def advance_printer_job(
         sync_job_timing(job)
         return assignment, build_printer_progress(assignment, now=now), True
 
+    if stage_key == "artwork_check" and awaiting_printer_acknowledgement(job):
+        # The manager holds the artwork: checking it is confirming that it arrived.
+        printer_acknowledge_artwork(job, actor=actor)
+
     if stage_key == "printing":
+        blocked = artwork_blocks_production(job)
+        if blocked:
+            raise PrinterWorkflowError(blocked, status_code=400)
         try:
             from jobs.timing_services import assert_due_date_for_production
 

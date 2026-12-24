@@ -19,7 +19,7 @@ set:
 | --- | --- | --- |
 | `MPESA_CALLBACK_SECRET` | `python -c "import secrets; print(secrets.token_urlsafe(48))"` | Daraja callbacks are unsigned; this secret, carried in the callback URL, is their authentication. It must be ≥ 32 URL-safe characters. |
 | `ALLOWED_HOSTS` | e.g. `api.printy.ke` | There is no default any more; `*` and local-only lists are refused. |
-| `REDIS_URL` | e.g. `redis://127.0.0.1:6379/1` | Throttles and the Daraja token cache must be shared across gunicorn workers. Install and start Redis first (`sudo apt install redis-server`, or a managed instance). |
+| `REDIS_URL` | e.g. `redis://127.0.0.1:6379/1` | Throttles and the Daraja token cache must be shared across gunicorn workers. Set this and run `scripts/deploy.sh`: it installs `redis-server` when the address is local and Redis is missing, and stops before the restart when Redis does not answer. |
 
 Also recommended:
 - `MPESA_CALLBACK_ALLOWED_IPS`: pin it after verifying the real Safaricom

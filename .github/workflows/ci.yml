@@ -80,7 +80,19 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # Production keeps its shared cache in Redis. The suite itself uses an
+      # in-process cache; config/test_redis_cache.py opts in to this one.
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
+      TEST_REDIS_URL: redis://127.0.0.1:6379/1
       TEST_DB_ENGINE: postgresql
       DB_NAME: printy_ci
       DB_USER: postgres

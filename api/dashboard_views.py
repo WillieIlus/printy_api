@@ -978,6 +978,11 @@ def _quote_partner_pricing_payload(
         "production_cost": str(production_cost) if production_cost is not None else None,
         "gross_margin": str(gross_margin) if gross_margin is not None else None,
         "manager_margin": str(gross_margin) if gross_margin is not None else None,
+        "printer_payout": (
+            str(getattr(split, "shop_payout", None))
+            if split is not None and getattr(split, "shop_payout", None) is not None
+            else None
+        ),
         "manager_payout": (
             str(getattr(split, "broker_payout", None))
             if split is not None and getattr(split, "broker_payout", None) is not None
@@ -1802,7 +1807,10 @@ class PartnerQuoteDeclineView(ManagerCapablePartnerQuoteView):
             "quote_declined",
             quote_request=quote_request,
             actor=request.user,
-            extra={"cycle": f"declined:{quote_request.id}:{quote_request.updated_at.isoformat() if quote_request.updated_at else ''}"},
+            extra={
+                "cycle": f"declined:{quote_request.id}:{quote_request.updated_at.isoformat() if quote_request.updated_at else ''}",
+                "reason": reason,
+            },
         )
         record = {
             "quote_request_id": quote_request.id,
@@ -2491,6 +2499,10 @@ def _manager_quote_fields(*, preview: dict, quote_request: QuoteRequest, pricing
         "markup_amount": str(_quote_money(markup_amount)),
         "printy_fee": str(_quote_money(printy_fee)),
         "manager_total_to_client": str(_quote_money(client_total)),
+        # What the printer and the manager are paid. With the Printy fee these
+        # add up to the client price.
+        "printer_payout": str(_quote_money(preview.get("printer_payout") or printer_total)),
+        "manager_payout": str(_quote_money(preview.get("broker_payout") or "0")),
         "per_piece": str(per_piece) if per_piece is not None else None,
     }
 

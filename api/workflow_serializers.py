@@ -2243,6 +2243,11 @@ class ClientQuoteRequestDetailSerializer(serializers.ModelSerializer):
         for key in ("shop", "shop_name", "shop_slug", "shop_currency"):
             data.pop(key, None)
         data["request_snapshot"] = project_request_snapshot_for_client(instance.request_snapshot)
+        # The manager writes this reason for the client.
+        declined = _as_dict(_as_dict(instance.request_snapshot).get("manager_declined"))
+        data["decline_reason"] = (
+            str(declined.get("reason") or "") if instance.status == QuoteStatus.REJECTED else ""
+        )
         # LAW 37-41: this shape is the buyer's own view. A manager viewer
         # gets first name only (and a scrubbed snapshot) unless entitled.
         request = self.context.get("request")

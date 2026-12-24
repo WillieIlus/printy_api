@@ -4,7 +4,7 @@ API URL configuration with DRF routers.
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 
-from . import account_admin_views, admin_desk_views, admin_ops_views, attention_views, changes_views, chat_views, dashboard_views, job_messaging_views, manager_assignment_views, manager_money_views, manager_quote_views, manager_views, payment_views, pricing_views, public_matching_views, quote_views, speed_views, timeline_views, views, workflow_views
+from . import account_admin_views, admin_desk_views, admin_ops_views, attention_views, changes_views, chat_views, dashboard_views, job_messaging_views, manager_assignment_views, manager_money_views, manager_quote_views, manager_views, payment_views, phone_views, pricing_views, public_matching_views, quote_views, speed_views, timeline_views, views, workflow_views
 from .workflow_views import GuestQuoteRequestView
 from .seo_views import (
     SEOProductDetailView,
@@ -471,6 +471,8 @@ urlpatterns = [
     path("users/me/", views.UserMeCompatView.as_view(), name="user-me-compat"),
     path("profiles/me/", views.ProfileMeView.as_view(), name="profile-me"),
     path("profiles/me/avatar/", views.ProfileAvatarUploadView.as_view(), name="profile-avatar-upload"),
+    path("profiles/me/phone/", phone_views.ProfilePhoneView.as_view(), name="profile-phone"),
+    path("profiles/me/phone/verify/", phone_views.ProfilePhoneVerifyView.as_view(), name="profile-phone-verify"),
     path("profiles/me/manager-profile/", views.ManagerProfileBundleView.as_view(), name="manager-profile-bundle"),
     path("profiles/me/manager-profile/photos/", views.ManagerProfilePhotoUploadView.as_view(), name="manager-profile-photo-upload"),
     path("profiles/", views.ProfileCreateView.as_view(), name="profile-create"),

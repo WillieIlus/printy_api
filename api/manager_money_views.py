@@ -236,11 +236,11 @@ class ManagerMoneyPreviewView(APIView):
 
         return Response(
             {
-                "printer_price": _fmt(result.production_cost),
+                "printer_price": _fmt(result.shop_payout),
                 "markup": _fmt(result.manager_markup),
                 "client_price": _fmt(result.client_total),
                 "printy_fee": _fmt(result.printy_fee),
-                "manager_earnings": _fmt(result.client_total - result.production_cost - result.printy_fee),
+                "manager_earnings": _fmt(result.manager_payout),
                 "manager_payout": _fmt(result.manager_payout),
                 "fee_waived": bool(result.fee_waived),
                 "source_kind": "own_client" if result.fee_waived else "printy_sourced",

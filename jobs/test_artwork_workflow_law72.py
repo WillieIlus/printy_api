@@ -1,9 +1,10 @@
 """Law 7.2 artwork-is-a-workflow-step and law 7.7 track-job lookups."""
 
+from datetime import timedelta
 from decimal import Decimal
 
-from django.core.exceptions import ValidationError
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.models import User, UserProfile
@@ -15,6 +16,7 @@ from jobs.artwork_workflow import (
     artwork_satisfied,
     manager_approve_artwork,
 )
+from jobs.assignment_services import accept_assignment, mark_assignment_in_production
 from jobs.choices import JobFileType, ManagedJobPaymentStatus, ManagedJobStatus
 from jobs.models import JobAssignment, JobEvent, JobFile, ManagedJob
 from jobs.services.dispatch import dispatch_job_to_shop
@@ -281,22 +283,56 @@ class ArtworkWorkflowLaw72TestCase(TestCase):
 
     # --- printer acknowledgement gates production (law 7.2) ---------------
 
-    def test_manager_holds_dispatch_requires_printer_acknowledgement(self):
+    def test_manager_holds_production_requires_printer_acknowledgement(self):
+        # The printer only sees assigned jobs, so the job goes out first.
         self._workflow(self.manager, "manager_holds")
+        assignment = dispatch_job_to_shop(managed_job=self.managed_job, dispatched_by=self.manager)
+        ManagedJob.objects.filter(pk=self.managed_job.pk).update(due_date=timezone.now() + timedelta(days=3))
+        assignment = accept_assignment(assignment=JobAssignment.objects.get(pk=assignment.pk), actor=self.shop_owner)
 
         with self.assertRaisesMessage(
-            ValidationError,
+            ValueError,
             "The printer must acknowledge they hold the artwork before production can start.",
         ):
-            dispatch_job_to_shop(managed_job=self.managed_job, dispatched_by=self.manager)
-        self.assertFalse(JobAssignment.objects.filter(managed_job=self.managed_job).exists())
+            mark_assignment_in_production(assignment=assignment, actor=self.shop_owner)
 
         ack = self._workflow(self.shop_owner, "printer_acknowledge")
         self.assertEqual(ack.status_code, 200)
         self.assertIsNotNone(ack.json()["artwork_workflow"]["printer_acknowledged_at"])
 
+        assignment = JobAssignment.objects.get(pk=assignment.pk)
+        mark_assignment_in_production(assignment=assignment, actor=self.shop_owner)
+        self.managed_job.refresh_from_db()
+        self.assertEqual(self.managed_job.status, ManagedJobStatus.IN_PRODUCTION)
+
+    def test_printer_confirms_artwork_the_manager_holds_in_the_normal_steps(self):
+        self._workflow(self.manager, "manager_holds")
         assignment = dispatch_job_to_shop(managed_job=self.managed_job, dispatched_by=self.manager)
-        self.assertEqual(assignment.managed_job_id, self.managed_job.id)
+        ManagedJob.objects.filter(pk=self.managed_job.pk).update(due_date=timezone.now() + timedelta(days=3))
+        url = f"/api/job-assignments/{assignment.pk}/advance/"
+        self.api_client.force_authenticate(self.shop_owner)
+        labels = [self.api_client.post(url, {}, format="json").json()["printer_action"]["label"] for _ in range(2)]
+        self.assertEqual(labels, ["I have the artwork", "Start printing"])
+        self.managed_job.refresh_from_db()
+        self.assertTrue(self.managed_job.workflow_metadata["artwork_workflow"]["printer_acknowledged_at"])
+        self.assertEqual(self.api_client.post(url, {}, format="json").status_code, 200)
+
+    def test_artwork_confirmed_on_the_request_is_carried_to_the_job(self):
+        from jobs.artwork_workflow import seed_artwork_review_from_request
+        from jobs.file_services import managed_job_artwork_state, sync_managed_job_artwork_requirement
+        from quotes.artwork_review import mark_manager_holds
+
+        self.assertTrue(managed_job_artwork_state(managed_job=self.managed_job)["artwork_missing"])
+        mark_manager_holds(self.managed_job.source_quote_request, actor=self.manager, note="On a USB stick")
+        job = seed_artwork_review_from_request(ManagedJob.objects.get(pk=self.managed_job.pk))
+        sync_managed_job_artwork_requirement(managed_job=job)
+        state = managed_job_artwork_state(managed_job=job)
+        self.assertEqual(
+            (state["artwork_missing"], state["artwork_required"], state["artwork_approved"], state["artwork_uploaded"]),
+            (False, False, True, False),
+        )
+        self.assertEqual(state["artwork_status_label"], "Your manager has the artwork")
+        self.assertTrue(artwork_satisfied(job))
 
     def test_uploaded_artwork_dispatch_needs_no_printer_acknowledgement(self):
         self._upload_artwork()

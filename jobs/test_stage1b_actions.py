@@ -192,7 +192,8 @@ class NextActionExecutionTests(Stage1BActionBase):
         assignment.refresh_from_db()
         step = resolve_next_step(job, "printer")
         self.assertEqual(step["next_action"]["key"], "advance_production")
-        self.assertEqual(step["next_action"]["label"], "Artwork checked")
+        # The manager holds the artwork, so the printer confirms having it.
+        self.assertEqual(step["next_action"]["label"], "I have the artwork")
 
         advanced = self.post_action(
             user=self.printer,

@@ -106,7 +106,8 @@ def money_amounts_from_split(split) -> dict:
             "source_kind": "printy_sourced",
             "currency": "KES",
         }
-    printer_price = _money(split.production_cost)
+    # What each party is paid. The three figures always add up to the client price.
+    printer_price = _money(split.shop_payout)
     client_price = _money(split.client_total)
     printy_fee = _money(split.printy_fee)
     return {
@@ -114,10 +115,7 @@ def money_amounts_from_split(split) -> dict:
         "markup": _money(split.manager_markup),
         "client_price": client_price,
         "printy_fee": printy_fee,
-        "manager_earnings": (client_price - printer_price - printy_fee).quantize(CENT),
-        # The stored payout figure itself (broker_payout). It differs from
-        # manager_earnings by the printer-side uplift (shop_payout -
-        # production cost) whenever the shop floor multiple is above 1.
+        "manager_earnings": _money(split.broker_payout),
         "manager_payout": _money(split.broker_payout),
         "fee_waived": bool(split.fee_waived),
         "source_kind": source_kind_for_split(split),

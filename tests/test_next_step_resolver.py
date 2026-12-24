@@ -89,7 +89,7 @@ class NextStepResolverTestCase(TestCase):
         )
         step = resolve_next_step(self.job, "printer")
         self.assertEqual(step["next_action"]["key"], "advance_production")
-        self.assertEqual(step["next_action"]["label"], "Artwork checked")
+        self.assertEqual(step["next_action"]["label"], "I have the artwork")
         self.assertTrue(step["is_mine"])
 
     def test_payment_confirmed_without_shop_asks_manager_to_dispatch(self):

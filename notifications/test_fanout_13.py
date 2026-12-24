@@ -414,7 +414,8 @@ class StateHookAndPrivacyTests(FanoutBase):
         self.assertTrue(reject_rows.filter(action_key="reassign_job").exists())
         self.assertFalse(reject_rows.filter(user=self.buyer).exists())
 
-        job2 = self.make_job(status=ManagedJobStatus.IN_PRODUCTION, metadata=accepted)
+        acknowledged = {"artwork_workflow": {**accepted["artwork_workflow"], "printer_acknowledged_at": "2026-12-24T08:00:00+00:00"}}
+        job2 = self.make_job(status=ManagedJobStatus.IN_PRODUCTION, metadata=acknowledged)
         assignment2 = self.make_assignment(job2, JobAssignmentStatus.ACCEPTED)
         mark_assignment_in_production(assignment=assignment2, actor=self.printer)
         self.assertTrue(self.structured(template_key="printing_started").exists())

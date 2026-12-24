@@ -741,7 +741,7 @@ _EVENT_COPY: dict[str, dict[str, tuple[str, str]]] = {
     },
     "quote_declined": {
         "manager": ("Quote declined", "The quote was declined."),
-        "buyer": ("Quote declined", "The quote was declined."),
+        "buyer": ("Request declined", "Your manager could not take this request."),
     },
     "quote_expired": {
         "manager": ("Quote expired", "The quote expired."),
@@ -800,6 +800,8 @@ def _render_fanout_event(ctx: RenderContext) -> dict[str, Any] | None:
         client_name = ctx.param("client_name") or _client_name(ctx.entity)
         if client_name and ctx.viewer in {VIEWER_MANAGER, VIEWER_ADMIN}:
             body = f"{body} from {_manager_client_label(ctx, client_name)}"
+    if event_key == "quote_declined" and ctx.param("reason"):
+        body = f"{body} Reason: {ctx.param('reason')}"
     action_key = str(getattr(ctx.notification, "action_key", "") or "").strip()
     action_label = _ACTION_COPY_LABELS.get(action_key) if action_key else None
     return {

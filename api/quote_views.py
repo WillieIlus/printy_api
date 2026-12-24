@@ -7,6 +7,7 @@ C. Shop: /sent-quotes/<id>/ — retrieve, partial_update (revise), create-job
 """
 import logging
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.http import FileResponse, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404
@@ -349,6 +350,7 @@ class CustomerQuoteRequestViewSet(ForceJSONNegotiationForActionsMixin, viewsets.
         return Response(serializer_class(qr, context={"request": request}).data)
 
     @action(detail=True, methods=["post"], url_path="accept")
+    @transaction.atomic
     def accept(self, request, pk=None):
         """Accept a sent quote. Body: { "sent_quote_id": <id> } (or "quote_id" for backwards compat)."""
         qr = self.get_object()
@@ -416,7 +418,11 @@ class CustomerQuoteRequestViewSet(ForceJSONNegotiationForActionsMixin, viewsets.
             quote=quote,
             metadata={"quote_status": QuoteOfferStatus.ACCEPTED},
         )
-        quote, payment = accept_quote_for_payment(quote=quote, accepted_by=request.user)
+        try:
+            quote, payment = accept_quote_for_payment(quote=quote, accepted_by=request.user)
+        except DjangoValidationError as exc:
+            transaction.set_rollback(True)
+            return Response({"detail": exc.messages[0]}, status=status.HTTP_400_BAD_REQUEST)
         serializer_class = select_actor_serializer("quote_request", request.user, default=QuoteRequestCustomerDetailSerializer)
         payload = serializer_class(qr, context={"request": request}).data
         payload["payment_id"] = payment.id

@@ -209,7 +209,7 @@ def notify_manager_of_assignment(quote_request, *, actor=None):
     deliveries: list[ManagerAssignmentDelivery] = []
     subject, email_body, sms_body = build_assignment_alert_messages(quote_request)
 
-    # --- email via EmailOutbox (DB-only, safe inside the assignment tx) ---
+    # --- email via EmailOutbox (sent after the assignment tx commits) ---
     try:
         email_row = _delivery_row(
             quote_request, manager, ManagerAssignmentDelivery.Channel.EMAIL
@@ -249,6 +249,11 @@ def notify_manager_of_assignment(quote_request, *, actor=None):
                         "updated_at",
                     ]
                 )
+                # Without this the email stays in the outbox until someone runs
+                # process_email_outbox, and the manager never hears of the request.
+                from quotes.messaging import _auto_send_email_outbox_entry
+
+                transaction.on_commit(lambda: _auto_send_email_outbox_entry(outbox), robust=True)
             else:
                 email_row.status = ManagerAssignmentDelivery.Status.SKIPPED
                 email_row.error = "Manager has no email address."

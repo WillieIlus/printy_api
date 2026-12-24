@@ -8,7 +8,7 @@ A job can only be paid once it has artwork, supplied one of two ways:
       manager marks that they already hold it), and the manager accepts it.
 
 Payment initiation is refused server-side until (a) or (b) is satisfied
-(law 7.2). Production (dispatch) additionally requires the printer to
+(law 7.2). Production (starting to print) additionally requires the printer to
 acknowledge they hold the artwork when it was supplied via (b), because a
 production precondition is not a payment condition (law 7.2).
 
@@ -198,19 +198,25 @@ def artwork_payment_block_reason(managed_job: ManagedJob) -> str | None:
     return PAYMENT_BLOCK_UPLOAD
 
 
-def artwork_blocks_dispatch(managed_job: ManagedJob) -> str | None:
-    """A production (dispatch) precondition reason, or None (law 7.2).
-
-    Only the manager-holds path needs a printer acknowledgement before
-    production: when artwork was supplied as a file there is nothing to
-    acknowledge (law 7.2).
-    """
+def awaiting_printer_acknowledgement(managed_job: ManagedJob) -> bool:
+    """The manager holds the artwork and the printer has not confirmed getting it."""
     raw = _workflow_raw(managed_job)
-    if (
+    return bool(
         raw.get("source") == SOURCE_MANAGER_HOLDS
         and raw.get("claim_state") == CLAIM_ACCEPTED
         and not raw.get("printer_acknowledged_at")
-    ):
+        and not _artwork_file_present(managed_job)
+    )
+
+
+def artwork_blocks_production(managed_job: ManagedJob) -> str | None:
+    """A precondition for starting to print, or None (law 7.2).
+
+    Only the manager-holds path needs a printer acknowledgement: when artwork
+    was supplied as a file there is nothing to acknowledge. The job must reach
+    the printer first, because a printer only sees jobs assigned to them.
+    """
+    if awaiting_printer_acknowledgement(managed_job):
         return "The printer must acknowledge they hold the artwork before production can start."
     return None
 
@@ -615,9 +621,26 @@ def seed_artwork_review_from_request(managed_job: ManagedJob) -> ManagedJob:
     except Exception:
         return managed_job
     latest = _latest_artwork_file(managed_job)
-    if latest is None:
-        return managed_job
     raw = _workflow_raw(managed_job)
+    if latest is None:
+        snapshot = request.request_snapshot if isinstance(request.request_snapshot, dict) else {}
+        claim = snapshot.get("artwork_claim")
+        if not isinstance(claim, dict) or claim.get("state") != "accepted" or review.get("state") != REVIEW_APPROVED:
+            return managed_job
+        # There is no file: the manager confirmed on the request that they have it.
+        raw.update(
+            {
+                "source": SOURCE_MANAGER_HOLDS,
+                "claim_state": CLAIM_ACCEPTED,
+                "claimed_at": claim.get("declared_at") or claim.get("accepted_at"),
+                "accepted_at": claim.get("accepted_at"),
+                "accepted_by": claim.get("accepted_by"),
+                "reviewed_at": review.get("reviewed_at"),
+                "reviewed_by": review.get("reviewed_by"),
+                "note": claim.get("message") or "",
+            }
+        )
+        return _save(managed_job, raw)
     raw.update(
         {
             "source": SOURCE_BUYER_UPLOAD,
@@ -648,7 +671,8 @@ __all__ = [
     "REVIEW_CHANGES_REQUESTED",
     "artwork_satisfied",
     "artwork_payment_block_reason",
-    "artwork_blocks_dispatch",
+    "artwork_blocks_production",
+    "awaiting_printer_acknowledgement",
     "get_artwork_workflow_payload",
     "record_artwork_uploaded",
     "claim_artwork_with_manager",

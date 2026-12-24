@@ -94,8 +94,6 @@ def managed_job_artwork_state(*, managed_job: ManagedJob) -> dict[str, Any]:
         "release_ready",
         "released",
     }
-    artwork_missing = not has_artwork
-    artwork_required = bool(managed_job.artwork_required or artwork_missing)
     artwork_approved = False
     try:
         from jobs.artwork_workflow import artwork_satisfied
@@ -103,10 +101,13 @@ def managed_job_artwork_state(*, managed_job: ManagedJob) -> dict[str, Any]:
         artwork_approved = bool(artwork_satisfied(managed_job))
     except Exception:
         artwork_approved = False
+    # Approved without a file: the manager confirmed that they hold the artwork.
+    artwork_missing = not has_artwork and not artwork_approved
+    artwork_required = artwork_missing or bool(managed_job.artwork_required and has_artwork)
     can_dispatch = payment_confirmed and artwork_approved and managed_job.dispatched_at is None
 
     if artwork_approved:
-        status_label = "Artwork approved"
+        status_label = "Artwork approved" if has_artwork else "Your manager has the artwork"
     elif has_artwork:
         status_label = "Artwork awaiting manager approval"
     elif payment_confirmed:
@@ -129,7 +130,9 @@ def managed_job_artwork_state(*, managed_job: ManagedJob) -> dict[str, Any]:
 
 def sync_managed_job_artwork_requirement(*, managed_job: ManagedJob) -> bool:
     has_artwork = managed_job_has_artwork(managed_job=managed_job)
-    required = not has_artwork
+    from jobs.artwork_workflow import artwork_satisfied
+
+    required = not has_artwork and not artwork_satisfied(managed_job)
     if managed_job.artwork_required != required:
         managed_job.artwork_required = required
         managed_job.save(update_fields=["artwork_required", "updated_at"])

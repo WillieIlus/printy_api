@@ -517,6 +517,10 @@ class ManagerQuotePrepareFieldsTests(TestCase):
             self.assertIn(key, body, key)
             self.assertEqual(body[key], body["manager_pricing"][key])
         self.assertEqual(Decimal(body["printer_total"]), Decimal("650.00"))
+        self.assertEqual(
+            sum(Decimal(body[key]) for key in ("printer_payout", "manager_payout", "printy_fee")),
+            Decimal(body["manager_total_to_client"]),
+        )
         self.assertEqual(Decimal(body["markup_pct"]), Decimal("75.00"))
         self.assertEqual(
             Decimal(body["markup_amount"]),

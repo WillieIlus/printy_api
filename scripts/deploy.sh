@@ -143,6 +143,28 @@ fi
 step "System checks (errors block, warnings do not)"
 "$PY" manage.py check --deploy
 
+# ------------------------------------------------------------------- redis ---
+
+# Sign-in limits, the M-Pesa token and the online status live in Redis. Django
+# only connects on first use, so without this step a stopped Redis would show up
+# as failing sign-ins after the restart.
+redis_ok() {
+  "$PY" manage.py shell -c "from django.core.cache import cache; cache.set('deploy-check', 1, 30); assert cache.get('deploy-check') == 1" >/dev/null 2>&1
+}
+step "Redis (REDIS_URL)"
+if ! redis_ok && ! command -v redis-server >/dev/null 2>&1 && grep -qE '^REDIS_URL=.*(127\.0\.0\.1|localhost)' .env; then
+  info "redis-server is not installed - installing it"
+  sudo apt-get install -y redis-server
+  sudo systemctl enable --now redis-server
+  sleep 2
+fi
+if redis_ok; then
+  info "Redis answers"
+else
+  fail "Redis does not answer at REDIS_URL. Start it with: sudo systemctl start redis-server"
+  exit 1
+fi
+
 # --------------------------------------------------------------- migrations --
 
 # Backward-incompatible migrations need maintenance mode; forward-compatible ones

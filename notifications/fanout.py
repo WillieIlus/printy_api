@@ -64,6 +64,30 @@ EVENT_AUDIENCES: dict[str, tuple[str, ...]] = {
     "quote_request_cancelled": ("manager", "buyer"),
 }
 
+# The moments worth an email. Other events are only shown in the app. A new
+# request, a sent, revised or accepted quote and a chat message already have
+# their own email (quotes.manager_alerts, quotes.messaging).
+EVENT_EMAILS: dict[str, tuple[str, ...]] = {
+    "quote_price_updated": ("buyer",),
+    "quote_date_updated": ("buyer",),
+    "quote_declined": ("buyer",),
+    "artwork_uploaded": ("manager",),
+    "artwork_claim_created": ("manager",),
+    "artwork_changes_requested": ("buyer",),
+    "payment_confirmed": ("manager", "buyer"),
+    "job_dispatched": ("printer",),
+    "printer_rejected": ("manager",),
+    "issue_reported": ("manager",),
+    "sent_back_to_print": ("printer",),
+    "ready": ("manager",),
+    "delivered": ("buyer",),
+    "delivery_failed": ("buyer",),
+    "delivery_rearranged": ("buyer",),
+    "completed": ("manager", "printer"),
+    "cancelled": ("manager", "printer", "buyer"),
+    "disputed": ("manager", "printer", "buyer"),
+}
+
 # Reuse existing Notification.notification_type choices; event name is in
 # template_key. No new choice values are added.
 QUOTE_EVENT_TYPES = {
@@ -381,6 +405,25 @@ def _build_params(*, event_key: str, role: str, job, request, extra: dict[str, A
     return params
 
 
+def _email(notification: Notification, recipient) -> None:
+    """Send the notification's own text by email, with a link to the job or quote."""
+    address = getattr(recipient, "email", "") or ""
+    if not address:
+        return
+    from django.conf import settings
+
+    from notifications.rendering import render_notification
+    from notifications.services import send_mail_after_commit
+
+    text = render_notification(notification, user=recipient)
+    body = "".join(str(part.get("text") or "") for part in text["body"])
+    path = str(text["action_url"] or "")
+    if path.startswith("/"):
+        base = str(getattr(settings, "FRONTEND_URL", "") or "").rstrip("/")
+        body = f"{body}\n\n{text['action_label'] or 'Open it on Printy'}: {base}{path}"
+    send_mail_after_commit(subject=f"Printy: {text['title']}", message=body, recipient_list=[address])
+
+
 def _dispatch_fanout(
     *,
     event_key: str,
@@ -463,6 +506,8 @@ def _dispatch_fanout(
                             item_type=READ_STATE_QUOTE_REQUEST,
                             item_id=request.id,
                         )
+                    if role in EVENT_EMAILS.get(event_key, ()):
+                        _email(notification, recipient)
             except Exception as exc:  # noqa: BLE001
                 logger.warning(
                     "Fanout recipient notification failed event=%s user=%s object=%s#%s: %s",

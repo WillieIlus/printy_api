@@ -125,11 +125,12 @@ class ManagerMoneyTests(TestCase):
         response = self._money(job)
         self.assertEqual(response.status_code, 200, response.content)
         body = response.json()
-        self.assertEqual(body["printer_price"], "1000.00")
+        self.assertEqual(body["printer_price"], "1050.00")
         self.assertEqual(body["markup"], "500.00")
         self.assertEqual(body["client_price"], "1500.00")
         self.assertEqual(body["printy_fee"], "0.00")
-        self.assertEqual(body["manager_earnings"], "500.00")
+        # The printer share includes its 5 percent, taken from the markup.
+        self.assertEqual(body["manager_earnings"], "450.00")
         self.assertEqual(body["source_kind"], "own_client")
         self.assertEqual(body["payout_status"], "held_in_escrow")
 
@@ -144,9 +145,12 @@ class ManagerMoneyTests(TestCase):
         response = self._money(job)
         body = response.json()
         self.assertEqual(Decimal(body["printy_fee"]), expected.printy_fee)
+        # What the manager is really paid, and the three shares add up.
+        self.assertEqual(Decimal(body["manager_earnings"]), expected.manager_payout)
+        self.assertEqual(Decimal(body["printer_price"]), expected.shop_payout)
         self.assertEqual(
-            Decimal(body["manager_earnings"]),
-            expected.client_total - expected.production_cost - expected.printy_fee,
+            sum(Decimal(body[key]) for key in ("printer_price", "manager_earnings", "printy_fee")),
+            Decimal(body["client_price"]),
         )
         self.assertEqual(body["source_kind"], "printy_sourced")
         self.assertEqual(body["payout_status"], "released")
@@ -206,23 +210,23 @@ class ManagerMoneyTests(TestCase):
         week = self.api.get("/api/manager-money/summary/?range=7d").json()
         # held own + released printy + refunded counted; cancelled + test + 10d-old excluded.
         self.assertEqual(week["totals"]["job_count"], 3)
-        self.assertEqual(week["totals"]["earnings_held_in_escrow"], "500.00")
+        self.assertEqual(week["totals"]["earnings_held_in_escrow"], "450.00")
         # The released Printy-sourced job sits inside the 7-day window too:
-        # earnings 1500 - 1000 - 225 fee = 275.
-        self.assertEqual(week["totals"]["earnings_released"], "275.00")
+        # earnings 1500 - 1050 printer share - 225 fee = 225.
+        self.assertEqual(week["totals"]["earnings_released"], "225.00")
         self.assertEqual(week["by_source"]["own_client"]["job_count"], 1)
         self.assertEqual(week["by_source"]["printy_sourced"]["job_count"], 2)
         self.assertEqual(week["by_source"]["printy_sourced"]["fees_paid"], "225.00")
 
         month = self.api.get("/api/manager-money/summary/?range=30d").json()
         self.assertEqual(month["totals"]["job_count"], 4)
-        self.assertEqual(month["totals"]["earnings_released"], "775.00")
+        self.assertEqual(month["totals"]["earnings_released"], "675.00")
 
         with_test = self.api.get(
             "/api/manager-money/summary/?range=7d&include_test=1"
         ).json()
         self.assertEqual(with_test["totals"]["job_count"], 4)
-        self.assertEqual(with_test["totals"]["earnings_held_in_escrow"], "1000.00")
+        self.assertEqual(with_test["totals"]["earnings_held_in_escrow"], "900.00")
 
         self.assertEqual(
             Decimal(seeded["released_split"].printy_fee) >= 0, True
@@ -255,7 +259,7 @@ class ManagerMoneyTests(TestCase):
         self.api.force_authenticate(user=self.manager)
         own = self.api.get(f"/api/manager-money/quotes/{quote_id}/")
         self.assertEqual(own.status_code, 200, own.content)
-        self.assertEqual(own.json()["printer_price"], "1000.00")
+        self.assertEqual(own.json()["printer_price"], "1050.00")
         self.api.force_authenticate(user=self.other_manager)
         self.assertEqual(
             self.api.get(f"/api/manager-money/quotes/{quote_id}/").status_code, 404
@@ -296,17 +300,17 @@ class ManagerMoneyTests(TestCase):
         self.assertEqual(response.status_code, 200, response.content)
         body = response.json()
         # New client captured by this manager -> fee waived (law 46).
-        self.assertEqual(body["printer_price"], "1234.00")
+        self.assertEqual(body["printer_price"], "1296.00")
         self.assertEqual(body["markup"], "617.00")
         self.assertEqual(body["client_price"], "1851.00")
         self.assertEqual(body["printy_fee"], "0.00")
-        self.assertEqual(body["manager_earnings"], "617.00")
+        self.assertEqual(body["manager_earnings"], "555.00")
         self.assertIs(body["fee_waived"], True)
 
         self.api.force_authenticate(user=self.buyer)
         forbidden = self.api.post("/api/manager-money/preview/", {}, format="json")
         self.assertEqual(forbidden.status_code, 403)
-        self.assertNotIn("1234", forbidden.content.decode())
+        self.assertNotIn("1296", forbidden.content.decode())
 
     # -- admin ----------------------------------------------------------------------
     def test_admin_money_summary_and_split_readonly(self):
