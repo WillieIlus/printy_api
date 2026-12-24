@@ -2,9 +2,8 @@
 
 Why this exists
 ---------------
-``UserProfile.phone_verified_at`` is what :mod:`jobs.auto_payouts` reads before
-it sends a manager's or shop owner's money. Before this module there was **no
-product path** that set it for a normal account:
+``UserProfile.phone_verified_at`` is the "this number is proven" flag. No product
+path used to set it for a normal account:
 
 * sign-up, ``PATCH /api/auth/me/``, the manager profile form and the M-Pesa
   "save this number" helper all write the number with ``verified=False``;
@@ -13,15 +12,22 @@ product path** that set it for a normal account:
 * Django admin shows ``phone_normalized`` / ``phone_verified_at`` read-only, so
   staff could not fix it either.
 
-The result was that every payout for a self-registered manager or printer sat
-``pending`` with ``waiting_reason="recipient_phone_unverified"`` forever.
-
 This module adds the missing proof: a one-time code sent to the number itself.
 It reuses :mod:`clients.services.otp` (hashed, expiring, attempt-limited,
 resend-throttled codes) under its own purpose, so a link OTP can never verify an
 account phone. Staff can still override by hand — see
 ``accounts/management/commands/verify_profile_phone.py`` and the UserProfile
 admin actions — for people who verify over a phone call.
+
+Two independent switches decide how it is used:
+
+* ``PHONE_OTP_ENABLED`` — OFF by default, because every code is a billable SMS.
+  While off, both endpoints answer ``503 otp_paused`` and nothing is sent;
+  staff verify numbers instead.
+* ``PAYOUT_REQUIRE_VERIFIED_PHONE`` — OFF by default, so
+  :mod:`jobs.auto_payouts` pays a manager or shop owner on any valid number
+  saved on their profile and does **not** wait for this stamp. Turn it on to
+  require the proof established here.
 """
 
 from __future__ import annotations

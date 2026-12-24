@@ -755,6 +755,15 @@ from config.payout_config import auto_payout_config_errors as _auto_payout_confi
 from config.payout_config import env_flag as _env_flag  # noqa: E402
 
 AUTO_PAYOUTS_ENABLED = _env_flag(_get_env("AUTO_PAYOUTS_ENABLED", default=""))
+# Payee phone policy. OFF (the current default): a manager or shop owner is paid
+# on any valid M-Pesa number saved on their profile, verified or not, so money
+# moves now instead of waiting for a number to be proven. ON: restore the strict
+# gate that requires UserProfile.phone_verified_at (see
+# docs/PHONE_VERIFICATION.md). Either way the number must be a usable
+# 2547XXXXXXXX / 2541XXXXXXXX MSISDN and the payee must hold can_receive_payouts.
+PAYOUT_REQUIRE_VERIFIED_PHONE = _env_flag(
+    _get_env("PAYOUT_REQUIRE_VERIFIED_PHONE", default="")
+)
 MPESA_B2C_SHORTCODE = _get_env("MPESA_B2C_SHORTCODE", default="")
 MPESA_B2C_INITIATOR_NAME = _get_env("MPESA_B2C_INITIATOR_NAME", default="") or MPESA_INITIATOR_NAME
 MPESA_B2C_SECURITY_CREDENTIAL = _get_env("MPESA_B2C_SECURITY_CREDENTIAL", default="") or MPESA_SECURITY_CREDENTIAL

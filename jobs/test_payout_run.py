@@ -367,6 +367,22 @@ class PayoutRunExecuteTests(PayoutRunBase):
         self.assertEqual(PayoutRun.objects.count(), 3)
         self.assertEqual(P.objects.filter(status=P.STATUS_PROCESSING).count(), 4)
 
+    def test_execute_pays_unverified_but_valid_numbers(self):
+        """The payout run must not wait for phone verification (default policy)."""
+        UserProfile.objects.filter(user=self.manager1).update(phone_verified_at=None)
+        UserProfile.objects.filter(user=self.printer1).update(phone_verified_at=None)
+        job = self.make_job(manager=self.manager1, printer=self.printer1, tag="uv1")
+        rows = self.prepare(job)
+        fake = FakeB2C()
+        result = self.execute(payout_ids=[row.id for row in rows], client=fake, token="uv-token")
+        self.assertEqual(len(fake.calls), 2)
+        self.assertEqual({outcome["status"] for outcome in result["outcomes"]}, {"processing"})
+        self.assertEqual(
+            sorted(call["msisdn"] for call in fake.calls),
+            ["254711000001", "254711000011"],
+        )
+        self.assertEqual(P.objects.filter(status=P.STATUS_PROCESSING).count(), 2)
+
     def test_validation_blocks_only_its_group_and_other_groups_proceed(self):
         good_manager_job = self.make_job(manager=self.manager1, printer=self.printer2, tag="v1")
         disputed_job = self.make_job(manager=self.manager1, printer=self.printer2, tag="v2")
@@ -413,7 +429,9 @@ class PayoutRunExecuteTests(PayoutRunBase):
             partner_profile_enabled=True, name="No Phone",
         )
         nophone = self.make_job(manager=nophone_mgr, printer=self.printer2, tag="d3")
-        cases.append(("recipient_phone_unverified", nophone, self.prepare(nophone)))
+        # No number at all: unverified-but-valid numbers are payable while
+        # PAYOUT_REQUIRE_VERIFIED_PHONE is off, so this case removes the phone.
+        cases.append(("recipient_phone_missing", nophone, self.prepare(nophone)))
 
         inflight = self.make_job(manager=self.manager3, printer=self.printer2, tag="d4")
         inflight_rows = self.prepare(inflight)

@@ -13,7 +13,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import re
 import uuid
 from collections import OrderedDict
 from datetime import timedelta
@@ -50,7 +49,6 @@ HELD_PAYMENT_STATUSES = {
     ManagedJobPaymentStatus.RELEASE_READY,
     ManagedJobPaymentStatus.PAYOUT_ON_HOLD,
 }
-_MSISDN_RE = re.compile(r"^254[17]\d{8}$")
 
 STATUS_QUEUED = PayoutRun.STATUS_QUEUED
 STATUS_PROCESSING = PayoutRun.STATUS_PROCESSING
@@ -195,7 +193,13 @@ def _mask_phone(value: str) -> str:
 
 
 def recipient_phone_info(user) -> dict:
-    """Return {msisdn, masked, status, detail} for a payout recipient."""
+    """Return {msisdn, masked, status, detail} for a payout recipient.
+
+    ``status`` is ``verified`` (number proven), ``usable`` (valid number, not
+    proven — payable while ``PAYOUT_REQUIRE_VERIFIED_PHONE`` is off),
+    ``unverified`` (only when that policy is on), ``invalid`` or ``missing``.
+    Only a usable/verified number ever populates ``msisdn``.
+    """
     if user is None:
         return {
             "msisdn": "",
@@ -203,32 +207,32 @@ def recipient_phone_info(user) -> dict:
             "status": "missing",
             "detail": "No recipient account for this payout.",
         }
-    from accounts.models import UserProfile
-
-    profile = (
-        UserProfile.objects.filter(user=user)
-        .only("phone", "phone_normalized", "phone_verified_at")
-        .first()
-    )
-    raw = str(getattr(profile, "phone", "") or "") if profile else ""
-    normalized = str(getattr(profile, "phone_normalized", "") or "") if profile else ""
-    candidate = (normalized or raw).strip()
-    verified = auto_payouts.verified_msisdn(user)
-    if verified:
-        if _MSISDN_RE.match(verified):
-            return {
-                "msisdn": verified,
-                "masked": _mask_phone(verified),
-                "status": "verified",
-                "detail": "",
-            }
+    candidate = auto_payouts.stored_msisdn(user)
+    if not candidate:
         return {
             "msisdn": "",
-            "masked": _mask_phone(verified or candidate),
-            "status": "invalid",
-            "detail": "The recipient has a verified phone number with an invalid M-Pesa format.",
+            "masked": "",
+            "status": "missing",
+            "detail": "The recipient has no phone number saved on their account.",
         }
-    if candidate:
+    if not auto_payouts.is_valid_msisdn(candidate):
+        return {
+            "msisdn": "",
+            "masked": _mask_phone(candidate),
+            "status": "invalid",
+            "detail": (
+                "The recipient's saved phone number is not a usable M-Pesa number "
+                "(2547XXXXXXXX or 2541XXXXXXXX)."
+            ),
+        }
+    if auto_payouts.phone_is_verified(user):
+        return {
+            "msisdn": candidate,
+            "masked": _mask_phone(candidate),
+            "status": "verified",
+            "detail": "",
+        }
+    if auto_payouts.require_verified_phone():
         return {
             "msisdn": "",
             "masked": _mask_phone(candidate),
@@ -236,10 +240,10 @@ def recipient_phone_info(user) -> dict:
             "detail": "The recipient has no verified valid M-Pesa phone number.",
         }
     return {
-        "msisdn": "",
-        "masked": "",
-        "status": "missing",
-        "detail": "No recipient account for this payout.",
+        "msisdn": candidate,
+        "masked": _mask_phone(candidate),
+        "status": "usable",
+        "detail": "Unverified number; payable while phone verification is optional.",
     }
 
 
@@ -259,6 +263,7 @@ def _recipient_payload(user) -> dict:
         "phone_masked": info["masked"],
         "phone_status": info["status"],
         "verified": info["status"] == "verified",
+        "phone_payable": info["status"] in {"verified", "usable"},
     }
 
 
@@ -330,8 +335,12 @@ def _payee_blockers(payee, recipient) -> list[dict]:
     if not auto_payouts.can_receive_payouts(recipient):
         blockers.append(_blocker("recipient_cannot_receive_payouts"))
     info = recipient_phone_info(recipient)
-    if info["status"] != "verified":
-        blockers.append(_blocker("recipient_phone_unverified", info["detail"]))
+    if info["status"] == "missing":
+        blockers.append(_blocker(auto_payouts.WAIT_PHONE_MISSING, info["detail"]))
+    elif info["status"] == "invalid":
+        blockers.append(_blocker(auto_payouts.WAIT_PHONE_INVALID, info["detail"]))
+    elif info["status"] == "unverified":
+        blockers.append(_blocker(auto_payouts.WAIT_PHONE_UNVERIFIED, info["detail"]))
     return blockers
 
 

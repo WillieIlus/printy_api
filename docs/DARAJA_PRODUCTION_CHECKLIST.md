@@ -372,19 +372,23 @@ every item below is ticked. Code: `jobs/auto_payouts.py`, `jobs/payout_state.py`
 5. The amounts come from the stored `QuoteFinancialSplit` (`shop_payout`,
    `broker_payout`), match the job/assignment copies, are whole KES, and
    `shop + manager <= client_total`. Anything else goes to `needs_review`.
-6. The payee can receive payouts (`can_receive_payouts`) and has a verified
-   phone (`UserProfile.phone_verified_at` + `phone_normalized`). Otherwise the
-   payout stays `pending` with a `waiting_reason` that admins can see.
+6. The payee can receive payouts (`can_receive_payouts`) and has a usable
+   M-Pesa number on their profile — a valid `2547XXXXXXXX` / `2541XXXXXXXX`
+   MSISDN is required, verification is **not** (the default policy,
+   `PAYOUT_REQUIRE_VERIFIED_PHONE` off). Otherwise the payout stays `pending`
+   with a `waiting_reason` admins can see: `recipient_phone_missing`,
+   `recipient_phone_invalid`, `recipient_cannot_receive_payouts`, or
+   `recipient_phone_unverified` when the strict policy is switched on.
 
    Verification comes from the self-service OTP flow
    (`POST /api/auth/phone/request-code/` → `POST /api/auth/phone/verify/`) or a
    staff override (`manage.py verify_profile_phone`, UserProfile admin actions).
    Every other phone write — sign-up, `PATCH /api/auth/me/`, the manager form,
    the M-Pesa "save number" helper — stores the number **unverified**, and
-   changing the number clears an existing stamp. The SMS flow is paused by
-   default (`PHONE_OTP_ENABLED`); until it is enabled, verify numbers with
-   `manage.py verify_profile_phone` before turning payouts on. See
-   `docs/PHONE_VERIFICATION.md`.
+   changing the number clears an existing stamp. **None of that blocks a
+   payout today**: verification is optional (`PAYOUT_REQUIRE_VERIFIED_PHONE`
+   off) and the SMS flow is paused (`PHONE_OTP_ENABLED` off), so the person just
+   needs a valid number saved. See `docs/PHONE_VERIFICATION.md`.
 7. The payout is under `AUTO_PAYOUT_MAX_AMOUNT` and today's total (Nairobi
    day: processing + released + needs_review) stays under
    `AUTO_PAYOUT_DAILY_CAP`; otherwise `needs_review`.
@@ -416,6 +420,17 @@ short callback secret. With it off, nothing is required and nothing is sent.
 ```bash
 # cron, e.g. every 5 minutes
 python manage.py run_auto_payouts
+```
+
+Prove the pipeline before real money moves — the dry run prepares payout rows
+and prints, per payout, whether it would send and why not. It never builds a B2C
+request:
+
+```bash
+python manage.py run_auto_payouts --dry-run
+# DRY RUN: jobs_checked=3 due=2 would_send=1 (nothing sent)
+#   payout=7 job=PR-1001 role=manager amount=240.00 msisdn=254711000001 -> WOULD SEND
+#   payout=8 job=PR-1001 role=shop amount=800.00 msisdn=- -> skip: recipient_phone_missing
 ```
 
 `scripts/printy.cron` holds the entry and `scripts/install_cron.sh` installs it
@@ -487,8 +502,9 @@ manager payouts, clients: 403).
 - [ ] Caps agreed with finance.
 - [ ] Cron installed (`scripts/install_cron.sh`); an alert on `needs_review`
       payouts.
-- [ ] Managers and shop owners told how to verify their number
-      (`docs/PHONE_VERIFICATION.md`); ops know the `verify_profile_phone`
-      override for anyone who cannot complete the OTP.
+- [ ] Every payee has a valid M-Pesa number saved (`recipient_phone_missing` /
+      `recipient_phone_invalid` must be empty in `/api/admin/payouts/`); ops
+      know the `verify_profile_phone` override if the strict policy is turned
+      on later. See `docs/PHONE_VERIFICATION.md`.
 - [ ] Then set `AUTO_PAYOUTS_ENABLED=true`. To stop: set it back to false.
       In-flight payouts still reconcile from their callbacks.

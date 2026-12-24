@@ -164,17 +164,18 @@ Follow `docs/DARAJA_PRODUCTION_CHECKLIST.md`, in particular:
    `AUTO_PAYOUT_*` and `MPESA_B2C_*` variables are in `docs/env_vars.md`;
    `scripts/printy.cron` is the template.
 
-5. **Tell managers and printers how to verify their phone number** before you
-   turn automatic payouts on. A payout is only sent to an account whose
-   `UserProfile.phone_verified_at` is set, and every self-service phone write
-   leaves it empty. They use
-   `POST /api/auth/phone/request-code/` → `POST /api/auth/phone/verify/`;
-   ops can override with `manage.py verify_profile_phone` after a call-back.
-   See `docs/PHONE_VERIFICATION.md`. The SMS flow itself ships **paused**
-   (`PHONE_OTP_ENABLED` unset/false, `503 otp_paused`, nothing billed); set it
-   to `true` only when the SMS budget is approved. Running it also needs a live
-   `MESSAGE_PROVIDER` (Africa's Talking); with the stub in production
-   `check --deploy` warns with `printy.W904` and every OTP answers 503.
+5. **Check every payee has a usable number.** Payouts do **not** require phone
+   verification (`PAYOUT_REQUIRE_VERIFIED_PHONE` is off): a valid
+   `2547…`/`2541…` number on the profile is enough. Before turning
+   `AUTO_PAYOUTS_ENABLED` on, confirm `/api/admin/payouts/` shows no
+   `recipient_phone_missing` / `recipient_phone_invalid` rows. The self-service
+   SMS flow ships **paused** (`PHONE_OTP_ENABLED` unset/false,
+   `503 otp_paused`, nothing billed); set it to `true` only when the SMS budget
+   is approved, and it needs a live `MESSAGE_PROVIDER` (Africa's Talking) — with
+   the stub in production `check --deploy` warns with `printy.W904`. To make
+   verification mandatory again, set `PAYOUT_REQUIRE_VERIFIED_PHONE=true` after
+   numbers are proven (OTP or `manage.py verify_profile_phone`). See
+   `docs/PHONE_VERIFICATION.md`.
 
 ## 7. Rotating `MPESA_CALLBACK_SECRET`
 
