@@ -74,6 +74,13 @@ def _ensure_current_status(*, assignment: JobAssignment, allowed: set[str], acti
     if assignment.status not in allowed:
         allowed_labels = ", ".join(sorted(allowed))
         raise ValueError(f"Cannot {action} from '{assignment.status}'. Allowed states: {allowed_labels}.")
+    _ensure_no_dispute(assignment.managed_job)
+
+
+def _ensure_no_dispute(managed_job: ManagedJob) -> None:
+    """An open dispute pauses the job. A step here would also overwrite ``disputed``."""
+    if managed_job.dispute_open or managed_job.status == ManagedJobStatus.DISPUTED:
+        raise ValueError("A dispute is open on this job. Printy decides how it goes on.")
 
 
 def _notify_progress(*, assignment: JobAssignment, actor, message: str) -> None:
@@ -339,6 +346,7 @@ def mark_assignment_completed(*, assignment: JobAssignment, actor=None, note: st
 @transaction.atomic
 def report_assignment_issue(*, assignment: JobAssignment, actor=None, note: str = "") -> JobAssignment:
     managed_job = assignment.managed_job
+    _ensure_no_dispute(managed_job)
     assignment.operational_snapshot = {
         **_as_dict(assignment.operational_snapshot),
         "issue_note": note,

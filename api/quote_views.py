@@ -70,14 +70,19 @@ from .quote_serializers import (
 
 
 def _create_request_message(*, quote_request, sender=None, sender_role="system", message_kind="note", body="", quote=None, metadata=None):
-    recipient = quote_request.created_by if sender_role == "shop" else quote_request.shop.owner
-    recipient_role = (
-        QuoteRequestMessage.RecipientRole.CLIENT
-        if sender_role == "shop"
-        else QuoteRequestMessage.RecipientRole.SHOP_OWNER
-    )
+    # A managed request has a print manager and usually no shop. The client deals
+    # with that manager, so that is who hears about it.
+    manager = quote_request.assigned_manager or quote_request.created_by_manager
+    if sender_role == "shop":
+        recipient, recipient_role = quote_request.created_by, QuoteRequestMessage.RecipientRole.CLIENT
+    elif manager is not None:
+        recipient, recipient_role = manager, QuoteRequestMessage.RecipientRole.MANAGER
+    else:
+        recipient = getattr(quote_request.shop, "owner", None)
+        recipient_role = QuoteRequestMessage.RecipientRole.SHOP_OWNER
     message_type = QuoteRequestMessage.MessageType.SYSTEM_NOTICE
-    if sender_role == "client" and message_kind == "status" and not quote:
+    cancelled = (metadata or {}).get("status") == QuoteStatus.CANCELLED
+    if sender_role == "client" and message_kind == "status" and not quote and not cancelled:
         message_type = QuoteRequestMessage.MessageType.QUOTE_REQUEST_CREATED
     elif sender_role == "shop" and message_kind == "question":
         message_type = QuoteRequestMessage.MessageType.QUOTE_QUESTION

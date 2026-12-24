@@ -775,6 +775,9 @@ class PartnerAssignedQuoteCreateSerializer(serializers.Serializer):
     pricing_snapshot = serializers.JSONField()
     markup_pct = serializers.DecimalField(max_digits=7, decimal_places=2, min_value=Decimal("0.00"))
 
+    # Given when the manager priced another quantity than the client first asked for.
+    quantity = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+
     def validate(self, attrs):
         pricing_snapshot = attrs.get("pricing_snapshot")
         if not isinstance(pricing_snapshot, dict):
@@ -807,6 +810,9 @@ class PartnerAssignedQuoteCreateSerializer(serializers.Serializer):
             validate_partner_markup_amount(base_price=production_amount, markup_amount=markup_amount)
         except ValueError as exc:
             raise serializers.ValidationError({"markup_pct": [str(exc)]})
+        priced_quantity = _as_dict(preview).get("quantity")
+        if attrs.get("quantity") and priced_quantity and str(priced_quantity) != str(attrs["quantity"]):
+            raise serializers.ValidationError({"quantity": ["This price is for another quantity. Refresh the prices."]})
         attrs["partner_markup"] = markup_amount
         return attrs
 
@@ -1682,7 +1688,21 @@ class QuoteResponseReadSerializer(serializers.ModelSerializer):
         return self._whatsapp_handoff(obj).get("label", "")
 
     def get_conversation(self, obj):
-        messages = obj.messages.select_related("sender").order_by("created_at", "id")
+        messages = obj.messages.all()
+        quote_request = obj.quote_request
+        user_id = getattr(getattr(self.context.get("request"), "user", None), "id", None)
+        if quote_request.assigned_manager_id and user_id in {
+            quote_request.created_by_id,
+            quote_request.on_behalf_of_id,
+            quote_request.assigned_manager_id,
+        }:
+            # A client and their manager have one conversation. Every new price is a
+            # new quote, and the messages about the earlier ones must not disappear.
+            # A quote that is still being prepared stays the manager's own business.
+            messages = QuoteRequestMessage.objects.filter(quote_request=quote_request, quote__isnull=False).exclude(
+                quote__status=QuoteOfferStatus.PENDING
+            )
+        messages = messages.select_related("sender").order_by("created_at", "id")
         return QuoteConversationMessageSerializer(
             messages, many=True, context=self.context
         ).data

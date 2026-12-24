@@ -93,9 +93,41 @@ def build_link_payload(quote_request, *, otp_verified: bool = False) -> dict:
     return payload
 
 
+def build_link_offer(quote_request) -> dict | None:
+    """What the client pays, and any change they have to confirm first (law 2.3 / 6.5).
+
+    Only returned after the OTP: the link alone does not show the price.
+    """
+    from quotes.choices import QuoteOfferStatus
+
+    quote = (
+        quote_request.quotes.filter(
+            status__in=[
+                QuoteOfferStatus.SENT,
+                QuoteOfferStatus.REVISED,
+                QuoteOfferStatus.MODIFIED,
+                QuoteOfferStatus.ACCEPTED,
+            ]
+        )
+        .order_by("-created_at", "-id")
+        .first()
+    )
+    if quote is None or quote.total is None:
+        return None
+    changed = quote_request.price_updated and quote_request.price_updated_old_total != quote.total
+    return {
+        "total": str(quote.total),
+        "price_updated": bool(quote_request.price_updated),
+        "old_total": str(quote_request.price_updated_old_total) if changed else None,
+        "date_updated": bool(quote_request.date_updated),
+        "new_date": _iso(quote_request.date_updated_new) if quote_request.date_updated else None,
+    }
+
+
 __all__ = [
     "CreateRequestForClientSerializer",
     "OtpRequestSerializer",
     "OtpVerifySerializer",
+    "build_link_offer",
     "build_link_payload",
 ]

@@ -240,7 +240,8 @@ def _finishing_label(raw: Any, product_key: str) -> str:
         else:
             value = entry
         slug = normalize_finishing_slug(value) if value not in (None, "") else ""
-        if not slug:
+        # "none" is how the calculator stores "no finishing"; it is not a finishing.
+        if not slug or slug == "none":
             continue
         words = slug.replace("_", " ").replace("-", " ").split()
         if not words:

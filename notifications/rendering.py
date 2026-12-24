@@ -685,6 +685,20 @@ _EVENT_COPY: dict[str, dict[str, tuple[str, str]]] = {
     "issue_reported": {
         "manager": ("Production issue reported", "A production issue was reported on the job."),
     },
+    "production_resumed": {
+        "printer": ("Production continues", "Your manager looked at the issue. You can go on with the job."),
+    },
+    "sent_back_to_print": {
+        "printer": ("Print this job again", "Your manager sent the work back. Read the note on the job, then print it again."),
+    },
+    "delivery_failed": {
+        "buyer": ("Delivery did not succeed", "Your parcel could not be handed over. Your manager is arranging a new delivery."),
+        "printer": ("Delivery did not succeed", "The parcel could not be handed over. The manager is arranging a new delivery."),
+    },
+    "delivery_rearranged": {
+        "buyer": ("New delivery arranged", "Your job is on its way again. The handover code is still the same."),
+        "printer": ("New delivery arranged", "The parcel goes out again with the same handover code."),
+    },
     "delivered": {
         "buyer": ("Job dispatched", "Your job is on its way. Confirm receipt with the handover code."),
         "manager": ("Job dispatched", "The job has been marked dispatched."),

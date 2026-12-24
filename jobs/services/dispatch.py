@@ -51,6 +51,8 @@ def _notify_shop_dispatched(*, managed_job: ManagedJob, target_shop, dispatched_
 @transaction.atomic
 def dispatch_job_to_shop(*, managed_job: ManagedJob, dispatched_by, shop=None, notes: str = "") -> JobAssignment:
     managed_job = ManagedJob.objects.select_for_update(of=("self",)).select_related("source_quote", "assigned_shop").get(pk=managed_job.pk)
+    if managed_job.dispute_open or managed_job.status == ManagedJobStatus.DISPUTED:
+        raise ValidationError("A dispute is open on this job. Printy decides how it goes on.")
     if managed_job.payment_status != ManagedJobPaymentStatus.CONFIRMED and managed_job.status != ManagedJobStatus.PAYMENT_CONFIRMED:
         raise ValidationError("Client payment must be confirmed before dispatch.")
     require_artwork_confirmation_dispatch_ready(managed_job)

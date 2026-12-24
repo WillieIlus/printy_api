@@ -453,6 +453,8 @@ class JobAssignmentSerializer(serializers.ModelSerializer):
         return self.get_production_stage(obj)
 
     def get_next_allowed_actions(self, obj):
+        if obj.managed_job.dispute_open or str(obj.managed_job.status) == "disputed":
+            return []
         status = str(obj.status or "").lower()
         if status == "pending":
             return ["accept", "reject"]

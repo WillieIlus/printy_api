@@ -35,6 +35,7 @@ from clients.serializers import (
     CreateRequestForClientSerializer,
     OtpRequestSerializer,
     OtpVerifySerializer,
+    build_link_offer,
     build_link_payload,
 )
 from clients.services import links as link_service
@@ -417,6 +418,7 @@ class ClientLinkOtpVerifyView(APIView):
                 "detail": "Phone verified.",
                 "otp_token": challenge.verified_token,
                 "expires_at": challenge.expires_at.isoformat(),
+                "offer": build_link_offer(quote_request),
             }
         )
 

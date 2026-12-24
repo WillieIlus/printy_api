@@ -504,6 +504,27 @@ def create_partner_quote(
 
 
 @transaction.atomic
+def apply_revised_quantity(*, quote_request, quote, request_snapshot: dict[str, Any], quantity: int) -> None:
+    """Write the quantity of a sent price into the request itself.
+
+    The job, the printer's spec and the client's page all read the quantity from
+    the request, so the price and the order have to change together. Offers for the
+    old quantity can no longer be accepted. ``request_snapshot`` is changed in
+    place because the caller goes on to save it.
+    """
+    for key in ("calculator_inputs", "request_snapshot"):
+        if isinstance(request_snapshot.get(key), dict):
+            request_snapshot[key] = {**request_snapshot[key], "quantity": quantity}
+    if "quantity" in request_snapshot or not isinstance(request_snapshot.get("calculator_inputs"), dict):
+        request_snapshot["quantity"] = quantity
+    quote_request.request_snapshot = request_snapshot
+    quote_request.save(update_fields=["request_snapshot", "updated_at"])
+    quote_request.items.exclude(quantity=quantity).update(quantity=quantity)
+    quote_request.quotes.filter(client_quote_status="sent").exclude(pk=quote.pk).update(
+        client_quote_status="superseded", updated_at=timezone.now()
+    )
+
+
 def respond_to_assigned_quote_request(
     *,
     partner_user,
@@ -512,7 +533,10 @@ def respond_to_assigned_quote_request(
     pricing_snapshot: dict[str, Any],
     partner_markup: Decimal,
     note: str = "",
+    quantity: int | None = None,
 ) -> dict[str, Any]:
+    if quantity and quote_request.items.count() > 1:
+        raise ValueError("This request has several items. Ask the client for a new request instead.")
     validate_partner_markup(pricing_snapshot=pricing_snapshot, shop=shop, partner_markup=partner_markup)
     # LAW 4-5: the decision belongs to this request's manager/client pair, and the
     # preview, the sent quote and the persisted split all use this one value.
@@ -562,6 +586,9 @@ def respond_to_assigned_quote_request(
         note=note or "Your Print Manager has done the pricing for you. Review the price and delivery date, then accept when you are ready - your money stays safe in escrow until you confirm delivery.",
     )
     response_snapshot["internal_pricing_snapshot"] = _internal_pricing_snapshot(split=split)
+    if quantity:
+        # Applied to the request when this quote is sent (apply_revised_quantity).
+        response_snapshot["revised_quantity"] = quantity
     if preview.get("quantity_pricing"):
         response_snapshot["quantity_pricing_snapshot"] = preview["quantity_pricing"]
     response = create_quote_response(

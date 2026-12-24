@@ -60,7 +60,7 @@ from quotes.choices import QuoteStatus
 from quotes.guardrails import calculate_quote_expiry, validate_partner_markup_amount
 from quotes.models import QuoteRequest, Quote
 from quotes.status_normalization import normalize_quote_response_status, quote_response_status_label
-from quotes.partner_services import respond_to_assigned_quote_request
+from quotes.partner_services import apply_revised_quantity, respond_to_assigned_quote_request
 from quotes.speed_offer import build_speed_offer_rows, buyer_speed_options_from_snapshot
 from services.pricing.speed_tiers import (
     apply_speed_selection,
@@ -1245,6 +1245,28 @@ class BaseRoleDetailView(BaseDashboardHomeView):
             # needs_attention/muted.
             **read_fields(viewer_read_at),
         }
+        ended = {
+            QuoteStatus.CANCELLED: ("cancelled", "Withdrawn"),
+            QuoteStatus.REJECTED: ("rejected", "Declined"),
+        }.get(quote_request.status)
+        if ended and not client_view:
+            # The offer keeps its own status. Nothing can be priced or sent any more,
+            # so the manager must not see it as pending or sent.
+            row["status"], row["status_label"] = ended
+            row["raw_status"] = quote_request.status
+        if not client_view:
+            # What the client picked in the calculator. The manager prices from
+            # this, so a request for a faster print cannot go unnoticed.
+            asked = _dashboard_dict(self._request_snapshot_root(quote_request).get("request_details"))
+            row["client_request"] = {
+                "speed": str(asked.get("speed") or ""),
+                "delivery_location": str(asked.get("delivery_location") or ""),
+                "notes": quote_request.notes or "",
+                # One item has one quantity the manager can price again; several have not.
+                "quantity": _dashboard_int(self._assigned_request_match_payload(quote_request).get("quantity"))
+                if len(quote_request.items.all()) < 2
+                else None,
+            }
         quote_viewer_role = "buyer" if client_view else "manager"
         row["next_step"] = resolve_quote_next_step(
             quote_request=quote_request,
@@ -1493,7 +1515,9 @@ class ClientTrackedJobsView(BaseRoleDetailView):
     allowed_roles = (CANONICAL_CLIENT_ROLE,)
 
     def get(self, request):
-        results = buyer_tracked_jobs(user=request.user)
+        results = buyer_tracked_jobs(
+            user=request.user, history=str(request.query_params.get("history") or "") in {"1", "true"}
+        )
         return Response({"role": "client", "count": len(results), "results": results})
 
 
@@ -1993,9 +2017,11 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
             base_price = Decimal(str(existing_split.production_cost if existing_split is not None else latest_response.total))
             # Re-sending an already surcharged quote must not stack the speed uplift
             # (and the percent margin must stay anchored to the standard base).
+            # Only a quote that already went out carries the uplift. A newly prepared
+            # price is at standard speed, whatever speed the previous quote had.
             previous_multiplier = (
                 Decimal(str(quote_request.speed_multiplier or "1.00"))
-                if quote_request.speed_tier
+                if quote_request.speed_tier and already_sent_to_client
                 else Decimal("1.00")
             )
             if previous_multiplier > 0 and previous_multiplier != Decimal("1.00"):
@@ -2005,7 +2031,10 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
                 # The manager already prepared this price. Sending it to the
                 # client must keep that exact margin: defaulting to 75% here
                 # silently rewrote a 100% quote back to 75% at send time.
-                gross_margin_amount = Decimal(str(existing_split.gross_margin or "0")).quantize(Decimal("0.01"))
+                # The margin was enlarged with the production cost, so it goes back too.
+                gross_margin_amount = (
+                    Decimal(str(existing_split.gross_margin or "0")) / max(previous_multiplier, Decimal("1.00"))
+                ).quantize(Decimal("0.01"))
             elif gross_margin_type == "fixed":
                 try:
                     validate_partner_markup_amount(
@@ -2055,6 +2084,23 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
             except ValidationError as exc:
                 # Audit #6: policy cap / margin floor is a client error, not a 500.
                 return Response({"detail": exc.messages[0] if exc.messages else str(exc)}, status=400)
+        # A price prepared for another quantity changes the order when it is sent, not
+        # before: until then the client can still accept the earlier offer as it stood.
+        # Every check that can refuse this send, and the lookup of the old price, comes first.
+        revised_quantity = _dashboard_int((latest_response.response_snapshot or {}).get("revised_quantity"))
+        if revised_quantity:
+            apply_revised_quantity(
+                quote_request=quote_request,
+                quote=latest_response,
+                request_snapshot=request_snapshot,
+                quantity=revised_quantity,
+            )
+        if speed_option is None and quote_request.speed_tier:
+            # Sent without a speed means standard. Without this the request keeps the
+            # tier of an earlier quote: a due date and an uplift nobody is paying for.
+            standard_option = select_speed_option(options=speed_options, tier_key="standard")
+            if standard_option is not None:
+                apply_speed_selection(quote_request=quote_request, option=standard_option)
         speed_offer_rows = build_speed_offer_rows(
             options=speed_options,
             gross_margin_type=gross_margin_type,
@@ -2494,6 +2540,7 @@ class PartnerAssignedRequestQuoteCreateView(ManagerCapablePartnerQuoteView):
                 pricing_snapshot=serializer.validated_data["pricing_snapshot"],
                 partner_markup=serializer.validated_data["partner_markup"],
                 note=str(request.data.get("note") or "").strip(),
+                quantity=serializer.validated_data.get("quantity"),
             )
         except ValueError as exc:
             raise serializers.ValidationError({"detail": str(exc)}) from exc

@@ -254,11 +254,20 @@ class BuyerTrackedJobsTestCase(TestCase):
         self.assertEqual(results[0]["estimated_remaining_minutes"], 0)
         self.assertGreaterEqual(results[0]["overdue_minutes"], 120)
 
-    def test_delivered_job_disappears_after_24_hours(self):
+    def test_a_parcel_on_its_way_stays_until_the_buyer_confirms_it(self):
+        job = self._job(status=ManagedJobStatus.DELIVERED, delivered_at=timezone.now() - timedelta(days=4))
+        self.assertIn(job.managed_reference, [row["job_code"] for row in self._get().json()["results"]])
+        self.assertEqual(self.api_client.get(f"/api/dashboard/client/tracked-jobs/{job.id}/").status_code, 200)
+
+    def test_completed_job_leaves_the_list_after_24_hours_but_not_the_history(self):
         old = self._job(
-            status=ManagedJobStatus.DELIVERED,
+            status=ManagedJobStatus.COMPLETED,
             delivered_at=timezone.now() - timedelta(hours=25),
         )
+        self.assertNotIn(old.managed_reference, [row["job_code"] for row in self._get().json()["results"]])
+        self.assertEqual(self.api_client.get(f"/api/dashboard/client/tracked-jobs/{old.id}/").status_code, 200)
+        history = self.api_client.get(URL, {"history": "1"}).json()["results"]
+        self.assertIn(old.managed_reference, [row["job_code"] for row in history])
         recent = self._job(
             status=ManagedJobStatus.DELIVERED,
             delivered_at=timezone.now() - timedelta(hours=1),

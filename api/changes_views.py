@@ -17,6 +17,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
 
+from accounts.presence import touch
 from accounts.services.roles import (
     ActiveRoleNotHeld,
     get_request_active_role_raw,
@@ -81,6 +82,7 @@ class MeChangesView(APIView):
             return Response({"detail": str(exc)}, status=403)
 
         user = request.user
+        touch(user)
         since = _parse_since(request.query_params.get("since"))
         base = Notification.objects.filter(user=user)
         latest_id = (

@@ -287,7 +287,7 @@ def build_printer_progress(assignment: JobAssignment, *, now: datetime | None = 
     accepted = _accepted_at(assignment, job)
     paid = str(job.payment_status or "") in PAID_PAYMENT_STATUSES
     finished_job = str(job.status or "") in FINISHED_STATUSES
-    locked = str(assignment.status or "") in LOCKED_ASSIGNMENT_STATUSES
+    locked = _in_dispute(job) or str(assignment.status or "") in LOCKED_ASSIGNMENT_STATUSES
 
     by_stage: dict[str, list[JobEvent]] = {}
     for event in events:
@@ -390,7 +390,7 @@ def build_printer_progress(assignment: JobAssignment, *, now: datetime | None = 
         latest_advance
         and now - latest_advance.occurred_at <= UNDO_WINDOW
         and not finished_job
-        and str(assignment.status or "") not in LOCKED_ASSIGNMENT_STATUSES
+        and not locked
     )
     undo_expires_at = (
         latest_advance.occurred_at + UNDO_WINDOW if latest_advance and can_undo else None
@@ -444,7 +444,15 @@ def _require_paid(job: ManagedJob) -> None:
         raise PrinterWorkflowError("This job is not paid yet, so it cannot enter production.", status_code=400)
 
 
+def _in_dispute(job: ManagedJob) -> bool:
+    return bool(job.dispute_open) or str(job.status or "") == ManagedJobStatus.DISPUTED
+
+
 def _require_not_finished(job: ManagedJob, assignment: JobAssignment) -> None:
+    if _in_dispute(job):
+        raise PrinterWorkflowError(
+            "A dispute is open on this job. Printy decides how it goes on.", status_code=400, code="in_dispute"
+        )
     if str(job.status or "") in FINISHED_STATUSES:
         raise PrinterWorkflowError("This job is already finished.", status_code=400)
     if str(job.status or "") == ManagedJobStatus.CANCELLED:
@@ -834,11 +842,48 @@ def undo_printer_advance(*, assignment: JobAssignment, actor) -> tuple[JobAssign
     return assignment, build_printer_progress(assignment, now=timezone.now()), True
 
 
+def send_back_to_print(*, job: ManagedJob, assignment: JobAssignment | None, actor, note: str) -> None:
+    """The manager rejects the printed work: printing and everything after it is to be done again.
+
+    The log is append-only, so each step gets a correction, as with an undo. The
+    printer starts again at "Start printing"; the artwork check stays done.
+    """
+    if assignment is None:
+        raise PrinterWorkflowError("No print shop is working on this job.", status_code=400)
+    assignment.managed_job = job
+    again = [event for event in _advance_events(job) if event.metadata["printer_stage"] not in {"accept", "artwork_check"}]
+    if not again:
+        raise PrinterWorkflowError("Nothing has been printed on this job yet.", status_code=400)
+    now = timezone.now()
+    for event in again:
+        record_job_event(
+            managed_job=job,
+            stage=event.stage or _canonical_job_stage(str(event.metadata["printer_stage"])),
+            event=JobEvent.CORRECTION,
+            actor=actor,
+            actor_role="manager",
+            source=JobEvent.SOURCE_MANAGER,
+            occurred_at=now,
+            metadata={
+                "revert": True,
+                "printer_stage": event.metadata["printer_stage"],
+                "printer_action": event.metadata.get("printer_action"),
+                "reverted_event_id": event.id,
+                "reason": note,
+            },
+            references=event,
+        )
+    _sync_job_and_assignment(
+        assignment=assignment, job=job, stages=build_printer_progress(assignment, now=now)["stages"]
+    )
+
+
 __all__ = [
     "BUDGET_MINUTES",
     "PrinterWorkflowError",
     "advance_printer_job",
     "build_printer_progress",
+    "send_back_to_print",
     "stage_plan",
     "undo_printer_advance",
 ]

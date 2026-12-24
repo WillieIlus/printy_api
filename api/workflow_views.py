@@ -680,6 +680,19 @@ def _resolve_or_bootstrap_rate_card_shop(*, request, shop_slug: str | None = Non
     return _create_shop_from_rate_card_draft(user=request.user, shop_details=shop_details or {}), True
 
 
+def _client_counterpart(quote: Quote):
+    """Who hears from the client about a quote: their print manager when there is one.
+
+    The shop behind a managed quote must not be told about it. The client deals
+    with the manager, and the client's price is not the shop's business.
+    """
+    quote_request = quote.quote_request
+    manager = quote_request.assigned_manager or quote_request.created_by_manager
+    if manager is not None:
+        return manager, QuoteRequestMessage.RecipientRole.MANAGER
+    return quote.shop.owner, QuoteRequestMessage.RecipientRole.SHOP_OWNER
+
+
 def _create_conversation_message(
     *,
     quote_request: QuoteRequest,
@@ -2443,8 +2456,19 @@ class ClientResponseAcceptView(APIView):
         quote_request = quote.quote_request
         if quote_request.status in (QuoteStatus.REJECTED, QuoteStatus.CANCELLED, QuoteStatus.EXPIRED, QuoteStatus.CLOSED):
             return Response({"detail": "This request can no longer be accepted."}, status=status.HTTP_400_BAD_REQUEST)
+        # accept_quote_for_payment refuses this too, but by then the messages are sent.
+        if quote_request.price_updated or quote_request.date_updated:
+            changed = "price" if quote_request.price_updated else "ready date"
+            return Response(
+                {
+                    "detail": f"Your manager changed the {changed}. Please confirm the change before you accept.",
+                    "code": "change_not_acknowledged",
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         now = timezone.now()
+        counterpart, counterpart_role = _client_counterpart(quote)
         with transaction.atomic():
             quote.status = QuoteOfferStatus.ACCEPTED
             quote.accepted_at = now
@@ -2499,17 +2523,17 @@ class ClientResponseAcceptView(APIView):
                 quote_request=quote_request,
                 quote=quote,
                 sender=request.user,
-                recipient=quote.shop.owner,
-                recipient_email=getattr(quote.shop.owner, "email", ""),
+                recipient=counterpart,
+                recipient_email=getattr(counterpart, "email", ""),
                 sender_role=QuoteRequestMessage.SenderRole.CLIENT,
-                recipient_role=QuoteRequestMessage.RecipientRole.SHOP_OWNER,
+                recipient_role=counterpart_role,
                 message_kind=QuoteRequestMessage.MessageKind.STATUS,
                 message_type=QuoteRequestMessage.MessageType.QUOTE_ACCEPTED,
                 direction=QuoteRequestMessage.Direction.INBOUND,
                 subject="Quote accepted by your client",
                 body="Your quote was accepted in Printy.",
                 metadata={"quote_status": QuoteOfferStatus.ACCEPTED},
-                send_email_copy=bool(getattr(quote.shop.owner, "email", "")),
+                send_email_copy=bool(getattr(counterpart, "email", "")),
                 create_failure_notice=True,
             )
             create_quote_message(
@@ -2563,6 +2587,7 @@ class ClientResponseRejectView(APIView):
             return Response({"detail": "Accepted quotes cannot be rejected."}, status=status.HTTP_400_BAD_REQUEST)
 
         now = timezone.now()
+        counterpart, counterpart_role = _client_counterpart(quote)
         quote.status = QuoteOfferStatus.REJECTED
         quote.rejected_at = now
         quote.rejection_reason = serializer.validated_data["reason"]
@@ -2594,17 +2619,17 @@ class ClientResponseRejectView(APIView):
             quote_request=quote.quote_request,
             quote=quote,
             sender=request.user,
-            recipient=quote.shop.owner,
-            recipient_email=getattr(quote.shop.owner, "email", ""),
+            recipient=counterpart,
+            recipient_email=getattr(counterpart, "email", ""),
             sender_role=QuoteRequestMessage.SenderRole.CLIENT,
-            recipient_role=QuoteRequestMessage.RecipientRole.SHOP_OWNER,
+            recipient_role=counterpart_role,
             message_kind=QuoteRequestMessage.MessageKind.REJECTION,
             message_type=QuoteRequestMessage.MessageType.QUOTE_REJECTED,
             direction=QuoteRequestMessage.Direction.INBOUND,
             subject="Quote rejected by client",
             body=quote.rejection_message or quote.rejection_reason,
             metadata={"reason": quote.rejection_reason},
-            send_email_copy=bool(getattr(quote.shop.owner, "email", "")),
+            send_email_copy=bool(getattr(counterpart, "email", "")),
             create_failure_notice=True,
         )
         from notifications.fanout import emit_event
@@ -2643,13 +2668,14 @@ class ClientResponseReplyView(APIView):
             )
         serializer = ClientResponseReplySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        counterpart, counterpart_role = _client_counterpart(quote)
         message_obj = _create_conversation_message(
             quote_request=quote.quote_request,
             quote=quote,
             sender=request.user,
-            recipient=quote.shop.owner,
+            recipient=counterpart,
             sender_role=QuoteRequestMessage.SenderRole.CLIENT,
-            recipient_role=QuoteRequestMessage.RecipientRole.SHOP_OWNER,
+            recipient_role=counterpart_role,
             subject=serializer.validated_data.get("subject", ""),
             message=serializer.validated_data["message"],
             conversation_type=serializer.validated_data["message_type"],
@@ -2661,13 +2687,13 @@ class ClientResponseReplyView(APIView):
             proposed_size=serializer.validated_data.get("proposed_size", ""),
             proposed_finishing=serializer.validated_data.get("proposed_finishing"),
         )
-        if quote.shop.owner_id and quote.shop.owner_id != request.user.id:
+        if counterpart is not None and counterpart.id != request.user.id:
             notify_quote_event(
-                recipient=quote.shop.owner,
+                recipient=counterpart,
                 notification_type=Notification.BUYER_CLARIFICATION_SENT,
                 message=f"The client replied on Request #{quote.quote_request_id}.",
-                object_type="quote",
-                object_id=quote.id,
+                object_type="quote_request",
+                object_id=quote.quote_request_id,
                 actor=request.user,
             )
         return Response(

@@ -8,6 +8,7 @@ from decimal import Decimal
 from typing import Any, Iterable
 
 from django.db.models import Q
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
@@ -64,16 +65,14 @@ _READY_STATUSES = {
 }
 
 
-def tracked_jobs_queryset(*, user, now: datetime | None = None):
-    now = now or timezone.now()
-    cutoff = now - timedelta(hours=24)
+def tracked_jobs_queryset(*, user):
+    """Every paid job of this buyer, finished ones included: a buyer can always open their own order."""
     return (
         ManagedJob.objects.filter(
             Q(client=user) | Q(client__isnull=True, created_by=user),
             payment_status__in=PAID_PAYMENT_STATUSES,
         )
         .exclude(status=ManagedJobStatus.CANCELLED)
-        .filter(Q(delivered_at__isnull=True) | Q(delivered_at__gte=cutoff))
         .select_related("source_quote_request")
         .prefetch_related(
             "assignments",
@@ -84,13 +83,19 @@ def tracked_jobs_queryset(*, user, now: datetime | None = None):
     )
 
 
-def buyer_tracked_jobs(*, user, now: datetime | None = None) -> list[dict[str, Any]]:
+def buyer_tracked_jobs(*, user, now: datetime | None = None, history: bool = False) -> list[dict[str, Any]]:
+    """The buyer's running jobs. ``history`` adds the ones that ended more than a day ago.
+
+    "Delivered" is recorded when the parcel leaves. Until the buyer has typed the
+    handover code the job is still running, however long the parcel is on its way.
+    """
     now = now or timezone.now()
-    rows = [
-        build_tracked_job(job, now=now)
-        for job in tracked_jobs_queryset(user=user, now=now)
-    ]
-    rows = [row for row in rows if not _delivery_expired(row, now=now)]
+    jobs = tracked_jobs_queryset(user=user)
+    if not history:
+        jobs = jobs.annotate(ended_at=Coalesce("delivered_at", "completed_at", "updated_at")).exclude(
+            status=ManagedJobStatus.COMPLETED, ended_at__lt=now - timedelta(hours=24)
+        )
+    rows = [build_tracked_job(job, now=now) for job in jobs]
     rows.sort(
         key=lambda row: (
             0 if row["is_late"] else 1,
@@ -295,13 +300,6 @@ def _last_updated_at(*, job: ManagedJob, stages: list[dict[str, Any]]) -> str:
                 candidates.append(value)
     latest = max((value for value in candidates if value is not None), default=timezone.now())
     return _iso(latest)
-
-
-def _delivery_expired(row: dict[str, Any], *, now: datetime) -> bool:
-    delivered_at = _as_datetime(row.get("_delivered_sort"))
-    if delivered_at is None:
-        return False
-    return delivered_at < now - timedelta(hours=24)
 
 
 def _stage_note(*, current_key: str, finishing_labels: list[str], delivered: bool) -> str:

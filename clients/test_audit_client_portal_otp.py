@@ -91,6 +91,31 @@ class _LinkBase(TestCase):
         )
 
 
+class ClientLinkOfferTests(_LinkBase):
+    def verify(self):
+        phone = normalize_phone(PHONE)
+        ClientOtp.objects.all().delete()  # no wait before the next code
+        _challenge, code = request_otp(phone_normalized=phone, quote_request=self.quote_request)
+        return APIClient().post(link_url(self.link.token, "otp/verify/"), {"code": code}, format="json").data
+
+    def test_the_price_is_shown_only_after_the_code(self):
+        opened = APIClient().get(link_url(self.link.token))
+        self.assertNotIn("1600", opened.content.decode())
+        offer = self.verify()["offer"]
+        self.assertEqual((offer["total"], offer["old_total"], offer["price_updated"]), ("1600.00", None, False))
+
+    def test_a_changed_price_is_shown_with_the_old_one_until_it_is_confirmed(self):
+        QuoteRequest.objects.filter(pk=self.quote_request.pk).update(
+            price_updated=True, price_updated_old_total=Decimal("1500.00"), price_updated_new_total=Decimal("1600.00")
+        )
+        reply = self.verify()
+        self.assertEqual((reply["offer"]["old_total"], reply["offer"]["price_updated"]), ("1500.00", True))
+        self.otp_token = reply["otp_token"]
+        self.assertEqual(self.post("acknowledge/", {"acknowledge": "both"}).status_code, 200)
+        offer = self.verify()["offer"]
+        self.assertEqual((offer["old_total"], offer["price_updated"]), (None, False))
+
+
 # ---------------------------------------------------------------------------
 # Artwork upload is persisted
 # ---------------------------------------------------------------------------

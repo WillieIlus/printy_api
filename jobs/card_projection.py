@@ -39,6 +39,7 @@ from jobs.messaging import (
     sender_label,
     visible_messages,
 )
+from jobs.problems import open_problem
 from jobs.stage_mapping import canonical_stage_for_job, STAGE_LABELS
 from jobs.timing import timing_fields
 from jobs.workflow_projection import build_workflow
@@ -119,11 +120,15 @@ SAFE_STATUS_EVENTS = {
     "revision_requested": "Revision requested",
     "job_delivered": "Delivered",
     "job_completed": "Completed",
+    "delivery_failed": "Delivery did not succeed",
+    "delivery_rearranged": "New delivery arranged",
     "issue_raised": "Issue raised",
     "next_action_performed": "Action recorded",
     "dispute_resolved": "Dispute resolved",
 }
 MANAGER_STATUS_EVENTS = SAFE_STATUS_EVENTS | {
+    "production_resumed": "Production continues",
+    "sent_back_to_print": "Sent back to print again",
     "payment_confirmed": "Payment confirmed",
     "settlement_release_ready": "Payout ready",
     "payout_released_manual": "Payout released",
@@ -137,6 +142,8 @@ ADMIN_STATUS_EVENTS = MANAGER_STATUS_EVENTS | {
     "file_replaced": "File replaced",
 }
 PRINTER_STATUS_EVENTS = {
+    "production_resumed": "Production continues",
+    "sent_back_to_print": "Sent back to print again",
     "assignment_status_changed": "Production update",
     "artwork_confirmation_requested": "Artwork confirmation requested",
     "artwork_confirmation_approved": "Artwork confirmed",
@@ -146,6 +153,8 @@ PRINTER_STATUS_EVENTS = {
     "revision_requested": "Revision requested",
     "job_delivered": "Delivered",
     "job_completed": "Completed",
+    "delivery_failed": "Delivery did not succeed",
+    "delivery_rearranged": "New delivery arranged",
     "issue_raised": "Issue raised",
     "next_action_performed": "Action recorded",
     "dispute_resolved": "Dispute resolved",
@@ -220,7 +229,9 @@ def _safe_actor_name(*, role: str, actor, viewer_role: str, user, job=None) -> s
     if actor is not None and getattr(actor, "id", None) == getattr(user, "id", None):
         return "You"
     if viewer_role == "buyer":
-        if role == "manager":
+        # Printer events are shown to the buyer as the manager's, so the name has
+        # to be checked too: only the job's own manager is ever named.
+        if role == "manager" and job is not None and getattr(actor, "id", None) == job.broker_id:
             return getattr(actor, "name", "") or "Your manager"
         return "Your manager"
     if viewer_role == "printer":
@@ -643,6 +654,7 @@ def build_job_card(job, *, viewer_role: str, user) -> dict[str, Any]:
         "secondary_actions": SECONDARY_ACTIONS[viewer_role],
         "intake_path": _intake_path(job),
         "delivery": _delivery_payload(job),
+        "problem": open_problem(job, viewer_role=viewer_role),
         "ticket": ticket,
         "attention": attention,
     }

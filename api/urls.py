@@ -4,13 +4,14 @@ API URL configuration with DRF routers.
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 
-from . import account_admin_views, admin_desk_views, admin_ops_views, attention_views, changes_views, dashboard_views, job_messaging_views, manager_assignment_views, manager_money_views, manager_quote_views, manager_views, payment_views, pricing_views, public_matching_views, quote_views, speed_views, timeline_views, views, workflow_views
+from . import account_admin_views, admin_desk_views, admin_ops_views, attention_views, changes_views, chat_views, dashboard_views, job_messaging_views, manager_assignment_views, manager_money_views, manager_quote_views, manager_views, payment_views, pricing_views, public_matching_views, quote_views, speed_views, timeline_views, views, workflow_views
 from .workflow_views import GuestQuoteRequestView
 from .seo_views import (
     SEOProductDetailView,
     SEOProductsView,
     SEORoutesView,
 )
+from jobs.problem_views import ManagedJobProblemView
 from jobs.views import (
     JobFileApproveView,
     JobFileDownloadView,
@@ -407,6 +408,7 @@ urlpatterns = [
     path("managed-jobs/<int:pk>/files/proofs/", ManagedJobProofUploadView.as_view(), name="managed-job-proof-upload"),
     path("managed-jobs/<int:pk>/reorder/", ManagedJobReorderView.as_view(), name="managed-job-reorder"),
     path("managed-jobs/<int:pk>/delivery/mark-delivered/", ManagedJobDeliverView.as_view(), name="managed-job-mark-delivered"),
+    path("managed-jobs/<int:pk>/problem/", ManagedJobProblemView.as_view(), name="managed-job-problem"),
     path("managed-jobs/<int:pk>/delivery/confirm/", ManagedJobConfirmCompletionView.as_view(), name="managed-job-confirm-completion"),
     path("managed-jobs/<int:pk>/events/", JobStatusEventListView.as_view(), name="managed-job-events"),
     path(
@@ -475,6 +477,8 @@ urlpatterns = [
     path("profiles/<int:pk>/", views.ProfileDetailView.as_view(), name="profile-detail"),
     path("me/attention/", attention_views.AttentionCountsView.as_view(), name="me-attention"),
     path("me/changes/", changes_views.MeChangesView.as_view(), name="me-changes"),
+    path("me/contacts/", chat_views.MeContactsView.as_view(), name="me-contacts"),
+    path("quote-requests/<int:pk>/messages/read/", chat_views.QuoteMessagesReadView.as_view(), name="quote-request-messages-read"),
     path("me/notifications/", include(notifications_router.urls)),
     path("", include(client_messages_router.urls)),
     path("", include(shop_messages_router.urls)),
