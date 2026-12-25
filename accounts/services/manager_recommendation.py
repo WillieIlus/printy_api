@@ -432,7 +432,15 @@ def auto_assign_manager(*, product_type: str = "", now: datetime | None = None) 
         .annotate(last=Max("created_at"))
     }
 
-    candidates: list[tuple[datetime, int, int, User]] = []
+    # Presence first: a manager who is online right now answers the buyer's
+    # request minutes sooner than one who must be emailed and wait. Offline
+    # managers stay in the pool — presence only breaks the tie towards live.
+    from accounts.presence import is_online as _presence_is_online
+    from accounts.presence import last_seen as _presence_last_seen
+
+    _seen_at = _presence_last_seen(manager_ids)
+
+    candidates: list[tuple[int, datetime, int, int, User]] = []
     for profile in profiles:
         user = profile.user
         if is_system_account(user):
@@ -463,14 +471,18 @@ def auto_assign_manager(*, product_type: str = "", now: datetime | None = None) 
             ),
             default=datetime.min.replace(tzinfo=dt_timezone.utc),
         )
-        candidates.append((last_assigned, snapshot["active_jobs"], user.id, user))
+        online_rank = 0 if _presence_is_online(_seen_at.get(user.id)) else 1
+        candidates.append(
+            (online_rank, last_assigned, snapshot["active_jobs"], user.id, user)
+        )
 
     if not candidates:
         return None
-    # The least recently used manager gets the next request; ties go to the
-    # manager with fewer active jobs, then the older account.
-    candidates.sort(key=lambda row: (row[0], row[1], row[2]))
-    return candidates[0][3]
+    # Online now first; then the least recently used manager gets the next
+    # request; ties go to the manager with fewer active jobs, then the
+    # older account.
+    candidates.sort(key=lambda row: (row[0], row[1], row[2], row[3]))
+    return candidates[0][4]
 
 
 def _ranked_tier_entries(
@@ -520,6 +532,20 @@ def _ranked_tier_entries(
         ):
             continue
         snapshots.append(snapshot)
+
+    # Presence (accounts.presence): managers with an open tab right now rank
+    # ahead of equally available managers — the first reply lands minutes
+    # sooner, which is what buyers actually feel. One cache read for all.
+    from accounts.presence import is_online as _presence_is_online
+    from accounts.presence import last_seen as _presence_last_seen
+
+    _online_user_ids = {
+        user_id
+        for user_id, seen_at in _presence_last_seen(
+            snapshot["profile"].user_id for snapshot in snapshots
+        ).items()
+        if _presence_is_online(seen_at)
+    }
 
     tiers: dict[str, dict[str, Any]] = {}
     internal_tiers: dict[str, list[dict[str, Any]]] = {}
@@ -584,6 +610,7 @@ def _ranked_tier_entries(
                 "display_name": snapshot["display_name"],
                 "photo_url": manager_photo_url(profile, request=request),
                 "verified": True,
+                "online": profile.user_id in _online_user_ids,
                 "availability": snapshot["availability"],
                 "ready_by": ready_by.isoformat() if ready_by else None,
                 "ready_label": _ready_label(ready_by) if ready_by else "",
@@ -618,6 +645,7 @@ def _ranked_tier_entries(
                     "availability_rank": AVAILABILITY_RANK.get(
                         snapshot["availability"]["status"], 3
                     ),
+                    "online_rank": 0 if profile.user_id in _online_user_ids else 1,
                     "active_jobs": snapshot["active_jobs"],
                     "product_fit_rank": product_fit_rank,
                     "ready_by": ready_by,
@@ -638,6 +666,9 @@ def _ranked_tier_entries(
             )
             return (
                 entry["availability_rank"],
+                # Online now beats offline at the same availability: a
+                # manager staring at the app answers first.
+                entry.get("online_rank", 1),
                 entry["active_jobs"],
                 entry.get("product_fit_rank", 1),
                 ready,
@@ -688,12 +719,19 @@ def recommend_managers(
         now=now,
         tier_limit=3,
     )
+    online_manager_ids = {
+        manager.get("public_id")
+        for tier in context["tiers"].values()
+        for manager in (tier.get("managers") or [])
+        if manager.get("online")
+    }
     return {
         "tiers": context["tiers"],
         "meta": {
             "product_type": context["product_type"],
             "quantity": payload.get("quantity"),
             "currency": context["currency"],
+            "online_managers": len(online_manager_ids),
             "generated_at": now.isoformat(),
         },
     }

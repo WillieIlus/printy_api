@@ -404,5 +404,27 @@ def mark_message_read(message: QuoteRequestMessage, user):
 
         message.read_at = timezone.now()
         message.save(update_fields=["read_at", "updated_at"])
+        # Realtime: flip the sender's ticks to "read" in their open tabs now,
+        # instead of at the next poll. Conversation key needs the audience
+        # stamped in metadata by create_job_message.
+        sender_id = getattr(message, "sender_id", None)
+        audience = (getattr(message, "metadata", None) or {}).get("audience") or ""
+        if sender_id and sender_id != getattr(user, "id", None) and message.managed_job_id and audience:
+            from django.db import transaction
+
+            from realtime import events as realtime_events
+
+            read_at_iso = message.read_at.isoformat()
+            transaction.on_commit(
+                lambda: realtime_events.publish(
+                    sender_id,
+                    "read",
+                    {
+                        "conversation": f"job:{message.managed_job_id}:{audience}",
+                        "read_at": read_at_iso,
+                    },
+                ),
+                robust=True,
+            )
     return message
 

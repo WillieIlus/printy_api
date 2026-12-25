@@ -22,7 +22,12 @@ class OtpError(Exception):
 
 
 class OtpThrottled(OtpError):
-    pass
+    """Asked again too soon. Carries the honest wait so API responses can
+    say "try again in N seconds" instead of a generic 429."""
+
+    def __init__(self, message, retry_after_seconds=None):
+        super().__init__(message)
+        self.retry_after_seconds = retry_after_seconds
 
 
 class OtpLocked(OtpError):
@@ -77,8 +82,10 @@ def request_otp(*, phone_normalized: str, purpose: str = ClientOtp.Purpose.CLIEN
     if latest is not None and latest.last_sent_at is not None and cooldown > 0:
         elapsed = (timezone.now() - latest.last_sent_at).total_seconds()
         if elapsed < cooldown:
+            wait_seconds = int(cooldown - elapsed) or 1
             raise OtpThrottled(
-                f"Please wait {int(cooldown - elapsed) or 1}s before requesting another code."
+                f"Please wait {wait_seconds}s before requesting another code.",
+                retry_after_seconds=wait_seconds,
             )
 
     code = generate_code()

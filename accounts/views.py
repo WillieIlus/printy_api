@@ -325,7 +325,11 @@ class PhoneVerificationRequestView(APIView):
             )
         except OtpThrottled as exc:
             return Response(
-                {"detail": str(exc), "code": "otp_throttled"},
+                {
+                    "detail": str(exc),
+                    "code": "otp_throttled",
+                    "retry_after_seconds": exc.retry_after_seconds,
+                },
                 status=status.HTTP_429_TOO_MANY_REQUESTS,
             )
         except OtpError as exc:

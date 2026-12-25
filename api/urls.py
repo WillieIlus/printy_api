@@ -6,6 +6,7 @@ from rest_framework.routers import DefaultRouter
 
 from . import account_admin_views, admin_desk_views, admin_ops_views, attention_views, changes_views, chat_views, dashboard_views, job_messaging_views, manager_assignment_views, manager_money_views, manager_quote_views, manager_views, payment_views, phone_views, pricing_views, public_matching_views, quote_views, speed_views, timeline_views, views, workflow_views
 from .workflow_views import GuestQuoteRequestView
+from realtime import views as realtime_views
 from .seo_views import (
     SEOProductDetailView,
     SEOProductsView,
@@ -481,6 +482,13 @@ urlpatterns = [
     path("profiles/<int:pk>/", views.ProfileDetailView.as_view(), name="profile-detail"),
     path("me/attention/", attention_views.AttentionCountsView.as_view(), name="me-attention"),
     path("me/changes/", changes_views.MeChangesView.as_view(), name="me-changes"),
+    # Realtime SSE stream + chat typing heartbeats (realtime app).
+    path("me/events/", realtime_views.EventStreamView.as_view(), name="me-events"),
+    path(
+        "me/chats/<str:conversation>/typing/",
+        realtime_views.ChatTypingView.as_view(),
+        name="me-chats-typing",
+    ),
     path("me/contacts/", chat_views.MeContactsView.as_view(), name="me-contacts"),
     path("quote-requests/<int:pk>/messages/read/", chat_views.QuoteMessagesReadView.as_view(), name="quote-request-messages-read"),
     path("me/notifications/", include(notifications_router.urls)),

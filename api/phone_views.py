@@ -57,7 +57,10 @@ class ProfilePhoneView(APIView):
         try:
             _, code = request_otp(phone_normalized=phone, purpose=PURPOSE)
         except OtpThrottled as exc:
-            return Response({"detail": str(exc)}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+            return Response(
+                {"detail": str(exc), "retry_after_seconds": exc.retry_after_seconds},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
         except OtpError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         delivery = send_client_message(

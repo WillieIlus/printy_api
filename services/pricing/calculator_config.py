@@ -498,6 +498,39 @@ def calculator_product_availability_map() -> dict[str, dict[str, Any]]:
 
 
 def get_calculator_config() -> dict[str, Any]:
+    """The full public calculator config, cached against rate-card changes.
+
+    Every anonymous calculator load used to re-aggregate papers and
+    finishings from the database. The config now caches under a fingerprint
+    of the exact tables it reads (see ``_availability_fingerprint``: public
+    shops, papers, machines, printing and finishing rates), so a rate edit
+    changes the key and the next load rebuilds — freshness without a TTL
+    guessing game. ``PRINTY_CALC_CONFIG_CACHE_SECONDS=0`` disables.
+    """
+    from django.conf import settings
+
+    ttl = int(getattr(settings, "PRINTY_CALC_CONFIG_CACHE_SECONDS", 300))
+    key = None
+    if ttl > 0:
+        try:
+            fingerprint = _availability_fingerprint()
+            digest = hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()[:24]
+            key = f"calculator:config:v1:{digest}"
+            cached = cache.get(key)
+            if isinstance(cached, dict):
+                return cached
+        except Exception:
+            key = None
+    config = _build_calculator_config()
+    if key:
+        try:
+            cache.set(key, config, ttl)
+        except Exception:
+            pass
+    return config
+
+
+def _build_calculator_config() -> dict[str, Any]:
     material_types = _aggregate_material_types()
     finishings = _aggregate_finishings()
     availability_map = calculator_product_availability_map()

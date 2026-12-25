@@ -447,6 +447,14 @@ def _auto_send_email_outbox_entry(outbox_entry: EmailOutbox):
     if not getattr(settings, "EMAIL_OUTBOX_AUTO_SEND", True):
         return
     if getattr(settings, "EMAIL_OUTBOX_SEND_ASYNC", False):
+        # Prefer the Redis task worker (retries with backoff, survives a
+        # restart); fall back to the thread when the queue is off/down.
+        from realtime import queue as task_queue
+
+        if task_queue.enabled() and task_queue.enqueue(
+            "process_email_outbox", {"outbox_id": outbox_entry.pk}
+        ) is not None:
+            return
         threading.Thread(
             target=_send_email_outbox_entry_in_thread,
             args=(outbox_entry.pk,),
@@ -533,6 +541,36 @@ def create_quote_message(
         sent_at=timezone.now(),
         metadata=payload,
     )
+    # Realtime: tell the other person's open tabs a chat message landed, so
+    # the conversation updates instantly instead of at the next poll. Only
+    # real chat messages (not system notices), only to the recipient, and
+    # only after commit. Job messages carry their audience in metadata.
+    if (
+        message_type == QuoteRequestMessage.MessageType.QUOTE_CONVERSATION
+        and recipient is not None
+        and getattr(recipient, "pk", None) is not None
+        and getattr(sender, "pk", None) != getattr(recipient, "pk", None)
+    ):
+        from realtime import events as realtime_events
+
+        job_id = payload.get("managed_job_id")
+        audience = payload.get("audience") or ""
+        if job_id and audience:
+            conversation = f"job:{job_id}:{audience}"
+        elif quote_request is not None:
+            conversation = f"quote:{quote_request.pk}"
+        else:
+            conversation = ""
+        if conversation:
+            publish_payload = {
+                "conversation": conversation,
+                "message_id": message.pk,
+                "sender_id": getattr(sender, "pk", None),
+            }
+            transaction.on_commit(
+                lambda: realtime_events.publish(recipient.pk, "message", publish_payload),
+                robust=True,
+            )
     if send_email_copy and message.recipient_email:
         # Audit #8: record "not sent yet" BEFORE scheduling the send. In
         # autocommit mode on_commit runs the send immediately, and this save
@@ -597,5 +635,31 @@ def mark_message_read(message):
 def mark_messages_read(queryset):
     unread_queryset = queryset.filter(read_at__isnull=True)
     timestamp = timezone.now()
-    return unread_queryset.update(read_at=timestamp, updated_at=timestamp)
+    # Realtime: remember who wrote the messages being read so their open
+    # tabs can flip the ticks to "read" instantly (no extra poll).
+    targets = list(
+        unread_queryset.values_list("sender_id", "quote_request_id", "managed_job_id").distinct()
+    )
+    updated = unread_queryset.update(read_at=timestamp, updated_at=timestamp)
+    if updated and targets:
+        from realtime import events as realtime_events
+
+        def _publish_reads() -> None:
+            for sender_id, quote_request_id, managed_job_id in targets:
+                if not sender_id:
+                    continue
+                if managed_job_id:
+                    continue  # job reads publish with their audience (jobs.messaging)
+                if quote_request_id:
+                    realtime_events.publish(
+                        sender_id,
+                        "read",
+                        {
+                            "conversation": f"quote:{quote_request_id}",
+                            "read_at": timestamp.isoformat(),
+                        },
+                    )
+
+        transaction.on_commit(_publish_reads, robust=True)
+    return updated
 
