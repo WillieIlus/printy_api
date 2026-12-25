@@ -500,6 +500,13 @@ AFRICAS_TALKING_API_KEY = os.environ.get("AFRICAS_TALKING_API_KEY", "")
 AFRICAS_TALKING_SENDER_ID = os.environ.get("AFRICAS_TALKING_SENDER_ID", "")
 # "sandbox" (https://api.sandbox.africastalking.com) or "live" (default host).
 AFRICAS_TALKING_ENV = os.environ.get("AFRICAS_TALKING_ENV", "live").strip().lower()
+# Alternative provider: MESSAGE_PROVIDER=textbee sends via a paired Android
+# device through textbee.dev (device-based gateway, not a telco aggregator).
+# TEXTBEE_BASE_URL may point at a self-hosted gateway; TEXTBEE_DEVICE_ID pins
+# the sending phone (empty = the account's default device).
+TEXTBEE_API_KEY = os.environ.get("TEXTBEE_API_KEY", "")
+TEXTBEE_BASE_URL = os.environ.get("TEXTBEE_BASE_URL", "")
+TEXTBEE_DEVICE_ID = os.environ.get("TEXTBEE_DEVICE_ID", "")
 
 # Manager calculator quotes (law 47-48): share-link expiry in days and the
 # per-manager daily send cap (0 or negative disables the cap).
@@ -1288,7 +1295,7 @@ def _evaluate_messaging_provider(*, provider, debug):
     from django.core.checks import Warning
 
     name = str(provider or "").strip().lower() or "stub"
-    if debug or name == "africastalking":
+    if debug or name in {"africastalking", "textbee"}:
         return []
     return [
         Warning(
@@ -1296,9 +1303,9 @@ def _evaluate_messaging_provider(*, provider, debug):
             "verification and client-link OTP codes cannot reach anyone.",
             hint=(
                 "Set MESSAGE_PROVIDER=africastalking with live Africa's Talking "
-                "credentials and a registered sender ID. Until then, verify "
-                "numbers with `manage.py verify_profile_phone` before enabling "
-                "automatic payouts."
+                "credentials and a registered sender ID (or MESSAGE_PROVIDER=textbee "
+                "with TEXTBEE_API_KEY). Until then, verify numbers with "
+                "`manage.py verify_profile_phone` before enabling automatic payouts."
             ),
             id="printy.W904",
         )

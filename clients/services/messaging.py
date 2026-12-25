@@ -245,8 +245,108 @@ class AfricaTalkingMessagingProvider(MessagingProvider):
         )
 
 
+class TextbeeMessagingProvider(MessagingProvider):
+    """TextBee SMS (textbee.dev) behind the same abstraction.
+
+    TextBee is a device-based gateway: the message goes out through a
+    paired Android phone's SIM (the account's default device unless
+    ``TEXTBEE_DEVICE_ID`` pins one), not a telco aggregator. The official
+    SDK's ``send_sms`` answers in one of two shapes: queued
+    (``smsBatchId`` present — accepted, dispatched to the device later) or
+    immediate (``successCount`` — handed to the device now). Queued is
+    recorded as QUEUED, never SENT, so a phone that is off or out of airtime
+    cannot look delivered. Recipients are sent in international format
+    (``+2547…``). The SDK client is injectable for tests; the real client
+    is built lazily so importing this module never requires the package.
+    """
+
+    name = "textbee"
+
+    def __init__(self, *, api_key=None, base_url=None, device_id=None, client=None):
+        self.api_key = str(
+            api_key if api_key is not None else getattr(settings, "TEXTBEE_API_KEY", "")
+        ).strip()
+        self.base_url = str(
+            base_url if base_url is not None else getattr(settings, "TEXTBEE_BASE_URL", "") or ""
+        ).strip()
+        self.device_id = str(
+            device_id if device_id is not None else getattr(settings, "TEXTBEE_DEVICE_ID", "") or ""
+        ).strip()
+        self._client = client
+
+    def _get_client(self):
+        if self._client is None:
+            from textbee import Textbee
+
+            kwargs = {"base_url": self.base_url} if self.base_url else {}
+            self._client = Textbee(api_key=self.api_key, **kwargs)
+        return self._client
+
+    @staticmethod
+    def _international(recipient: str) -> str:
+        """Printy's normalised ``2547…`` becomes TextBee's ``+2547…``."""
+        value = str(recipient or "").strip().replace(" ", "")
+        if value and not value.startswith("+") and value.isdigit():
+            return "+" + value
+        return value
+
+    def send(self, *, recipient: str, body: str, channel: str) -> DeliveryResult:
+        if channel != MessageDelivery.Channel.SMS:
+            return DeliveryResult(
+                ok=False, provider=self.name, error=f"TextBee provider does not support channel {channel!r}."
+            )
+        if not self.api_key:
+            return DeliveryResult(
+                ok=False,
+                provider=self.name,
+                error=(
+                    "TextBee is not configured (TEXTBEE_API_KEY is required); "
+                    "the message was not sent."
+                ),
+            )
+        result = {}
+        try:
+            result = self._get_client().send_sms(
+                recipients=[self._international(recipient)],
+                message=body,
+                device_id=self.device_id or None,
+            ) or {}
+        except Exception as exc:  # provider failure is recorded, never raised
+            status = getattr(exc, "status", None)
+            detail = getattr(exc, "message", None) or str(exc)
+            if status:
+                detail = f"TextBee rejected the SMS ({status}): {detail}"
+            return DeliveryResult(ok=False, provider=self.name, error=str(detail)[:255])
+        if "smsBatchId" in result:
+            return DeliveryResult(
+                ok=True,
+                provider=self.name,
+                queued=True,
+                message_id=str(result.get("smsBatchId") or ""),
+                raw=result,
+            )
+        if result.get("successCount"):
+            if result.get("warning"):
+                logger.warning(
+                    "TextBee SMS dispatched with warning recipient=%s warning=%s",
+                    mask_recipient(recipient),
+                    result["warning"],
+                )
+            return DeliveryResult(ok=True, provider=self.name, raw=result)
+        return DeliveryResult(
+            ok=False,
+            provider=self.name,
+            error=(
+                f"TextBee did not accept the SMS "
+                f"(successCount={result.get('successCount')}, "
+                f"failures={result.get('failureCount')})."
+            )[:255],
+            raw=result,
+        )
+
+
 def get_provider() -> MessagingProvider:
-    """Return the configured provider (law 43): Africa's Talking or the stub."""
+    """Return the configured provider (law 43): Africa's Talking, TextBee or the stub."""
     configured = str(getattr(settings, "MESSAGE_PROVIDER", "stub") or "stub").strip().lower()
     if configured == "console":
         return ConsoleMessagingProvider()
@@ -267,6 +367,23 @@ def get_provider() -> MessagingProvider:
             logger.error(
                 "MESSAGE_PROVIDER=africastalking but username/API key/sender ID are "
                 "not configured; SMS sends will fail until they are set."
+            )
+        return provider
+    if configured == "textbee":
+        provider = TextbeeMessagingProvider()
+        if not provider.api_key:
+            if stub_messaging_allowed():
+                # Same local-dev escape hatch as africastalking above: keep
+                # phone onboarding walkable before real credentials exist.
+                logger.warning(
+                    "MESSAGE_PROVIDER=textbee but TEXTBEE_API_KEY is not "
+                    "configured; using the LOCAL console SMS fake for now. "
+                    "Set TEXTBEE_API_KEY (see .env.example) to send real SMS."
+                )
+                return ConsoleMessagingProvider()
+            logger.error(
+                "MESSAGE_PROVIDER=textbee but TEXTBEE_API_KEY is not "
+                "configured; SMS sends will fail until it is set."
             )
         return provider
     if configured == "stub":
@@ -397,6 +514,7 @@ def _enqueue_sms_retry(delivery: MessageDelivery) -> None:
 
 __all__ = [
     "AfricaTalkingMessagingProvider",
+    "TextbeeMessagingProvider",
     "DeliveryResult",
     "MessagingProvider",
     "StubMessagingProvider",
