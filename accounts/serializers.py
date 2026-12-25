@@ -89,6 +89,9 @@ class UserSerializer(serializers.ModelSerializer):
     active_role = serializers.SerializerMethodField()
     active_dashboard_role = serializers.SerializerMethodField()
     home_route = serializers.SerializerMethodField()
+    referral_code = serializers.SerializerMethodField()
+    referral_signups = serializers.SerializerMethodField()
+    referral_active = serializers.SerializerMethodField()
     can_access_admin_dashboard = serializers.SerializerMethodField()
     can_access_client_dashboard = serializers.SerializerMethodField()
     can_access_partner_dashboard = serializers.SerializerMethodField()
@@ -127,6 +130,9 @@ class UserSerializer(serializers.ModelSerializer):
             "can_access_partner_dashboard",
             "can_access_production_dashboard",
             "preferred_language",
+            "referral_code",
+            "referral_signups",
+            "referral_active",
             "is_email_verified",
             "is_phone_verified",
             "is_active",
@@ -202,6 +208,21 @@ class UserSerializer(serializers.ModelSerializer):
     def get_shop_name(self, instance):
         shop = instance.owned_shops.order_by("id").first()
         return shop.name if shop else ""
+
+    def get_referral_code(self, instance):
+        from accounts.services.referrals import ensure_referral_code
+
+        return ensure_referral_code(instance)
+
+    def get_referral_signups(self, instance):
+        from accounts.services.referrals import referral_stats
+
+        return referral_stats(instance)["signups"]
+
+    def get_referral_active(self, instance):
+        from accounts.services.referrals import referral_stats
+
+        return referral_stats(instance)["active"]
 
     def _role_payload(self, instance):
         request = self.context.get("request")
@@ -328,8 +349,12 @@ class UserCreateSerializer(serializers.ModelSerializer):
     """Serializer for user registration."""
 
     password = serializers.CharField(write_only=True, min_length=8)
+    # Email is optional when a verified phone number is supplied instead
+    # (phone-only sign-up). ``validate`` enforces: email OR (phone + code).
     email = serializers.EmailField(
-        required=True,
+        required=False,
+        allow_blank=True,
+        allow_null=True,
         validators=[
             UniqueValidator(
                 queryset=User.objects.all(),
@@ -343,6 +368,10 @@ class UserCreateSerializer(serializers.ModelSerializer):
     guest_draft_id = serializers.IntegerField(write_only=True, required=False, allow_null=True)
     shop_name = serializers.CharField(write_only=True, required=False, allow_blank=True, max_length=255)
     phone = serializers.CharField(write_only=True, required=False, allow_blank=True, allow_null=True, max_length=20)
+    # SMS code proving ownership of ``phone`` for phone-only sign-up.
+    phone_code = serializers.CharField(write_only=True, required=False, allow_blank=True, max_length=12)
+    # Referral code from the friend who shared their Printy link.
+    referral_code = serializers.CharField(write_only=True, required=False, allow_blank=True, max_length=16)
 
     class Meta:
         model = User
@@ -361,6 +390,8 @@ class UserCreateSerializer(serializers.ModelSerializer):
             "guest_draft_id",
             "shop_name",
             "phone",
+            "phone_code",
+            "referral_code",
         ]
         # Audit #3: partner_profile_enabled / capability_overrides are never
         # self-service. ``role`` stays writable but only from the allowlist.
@@ -385,8 +416,46 @@ class UserCreateSerializer(serializers.ModelSerializer):
                 "Enter a valid Kenyan M-Pesa phone number, for example 2547XXXXXXXX."
             )
 
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        email = (attrs.get("email") or "").strip()
+        phone = (attrs.get("phone") or "").strip()
+        if not email and not phone:
+            raise serializers.ValidationError(
+                {"email": "Enter an email address, or a phone number to sign up with SMS."}
+            )
+        if not email and phone:
+            # Phone-only sign-up: the SMS code proves ownership of the number,
+            # so the account is created with a verified phone and no email.
+            code = (attrs.get("phone_code") or "").strip()
+            if not code:
+                raise serializers.ValidationError(
+                    {"phone_code": "Enter the SMS code we sent to your phone."}
+                )
+            from accounts.services.phone_verification import PAUSED_MESSAGE, otp_enabled
+
+            if not otp_enabled():
+                raise serializers.ValidationError({"phone_code": PAUSED_MESSAGE})
+            from clients.models import ClientOtp
+            from clients.services.otp import OtpError, verify_otp
+
+            try:
+                verify_otp(
+                    phone_normalized=phone,
+                    code=code,
+                    purpose=ClientOtp.Purpose.PROFILE_PHONE,
+                )
+            except OtpError as exc:
+                raise serializers.ValidationError({"phone_code": str(exc)})
+            attrs["phone_verified"] = True
+        attrs.setdefault("phone_verified", False)
+        return attrs
+
     def create(self, validated_data):
         phone = validated_data.pop("phone", "")
+        phone_verified = bool(validated_data.pop("phone_verified", False))
+        validated_data.pop("phone_code", "")
+        referral_code = validated_data.pop("referral_code", "")
         session_key = (
             validated_data.pop("session_key", "")
             or validated_data.pop("guest_session_key", "")
@@ -400,6 +469,11 @@ class UserCreateSerializer(serializers.ModelSerializer):
         validated_data.pop("shop_name", "")
         for field in PRIVILEGED_USER_FIELDS[1:]:
             validated_data.pop(field, None)
+        # Phone-only sign-up: the manager needs the (already code-verified)
+        # phone at creation time, since there is no email to key on.
+        if phone and not (validated_data.get("email") or "").strip():
+            validated_data["phone"] = phone
+            validated_data["phone_verified"] = phone_verified
         requested_role = validated_data.pop("role", None) or self.context.get("default_role") or User.Role.CLIENT
         normalized_role = _normalize_public_role(requested_role)
         validated_data["role"] = normalized_role
@@ -413,31 +487,35 @@ class UserCreateSerializer(serializers.ModelSerializer):
                 user=user,
                 defaults={"manager_verified": False, "manager_verified_at": None},
             )
-        from allauth.account.models import EmailAddress
-        from django.conf import settings as django_settings
-        email_verification = getattr(django_settings, "ACCOUNT_EMAIL_VERIFICATION", "none")
-        verified = email_verification == "none"
-        email_address = EmailAddress.objects.create(
-            user=user,
-            email=(user.email or "").lower(),
-            primary=True,
-            verified=verified,
-        )
         self.activation_email_sent = False
-        if not verified:
-            request = self.context.get("request")
-            try:
-                email_address.send_confirmation(request, signup=True)
-                self.activation_email_sent = True
-            except Exception:
-                logger.exception(
-                    "registration_activation_email_failed user_id=%s",
-                    user.pk,
-                )
+        if user.email:
+            from allauth.account.models import EmailAddress
+            from django.conf import settings as django_settings
+
+            email_verification = getattr(django_settings, "ACCOUNT_EMAIL_VERIFICATION", "none")
+            verified = email_verification == "none"
+            email_address = EmailAddress.objects.create(
+                user=user,
+                email=(user.email or "").lower(),
+                primary=True,
+                verified=verified,
+            )
+            if not verified:
+                request = self.context.get("request")
+                try:
+                    email_address.send_confirmation(request, signup=True)
+                    self.activation_email_sent = True
+                except Exception:
+                    logger.exception(
+                        "registration_activation_email_failed user_id=%s",
+                        user.pk,
+                    )
+        # Phone-only accounts have no EmailAddress row; their verified phone
+        # is the identity (sign-in by phone resolves it directly).
         if phone:
             from accounts.services.phone import set_profile_phone
 
-            set_profile_phone(user, phone, verified=False)
+            set_profile_phone(user, phone, verified=phone_verified)
             # LAW 12: signing up with a phone a manager already captured adopts that
             # client record (same origin, same quotes/jobs/payments) instead of
             # starting a second one.
@@ -447,6 +525,13 @@ class UserCreateSerializer(serializers.ModelSerializer):
                 link_client_identity(user, phone)
             except Exception:  # linking is additive; never fail the sign-up for it
                 logger.exception("client_identity_link_failed user_id=%s", user.pk)
+        if referral_code:
+            try:
+                from accounts.services.referrals import attribute_referral
+
+                attribute_referral(user, referral_code)
+            except Exception:  # attribution must never break sign-up
+                logger.exception("referral_attribution_failed user_id=%s", user.pk)
         self.claimed_guest_draft = None
         if session_key:
             from quotes.models import CalculatorDraft, CalculatorDraftContext, CalculatorDraftIntent

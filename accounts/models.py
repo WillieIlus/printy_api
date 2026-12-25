@@ -167,6 +167,25 @@ class UserProfile(TimeStampedModel):
         help_text="E.164-style Kenyan MSISDN (2547XXXXXXXX) used for phone-first accounts.",
     )
     phone_verified_at = models.DateTimeField(null=True, blank=True)
+    # Referral loop: ``referral_code`` is this account's own shareable code
+    # (minted lazily on first read by ``accounts.services.referrals``);
+    # ``referred_by`` records who invited them, set once at sign-up and
+    # never changed. Attribution only — this does not itself grant rewards.
+    referral_code = models.CharField(
+        max_length=16,
+        blank=True,
+        default="",
+        help_text="Own referral code shared with friends (e.g. in a WhatsApp link).",
+    )
+    referred_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="referrals",
+        verbose_name="referred by",
+        help_text="The account whose referral code brought this user to Printy.",
+    )
     address = models.CharField(max_length=255, blank=True, default="")
     city = models.CharField(max_length=100, blank=True, default="")
     state = models.CharField(max_length=100, blank=True, default="")

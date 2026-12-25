@@ -220,6 +220,11 @@ def _build_email_payload(message):
         "greeting_name": "there" if is_shop_recipient else client_name,
         "shop_name": shop_name,
         "client_name": client_name,
+        # The buyer works with a named manager, not a faceless queue: emails
+        # say who is handling their job (the intake response already does).
+        "manager_name": (
+            getattr(getattr(quote_request, "assigned_manager", None), "name", "") or "your Printy manager"
+        ),
         "request_id": quote_request.id,
         "request_reference": quote_request.request_reference or f"QR-{quote_request.id}",
         "cta_url": default_action_url,
@@ -267,6 +272,7 @@ def _build_email_payload(message):
                     {"label": "Included specs", "value": _list_text(snapshot.get("confirmed_specs"))},
                     {"label": "Needs confirmation", "value": _list_text(snapshot.get("needs_confirmation"))},
                     {"label": "Shop note", "value": quote.note or "No extra note"},
+                    {"label": "Your print manager", "value": common["manager_name"]},
                 ],
                 "cta_label": "View quote",
                 "support_copy": "Nothing is final until you accept a quote.",

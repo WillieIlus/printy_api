@@ -805,8 +805,8 @@ def send_calculator_draft_to_shops(*, draft: CalculatorDraft, shops: list[Shop],
                 assigned_manager=assigned_manager,
                 expected_manager_response_by=expected_manager_response_by,
                 on_behalf_of=on_behalf_of,
-                customer_name=merged_request_details.get("customer_name") or getattr(draft.user, "name", "") or draft.user.email,
-                customer_email=merged_request_details.get("customer_email") or getattr(draft.user, "email", ""),
+                customer_name=merged_request_details.get("customer_name") or getattr(draft.user, "name", "") or getattr(draft.user, "email", "") or "",
+                customer_email=merged_request_details.get("customer_email") or getattr(draft.user, "email", "") or "",
                 customer_phone=merged_request_details.get("customer_phone", ""),
                 notes=merged_request_details.get("notes", ""),
                 status=QuoteStatus.SUBMITTED,
@@ -834,7 +834,7 @@ def send_calculator_draft_to_shops(*, draft: CalculatorDraft, shops: list[Shop],
                     quote_request=quote_request,
                     claimed_by=draft.user,
                 )
-            if assigned_manager and assigned_manager.id != draft.user.id:
+            if assigned_manager and assigned_manager.id != draft.user_id:
                 from notifications.fanout import emit_event
 
                 emit_event(
@@ -900,8 +900,8 @@ def send_calculator_draft_to_shops(*, draft: CalculatorDraft, shops: list[Shop],
                 assigned_manager=assigned_manager,
                 expected_manager_response_by=expected_manager_response_by,
                 on_behalf_of=on_behalf_of,
-                customer_name=merged_request_details.get("customer_name") or getattr(draft.user, "name", "") or draft.user.email,
-                customer_email=merged_request_details.get("customer_email") or draft.user.email,
+                customer_name=merged_request_details.get("customer_name") or getattr(draft.user, "name", "") or getattr(draft.user, "email", "") or "",
+                customer_email=merged_request_details.get("customer_email") or getattr(draft.user, "email", "") or "",
                 customer_phone=merged_request_details.get("customer_phone", ""),
                 notes=merged_request_details.get("notes", ""),
                 status=QuoteStatus.SUBMITTED,
@@ -944,7 +944,7 @@ def send_calculator_draft_to_shops(*, draft: CalculatorDraft, shops: list[Shop],
                 body=quote_request.notes or f"Your quote request was sent to {project_identity(shop.name, actor=CLIENT_ACTOR)}.",
                 metadata={"status": QuoteStatus.SUBMITTED, "source": "calculator_draft_send"},
             )
-            if shop.owner_id and shop.owner_id != draft.user.id:
+            if shop.owner_id and shop.owner_id != draft.user_id:
                 from notifications.fanout import emit_event
 
                 emit_event(
@@ -953,7 +953,7 @@ def send_calculator_draft_to_shops(*, draft: CalculatorDraft, shops: list[Shop],
                     actor=draft.user,
                     extra={"cycle": f"submitted:{quote_request.id}"},
                 )
-            elif assigned_manager and assigned_manager.id != draft.user.id:
+            elif assigned_manager and assigned_manager.id != draft.user_id:
                 from notifications.fanout import emit_event
 
                 emit_event(

@@ -10,7 +10,7 @@ from django.db import OperationalError, ProgrammingError, transaction
 from django.db.models import Count, OuterRef, Prefetch, Q, Subquery
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from rest_framework import generics, status
+from rest_framework import generics, serializers, status
 from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
@@ -1330,6 +1330,149 @@ class GuestCalculatorDraftClaimView(APIView):
         return Response(CalculatorDraftReadSerializer(draft).data)
 
 
+class GuestQuoteByPhoneSerializer(serializers.Serializer):
+    """A guest's phone-verified submission of their calculator draft."""
+
+    session_key = serializers.CharField(max_length=64)
+    phone = serializers.CharField(max_length=20)
+    phone_code = serializers.CharField(max_length=12)
+    name = serializers.CharField(max_length=255, required=False, allow_blank=True, default="")
+    email = serializers.EmailField(required=False, allow_blank=True, default="")
+    referral_code = serializers.CharField(required=False, allow_blank=True, max_length=16, default="")
+
+    def validate_phone(self, value):
+        from accounts.services.phone import normalize_phone
+
+        return normalize_phone(value)
+
+
+class GuestQuoteByPhoneView(APIView):
+    """Submit a guest calculator draft as a quote request, by phone only.
+
+    The visitor proves the number with an SMS code (requested anonymously
+    from ``POST /api/auth/phone/request-code/``), then the draft built as a
+    guest becomes a real quote request carrying ``customer_phone`` — no
+    account, no email. The assigned manager reaches them by SMS at that
+    number. Signed-in buyers keep using ``POST /api/intake/submit/``.
+    """
+
+    permission_classes = [IsBuyerActorOrGuest]
+
+    def get_throttles(self):
+        from api.phone_views import PhoneCodeVerifyThrottle
+
+        return [PhoneCodeVerifyThrottle()]
+
+    def _payload(self, quote_request, *, already_submitted=False):
+        from quotes.manager_response import awaiting_manager_match
+
+        manager = getattr(quote_request, "assigned_manager", None)
+        expected = quote_request.expected_manager_response_by
+        return {
+            "intake_id": quote_request.id,
+            "intake_reference": quote_request.request_reference,
+            "manager_name": (
+                getattr(manager, "name", "") or getattr(manager, "email", "") or "Printy"
+            ),
+            "expected_response_by": expected.isoformat() if expected is not None else None,
+            "awaiting_manager_match": awaiting_manager_match(quote_request),
+            "already_submitted": already_submitted,
+        }
+
+    def post(self, request):
+        serializer = GuestQuoteByPhoneSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        validated = serializer.validated_data
+        phone = validated["phone"]
+
+        from accounts.services.phone import phone_is_linked_elsewhere
+        from accounts.services.phone_verification import PAUSED_MESSAGE, otp_enabled
+
+        if not otp_enabled():
+            # Paused means no billable SMS at all — and no code could have
+            # been issued for this flow to accept.
+            return Response(
+                {"code": "otp_paused", "otp_paused": True, "detail": PAUSED_MESSAGE},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        from clients.models import ClientOtp
+        from clients.services.otp import OtpError, OtpLocked, verify_otp
+
+        try:
+            verify_otp(
+                phone_normalized=phone,
+                code=validated["phone_code"],
+                purpose=ClientOtp.Purpose.PROFILE_PHONE,
+            )
+        except OtpLocked as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+        except OtpError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Said only after the code was right: nobody can probe other people's
+        # numbers here. An existing account should simply sign in with it.
+        if phone_is_linked_elsewhere(phone):
+            return Response(
+                {"detail": "This number already has a Printy account. Sign in with it instead."},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        draft = _latest_guest_draft(session_key=validated["session_key"].strip())
+        if draft is None:
+            return Response(
+                {"detail": "We could not find your quote draft. Please build your quote again."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        # Retry/double-submit safety, mirroring intake submit: a draft that
+        # already produced a quote request returns that same request.
+        if draft.status == CalculatorDraftStatus.SENT:
+            existing = draft.generated_requests.order_by("created_at", "id").first()
+            if existing is not None:
+                return Response(self._payload(existing, already_submitted=True), status=status.HTTP_200_OK)
+            return Response(
+                {"detail": "This draft was already used. Please build a new quote."},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        request_details_snapshot = dict(draft.request_details_snapshot or {})
+        request_details_snapshot["calculator_context"] = CalculatorDraftContext.CLIENT_DASHBOARD
+        request_details_snapshot["intent"] = CalculatorDraftIntent.CLIENT_QUOTE_REQUEST
+        request_details_snapshot["customer_name"] = validated.get("name") or ""
+        request_details_snapshot["customer_email"] = validated.get("email") or ""
+        request_details_snapshot["customer_phone"] = phone
+        if validated.get("referral_code"):
+            request_details_snapshot["referral_code"] = validated["referral_code"]
+
+        try:
+            quote_requests = send_calculator_draft_to_shops(
+                draft=draft,
+                shops=[],
+                request_details_snapshot=request_details_snapshot,
+                traffic_source=traffic_source_from_request(request),
+            )
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        quote_request = quote_requests[0]
+
+        # Confirm by SMS: a guest has no inbox, so this text is their thread
+        # with Printy. A failed text must never fail the submission itself.
+        try:
+            from clients.services.messaging import send_client_message
+
+            send_client_message(
+                recipient=phone,
+                message=(
+                    f"Printy received your quote request {quote_request.request_reference}. "
+                    "Your print manager will reply with a quotation by SMS."
+                ),
+            )
+        except Exception:
+            logger.exception("guest_quote_sms_failed quote_request_id=%s", quote_request.id)
+
+        return Response(self._payload(quote_request), status=status.HTTP_201_CREATED)
+
+
 # Multipart framing (boundaries, part headers, the session_key field) on top
 # of the file itself. Bodies larger than the artwork cap plus this are refused
 # from Content-Length before DRF reads or spools them.
@@ -1676,6 +1819,36 @@ class PublicFeaturedManagersView(APIView):
         response = Response({"results": rows, "count": len(rows)})
         response["Cache-Control"] = "no-store"
         return response
+
+
+class PublicStatsView(APIView):
+    """GET /api/public/stats/ — honest platform counters for the homepage.
+
+    Real counts only, computed live (cached two minutes): LAW-14 featured
+    print managers, public print shops, and managed jobs completed.
+    Zero is a valid, honest answer — the homepage hides a counter rather
+    than inventing one.
+    """
+
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        from django.core.cache import cache
+
+        cached = cache.get("public-platform-stats:v1")
+        if cached is not None:
+            return Response(cached)
+        from jobs.choices import ManagedJobStatus
+        from jobs.models import ManagedJob
+        from shops.models import Shop
+
+        payload = {
+            "print_managers": len(_featured_manager_rows(request=request)),
+            "print_shops": Shop.objects.filter(is_active=True, is_public=True).count(),
+            "jobs_completed": ManagedJob.objects.filter(status=ManagedJobStatus.COMPLETED).count(),
+        }
+        cache.set("public-platform-stats:v1", payload, timeout=120)
+        return Response(payload)
 
 
 class IntakeSubmitView(APIView):
