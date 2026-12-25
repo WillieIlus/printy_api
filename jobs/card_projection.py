@@ -208,8 +208,10 @@ def _role_of_user(user) -> str:
 def _project_actor_role(role: str, viewer_role: str) -> str:
     role = str(role or "").lower()
     if viewer_role == "buyer" and role in {"printer", "shop", "production"}:
-        # The buyer's contract is with the manager, never the production shop.
-        return "manager"
+        # The buyer never learns the shop's identity, but production work is
+        # credited to production (generically), never to the manager
+        # personally. _safe_actor_name withholds the shop's name/owner.
+        return "printer"
     if viewer_role == "printer" and role in {"buyer", "client", "customer"}:
         # The printer never receives the client's identity; the role label is
         # enough for the thread.
@@ -231,11 +233,19 @@ def _safe_actor_name(*, role: str, actor, viewer_role: str, user, job=None) -> s
     if actor is not None and getattr(actor, "id", None) == getattr(user, "id", None):
         return "You"
     if viewer_role == "buyer":
-        # Printer events are shown to the buyer as the manager's, so the name has
-        # to be checked too: only the job's own manager is ever named.
+        # Only the job's own manager is ever named to the buyer (they safely
+        # see that name elsewhere). Production work is credited generically
+        # to the printer — never the shop's name or owner, and never falsely
+        # to the manager.
         if role == "manager" and job is not None and getattr(actor, "id", None) == job.broker_id:
             return getattr(actor, "name", "") or "Your manager"
-        return "Your manager"
+        if role == "printer":
+            return "Production"
+        if role == "buyer":
+            return "You"
+        if role == "manager":
+            return "Your manager"
+        return "Printy"
     if viewer_role == "printer":
         if role == "manager":
             return getattr(actor, "name", "") or "Manager"

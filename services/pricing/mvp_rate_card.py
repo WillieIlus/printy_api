@@ -1925,9 +1925,25 @@ def save_shop_rate_card_setup(
         if confirm:
             if not shop_rate_card_is_usable(shop):
                 missing = rate_card_missing_steps(shop)
+                # Name the missing fields in the message itself, not just in
+                # the structured list: owners see the detail text first.
+                field_labels = {
+                    "machine": "a printing machine",
+                    "paper": "paper stock with a selling price",
+                    "printing_rate": "a printing rate (your per-sheet price)",
+                    "standard_turnaround": "standard turnaround hours",
+                }
+                named = [
+                    field_labels.get(step.get("code", ""), (step.get("title") or "").strip())
+                    for step in missing
+                ]
+                named = [label for label in named if label]
+                detail = "Add the missing pricing details before you can go live."
+                if named:
+                    detail += f" Still needed: {', '.join(named)}."
                 raise RateCardNotUsable(
                     {
-                        "detail": "Add the missing pricing details before you can go live.",
+                        "detail": detail,
                         "code": "rate_card_not_usable",
                         "missing_steps": missing,
                     }

@@ -13,6 +13,17 @@ def api_exception_handler(exc, context):
         return None
 
     data = response.data
+    if response.status_code == 404:
+        # Never leak ORM wording ("No ManagedJob matches the given query.")
+        # or any other raw 404 detail to clients: one honest generic message.
+        response.data = {
+            "code": "NOT_FOUND",
+            "message": "This does not exist or is not available to you.",
+            "reason": _reason_for_status(404),
+            "field_errors": {},
+            "suggestions": [],
+        }
+        return response
     if isinstance(data, dict) and "detail" in data and len(data) == 1:
         # Simple DRF error: {"detail": "..."}
         normalized = {
