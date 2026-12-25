@@ -20,6 +20,7 @@ from jobs.auto_payouts import automatic_disbursement_available
 from jobs.payout_services import release_managed_job_payouts
 from accounts.serializers import get_or_create_profile
 from payments.models import MpesaSTKRequest, Payment, PaymentPhoneConsent
+from payments.outcomes import payment_outcome
 from payments.serializers import PaymentSerializer
 from payments.services import initiate_stk_push, normalize_mpesa_phone
 from quotes.models import Quote
@@ -127,6 +128,9 @@ def _serialize_payment(payment: Payment, request) -> dict:
             "merchant_request_id": payment.merchant_request_id,
             "created_at": payment.created_at,
             "account_reference": payment.account_reference,
+            # Buyer-visible outcome (what happened / money moved / next step /
+            # can_retry) — the poll endpoint is the frontend's source of truth.
+            "outcome": payment_outcome(payment),
         }
     )
     return payload

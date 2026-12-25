@@ -1251,13 +1251,16 @@ class PublicQuoteTokenView(APIView):
         )
         payment_id = None
         payment_status = ""
+        payment_outcome_value = None
         if is_owner and quote.status == QuoteOfferStatus.ACCEPTED:
             from payments.models import Payment
+            from payments.outcomes import payment_outcome
 
             payment = Payment.objects.filter(quote=quote).order_by("-id").first()
             if payment is not None:
                 payment_id = payment.id
                 payment_status = payment.status
+                payment_outcome_value = payment_outcome(payment)
 
         try:
             from quotes.artwork_review import payment_block_reason
@@ -1286,6 +1289,8 @@ class PublicQuoteTokenView(APIView):
             "job_code": _job_code(job) if job is not None else "",
             "payment_id": payment_id,
             "payment_status": payment_status,
+            # Owner-only buyer outcome (same gating as payment_id above).
+            "payment_outcome": payment_outcome_value,
             "artwork_block_reason": artwork_block_reason or "",
         }
         if state == "updated" and newest is not None and newest.pk != quote.pk:

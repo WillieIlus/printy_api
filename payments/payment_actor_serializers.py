@@ -4,6 +4,7 @@ from accounts.services.client_visibility import (
     first_name_from_text,
     manager_can_see_client_identity,
 )
+from payments.outcomes import payment_outcome
 from payments.states import payment_state_for_status, payment_state_label
 
 
@@ -26,6 +27,9 @@ class PaymentClientSerializer(serializers.Serializer):
             "account_reference": instance.account_reference,
             "mpesa_receipt_number": instance.mpesa_receipt_number if instance.status == instance.STATUS_PAID else None,
             "confirmed_at": instance.confirmed_at,
+            # Buyer-visible outcome: what happened, whether money moved as far
+            # as the server knows, next step, and whether a retry is allowed.
+            "outcome": payment_outcome(instance),
         }
 
 
