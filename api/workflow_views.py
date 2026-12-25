@@ -1689,8 +1689,40 @@ class IntakeSubmitView(APIView):
         validated = serializer.validated_data
 
         draft_id = validated.get("draft_id")
+        session_key = (validated.get("session_key") or "").strip()
         if draft_id:
             draft = get_object_or_404(CalculatorDraft, pk=draft_id, user=request.user)
+        elif session_key:
+            # Guest-quote persistence: the browser's stable draft key finds the
+            # draft it already built (guest-saved or claimed at sign-up). A
+            # SENT draft falls into the already-submitted branch below instead
+            # of creating a duplicate request on retry/refresh/double-submit.
+            # The key is KEPT on claim (unlike register-claim) so that retry
+            # lookup keeps working; the lookup is scoped to this user.
+            draft = (
+                CalculatorDraft.objects.filter(guest_session_key=session_key)
+                .filter(Q(user=request.user) | Q(user__isnull=True))
+                .order_by("-updated_at", "-created_at")
+                .first()
+            )
+            if draft is not None and draft.user_id is None:
+                draft.user = request.user
+                draft.calculator_context = CalculatorDraftContext.CLIENT_DASHBOARD
+                draft.intent = CalculatorDraftIntent.SAVE_DRAFT
+                draft.save(update_fields=["user", "calculator_context", "intent", "updated_at"])
+            if draft is None:
+                draft = save_calculator_draft(
+                    user=request.user,
+                    guest_session_key=session_key,
+                    title=validated.get("title", ""),
+                    calculator_inputs_snapshot=validated["calculator_inputs_snapshot"],
+                    pricing_snapshot=validated.get("pricing_snapshot"),
+                    request_details_snapshot=validated.get("request_details_snapshot"),
+                    artwork_token=validated.get("artwork_token", ""),
+                    artwork_filename=validated.get("artwork_filename", ""),
+                    calculator_context=CalculatorDraftContext.CLIENT_DASHBOARD,
+                    intent=CalculatorDraftIntent.SAVE_DRAFT,
+                )
         else:
             draft = save_calculator_draft(
                 user=request.user,

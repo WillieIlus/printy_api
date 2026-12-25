@@ -559,7 +559,8 @@ class ConfirmEmailView(APIView):
         if confirmation is None:
             confirmation = EmailConfirmation.from_key(key)
 
-        if confirmation is not None:
+        never_sent = isinstance(confirmation, EmailConfirmation) and confirmation.sent is None
+        if confirmation is not None and not never_sent:
             email_address = confirmation.confirm(request)
             if email_address is not None:
                 logger.info(
