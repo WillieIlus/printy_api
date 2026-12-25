@@ -373,7 +373,12 @@ class AfricaTalkingProviderTests(TestCase):
         self.assertFalse(result.ok)
         self.assertIn("not configured", result.error)
 
-    @override_settings(MESSAGE_PROVIDER="africastalking")
+    @override_settings(
+        MESSAGE_PROVIDER="africastalking",
+        AFRICAS_TALKING_USERNAME="sandbox",
+        AFRICAS_TALKING_API_KEY="test-key",
+        AFRICAS_TALKING_SENDER_ID="PRINTY",
+    )
     def test_get_provider_selects_africas_talking_when_configured(self):
         self.assertIsInstance(get_provider(), AfricaTalkingMessagingProvider)
 

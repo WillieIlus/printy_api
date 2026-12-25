@@ -974,6 +974,49 @@ def retry_payout(payout: P, *, actor, reason: str) -> P:
 
 # --- read-only summaries -------------------------------------------------------------------
 
+def payout_next_action(payout: P) -> str:
+    """Earner-facing next step for one payout row: true state, plainly.
+
+    Derived only from the payout's stored status/waiting_reason, so the
+    earnings page can never promise more than the payout engine knows.
+    Never states a payout date.
+    """
+    if payout.status == P.STATUS_RELEASED:
+        return "Paid to your M-Pesa number."
+    if payout.status == P.STATUS_PROCESSING:
+        return "Sending to M-Pesa now — no action needed."
+    if payout.status == P.STATUS_FAILED:
+        return "The transfer did not go through. Printy will retry it — no action needed."
+    if payout.status == P.STATUS_CANCELLED:
+        return ""
+    if payout.status == P.STATUS_ON_HOLD:
+        return "This payout is on hold. Printy will release it once the hold is cleared."
+    if payout.status == P.STATUS_NEEDS_REVIEW:
+        return "Printy is checking this payout before it is released. No action needed unless we contact you."
+    reason = payout.waiting_reason or ""
+    if reason == WAIT_PHONE_MISSING:
+        return "Add and confirm your M-Pesa phone number in Settings — we cannot pay you without it."
+    if reason == WAIT_PHONE_INVALID:
+        return "Update your M-Pesa phone number in Settings to a Safaricom number (2547… or 2541…)."
+    if reason == WAIT_PHONE_UNVERIFIED:
+        return "Confirm your phone number with the SMS code in Settings."
+    if reason == WAIT_DISPUTE_OPEN:
+        return "On hold while the dispute is open. No action needed unless Printy asks you."
+    if reason == WAIT_PAYMENT_NOT_VERIFIED:
+        return "Waiting for the client's payment to be verified."
+    if reason == WAIT_JOB_NOT_COMPLETED:
+        return "Waiting for the job to be completed and handed over."
+    if reason == WAIT_LATENESS_HOLD:
+        return "Held under the job's lateness hold. Printy will release it once resolved."
+    if reason == WAIT_NO_RECIPIENT:
+        return "Printy has no payout account recorded for this job yet."
+    if reason == WAIT_CANNOT_RECEIVE_PAYOUTS:
+        return "Your account is not currently enabled to receive payouts. Contact Printy support."
+    if reason:
+        return WAITING_REASON_TEXT.get(reason, "Waiting.")
+    return "Waiting."
+
+
 def payout_row(payout: P, *, admin: bool = True) -> dict:
     row = {
         "id": payout.id,
@@ -987,6 +1030,7 @@ def payout_row(payout: P, *, admin: bool = True) -> dict:
         "disbursement_mode": payout.disbursement_mode,
         "waiting_reason": payout.waiting_reason,
         "waiting_detail": payout.waiting_detail or WAITING_REASON_TEXT.get(payout.waiting_reason, ""),
+        "next_action": payout_next_action(payout),
         "released_at": payout.released_at,
         "transfer_reference": payout.transfer_reference,
     }
