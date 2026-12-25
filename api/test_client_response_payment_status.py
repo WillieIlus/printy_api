@@ -122,7 +122,21 @@ class ClientResponsePaymentStatusTestCase(TestCase):
         self.assertEqual(payload[0]["status"], "accepted")
         self.assertEqual(
             payload[0]["payment"],
-            {"id": payment.id, "status": "failed", "payer_phone": "+254700000000"},
+            {
+                "id": payment.id,
+                "status": "failed",
+                "payer_phone": "+254700000000",
+                # Buyer-visible outcome: failed with no money moved, retryable.
+                "outcome": {
+                    "outcome": "failed",
+                    "title": "Payment didn't go through",
+                    "message": "M-Pesa did not complete this payment. No money moved.",
+                    "money_moved": False,
+                    "money_detail": "",
+                    "next_step": "You can retry below, or message your manager if it keeps failing.",
+                    "can_retry": True,
+                },
+            },
         )
 
     def test_response_list_exposes_paid_payment_so_the_card_greys_out(self):

@@ -763,6 +763,11 @@ def public_payload(record, *, viewer=None):
 
         job_code_value = job_code(job)
     payment = _latest_payment(record)
+    payment_outcome_value = None
+    if payment is not None:
+        from payments.outcomes import payment_outcome as _payment_outcome
+
+        payment_outcome_value = _payment_outcome(payment)
     is_owner_viewer = bool(
         viewer is not None
         and getattr(viewer, "is_authenticated", False)
@@ -804,6 +809,8 @@ def public_payload(record, *, viewer=None):
         "job_code": job_code_value,
         "payment_id": payment.id if (is_owner_viewer and payment is not None) else None,
         "payment_status": payment.status if (is_owner_viewer and payment is not None) else "",
+        # Owner-only buyer outcome, same gating as payment_id above.
+        "payment_outcome": payment_outcome_value if is_owner_viewer else None,
         "artwork_block_reason": artwork_block,
     }
     if record.status == ManagerCalculatorQuote.Status.SUPERSEDED and record.next_versions.exists():

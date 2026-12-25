@@ -1950,10 +1950,15 @@ class ClientResponseListItemSerializer(serializers.ModelSerializer):
         payment = obj.payments.order_by("-created_at", "-id").first()
         if payment is None:
             return None
+        from payments.outcomes import payment_outcome
+
         return {
             "id": payment.id,
             "status": payment.status,
             "payer_phone": payment.payer_phone,
+            # Buyer-visible outcome so the payment section can render the last
+            # attempt's result (and block re-payment) on first paint.
+            "outcome": payment_outcome(payment),
         }
 
     def get_latest_message(self, obj):
