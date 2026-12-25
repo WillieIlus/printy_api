@@ -30,7 +30,7 @@ from jobs.stage_mapping import (
     canonical_stage_for_job,
     canonical_stage_for_status,
 )
-from jobs.timing_config import OWNER_PRINTER, STAGES_BY_KEY, stage_for_status
+from jobs.timing_config import OWNER_MANAGER, STAGES_BY_KEY, stage_for_status
 from jobs.timing import stage_owner
 from jobs.timing_services import record_job_event
 from jobs.audit_services import record_job_status_event
@@ -150,33 +150,32 @@ class StageMappingTests(Stage1ABase):
                 self.assertIn(stage_for_status(value), CANONICAL_STAGE_KEYS)
         self.assertEqual(set(STAGE_LABELS), set(CANONICAL_STAGE_KEYS))
 
-    def test_qc_owner_is_the_printer(self):
-        self.assertEqual(STAGES_BY_KEY["qc"].owner, OWNER_PRINTER)
-        self.assertEqual(stage_owner("qc"), "printer")
+    def test_qc_owner_is_the_manager(self):
+        self.assertEqual(STAGES_BY_KEY["qc"].owner, OWNER_MANAGER)
+        self.assertEqual(stage_owner("qc"), "manager")
 
 
 class QCOwnershipTests(Stage1ABase):
-    def test_printer_gets_the_qc_action(self):
+    def test_manager_gets_the_qc_action(self):
         job, _assignment = self.make_qc_job()
-        step = resolve_next_step(job, "printer")
+        step = resolve_next_step(job, "manager")
 
         self.assertEqual(step["canonical_stage"], "qc")
-        self.assertEqual(step["owner_role"], "printer")
+        self.assertEqual(step["owner_role"], "manager")
         self.assertTrue(step["is_mine"])
         self.assertEqual(step["next_action"]["key"], "pass_qc")
-        self.assertEqual(step["next_action"]["label"], "QC passed")
-        self.assertEqual(step["next_action"]["actor"], "printer")
-        self.assertEqual(step["next_action"]["params"]["printer_stage"], "quality_check")
+        self.assertEqual(step["next_action"]["label"], "Approve the quality check")
+        self.assertEqual(step["next_action"]["target"], f"/app/manager/jobs/{job.id}")
 
-    def test_manager_and_buyer_see_read_only_qc_waiting(self):
+    def test_printer_and_buyer_see_read_only_qc_waiting(self):
         job, _assignment = self.make_qc_job()
 
-        manager_step = resolve_next_step(job, "manager")
-        self.assertEqual(manager_step["canonical_stage"], "qc")
-        self.assertEqual(manager_step["owner_role"], "printer")
-        self.assertFalse(manager_step["is_mine"])
-        self.assertEqual(manager_step["next_action"]["key"], "none")
-        self.assertEqual(manager_step["next_action"]["label"], "Waiting on the printer")
+        printer_step = resolve_next_step(job, "printer")
+        self.assertEqual(printer_step["canonical_stage"], "qc")
+        self.assertEqual(printer_step["owner_role"], "manager")
+        self.assertFalse(printer_step["is_mine"])
+        self.assertEqual(printer_step["next_action"]["key"], "none")
+        self.assertEqual(printer_step["next_action"]["label"], "Waiting for the manager's quality check")
 
         buyer_step = resolve_next_step(job, "buyer")
         self.assertEqual(buyer_step["canonical_stage"], "qc")
@@ -186,10 +185,14 @@ class QCOwnershipTests(Stage1ABase):
         self.assertEqual(buyer_step["next_action"]["key"], "none")
         self.assertNotIn("printer", buyer_step["next_action"]["label"].lower())
 
-    def test_manager_never_gets_a_manager_confirm_qc_action(self):
+    def test_printer_checks_the_work_when_the_job_has_no_manager(self):
         job, _assignment = self.make_qc_job()
-        step = resolve_next_step(job, "manager")
-        self.assertNotEqual(step["next_action"]["key"], "pass_qc")
+        job.broker = None
+        job.save(update_fields=["broker"])
+        step = resolve_next_step(job, "printer")
+        self.assertTrue(step["is_mine"])
+        self.assertEqual(step["next_action"]["key"], "pass_qc")
+        self.assertEqual(step["next_action"]["target"], f"/app/printer/jobs/{_assignment.id}")
 
 
 class RoleStageMatrixTests(Stage1ABase):
@@ -227,7 +230,7 @@ class RoleStageMatrixTests(Stage1ABase):
                     self.assertEqual(step["next_action"]["key"], expected[role])
 
         qc_job, _assignment = self.make_qc_job()
-        qc_expected = {"buyer": "none", "manager": "none", "printer": "pass_qc"}
+        qc_expected = {"buyer": "none", "manager": "pass_qc", "printer": "none"}
         self.assertEqual(canonical_stage_for_job(qc_job), "qc")
         for role, code in qc_expected.items():
             step = resolve_next_step(qc_job, role)

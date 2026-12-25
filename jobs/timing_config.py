@@ -112,9 +112,9 @@ STAGES: tuple[StageConfig, ...] = (
     StageConfig(
         "qc",
         "Quality check",
-        OWNER_PRINTER,
+        OWNER_MANAGER,
         Decimal("8"),
-        "Pass the quality check",
+        "Approve the quality check",
     ),
     StageConfig(
         "delivery",

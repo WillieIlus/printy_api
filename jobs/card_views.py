@@ -32,6 +32,7 @@ from jobs.models import ManagedJob
 from jobs.printer_workflow import (
     PrinterWorkflowError,
     advance_printer_job,
+    approve_quality_check,
     build_printer_progress,
 )
 from jobs.services.dispatch import dispatch_job_to_shop
@@ -143,6 +144,9 @@ def _perform_next_action(*, job: ManagedJob, request, code: str, note: str) -> b
         .first()
     )
 
+    if code == "pass_qc" and job.broker_id:
+        return approve_quality_check(job_id=job.id, actor=user, note=note)
+
     if code in PRINTER_ACTION_CODES:
         if assignment is None:
             raise ValidationError("This job has no active production assignment.")
@@ -158,10 +162,7 @@ def _perform_next_action(*, job: ManagedJob, request, code: str, note: str) -> b
         }.get(code)
         if expected and stage_key != expected:
             raise ValidationError("That printer stage is not the current one.")
-        if code == "advance_production" and (
-            stage_key in {"accept", "quality_check"}
-            or stage_key == ""
-        ):
+        if code == "advance_production" and stage_key in {"accept", "quality_check"}:
             raise ValidationError("That printer stage is not the current one.")
         _assignment, _progress, applied = advance_printer_job(
             assignment=assignment,

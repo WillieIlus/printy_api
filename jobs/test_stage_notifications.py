@@ -34,11 +34,10 @@ class StageNotificationsTestCase(TestCase):
         first = notify_stage_owner(managed_job=self.job, stage="dispatched", owner_role="printer", note="go")
         second = notify_stage_owner(managed_job=self.job, stage="dispatched", owner_role="printer", note="go")
         self.assertEqual(first["notification"], 1)
-        self.assertEqual(first["email"], 1)
         self.assertEqual(second["notification"], 0)
-        self.assertEqual(second["email"], 0)
         self.assertEqual(Notification.objects.filter(user=self.printer).count(), 1)
-        self.assertEqual(EmailOutbox.objects.filter(recipient=self.printer).count(), 1)
+        # The email for this moment comes from notifications.fanout, not from here.
+        self.assertFalse(EmailOutbox.objects.filter(recipient=self.printer).exists())
 
     def test_ensure_stage_reminders_is_idempotent(self):
         ManagedJob.objects.filter(pk=self.job.pk).update(updated_at=timezone.now() - timedelta(hours=25))
@@ -50,6 +49,5 @@ class StageNotificationsTestCase(TestCase):
         self.assertEqual(b["escalation"], 0)
 
     def test_buyer_never_notified_for_printer_stage(self):
-        result = notify_stage_owner(managed_job=self.job, stage="dispatched", owner_role="printer")
-        self.assertGreaterEqual(result["email"], 0)
+        notify_stage_owner(managed_job=self.job, stage="dispatched", owner_role="printer")
         self.assertEqual(Notification.objects.filter(user=self.buyer).count(), 0)

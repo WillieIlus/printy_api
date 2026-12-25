@@ -299,6 +299,17 @@ def mark_assignment_ready(*, assignment: JobAssignment, actor=None, note: str = 
         allowed={JobAssignmentStatus.IN_PRODUCTION, JobAssignmentStatus.FINISHING},
         action="mark assignment ready",
     )
+    from jobs.printer_workflow import quality_check_passed
+
+    job = assignment.managed_job
+    # The shop cannot approve its own work on a job that has a manager.
+    if (
+        job.broker_id
+        and getattr(actor, "id", None) == assignment.assigned_shop.owner_id
+        and actor.id != job.broker_id
+        and not quality_check_passed(assignment)
+    ):
+        raise ValueError("The print manager approves the quality check before this job is ready.")
     assignment = _transition_assignment(
         assignment=assignment,
         actor=actor,

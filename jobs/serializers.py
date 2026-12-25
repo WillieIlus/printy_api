@@ -15,7 +15,7 @@ from api.visibility import (
 )
 from jobs.artwork_confirmation import get_artwork_confirmation_payload
 from jobs.artwork_workflow import get_artwork_workflow_payload
-from jobs.file_services import managed_job_has_artwork
+from jobs.file_services import managed_job_has_artwork, shop_safe_filename
 from jobs.job_codes import job_code, job_from_quote_ref, job_tracking_url
 from jobs.models import JobAssignment, JobFile, ManagedJob, JobStatusEvent
 from jobs.workflow import project_workflow_state
@@ -456,6 +456,8 @@ class JobAssignmentSerializer(serializers.ModelSerializer):
         if obj.managed_job.dispute_open or str(obj.managed_job.status) == "disputed":
             return []
         status = str(obj.status or "").lower()
+        # The manager approves the finished work, which makes the job ready.
+        mark_ready = [] if obj.managed_job.broker_id else ["mark_ready"]
         if status == "pending":
             return ["accept", "reject"]
         if status == "accepted":
@@ -465,10 +467,10 @@ class JobAssignmentSerializer(serializers.ModelSerializer):
             if self._requires_finishing(obj):
                 actions.append("mark_finishing")
             else:
-                actions.append("mark_ready")
+                actions += mark_ready
             return actions
         if status == "finishing":
-            return ["upload_proof", "mark_ready"]
+            return ["upload_proof", *mark_ready]
         if status == "ready":
             # Prompt 7: the shop dispatches with a handover code; only the
             # buyer's matching code completes the job.
@@ -675,6 +677,7 @@ class JobAssignmentSerializer(serializers.ModelSerializer):
 class JobFileSerializer(serializers.ModelSerializer):
     download_url = serializers.SerializerMethodField()
     notes = serializers.SerializerMethodField()
+    original_filename = serializers.SerializerMethodField()
 
     class Meta:
         model = JobFile
@@ -691,6 +694,15 @@ class JobFileSerializer(serializers.ModelSerializer):
             "created_at",
             "download_url",
         ]
+
+    def get_original_filename(self, obj):
+        # Shops never see the client's original filename (it can carry their
+        # identity); every other viewer keeps it. Mirrors the download view.
+        request = self.context.get("request")
+        actor = resolve_actor(getattr(request, "user", None))
+        if actor == SHOP_ACTOR:
+            return shop_safe_filename(obj)
+        return obj.original_filename
 
     def get_download_url(self, obj):
         request = self.context.get("request")

@@ -4,12 +4,21 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+from django.conf import settings
 from django.utils import timezone
 
+from jobs.choices import ManagedJobExceptionStatus, ManagedJobStatus
 from jobs.models import ManagedJob
 from notifications.models import Notification
 from quotes.models import EmailOutbox
 
+
+REMIND_AFTER = timedelta(hours=12)
+ESCALATE_AFTER = timedelta(hours=24)
+# A job that stood still for longer than this is not waiting, it is abandoned.
+# It also keeps the first run on a server from writing to everybody at once.
+STOP_AFTER = timedelta(days=7)
+REMINDER_KINDS = ("reminder-12h", "escalation-24h")
 
 ACTION_REQUIRED_STAGES = {"artwork_approval", "delivery", "ready"}
 
@@ -42,9 +51,11 @@ def notify_stage_owner(
     actor=None,
     note: str = "",
 ) -> dict[str, int]:
+    """Show the new owner in the app that it is their turn. The email for these
+    moments is sent by ``notifications.fanout``."""
     recipient = _recipient(managed_job, owner_role)
-    if recipient is None or not getattr(recipient, "email", None):
-        return {"notification": 0, "email": 0}
+    if recipient is None:
+        return {"notification": 0}
     key = _idempotency_key(managed_job, stage, owner_role, "entry")
     priority = (
         Notification.PRIORITY_ACTION_REQUIRED
@@ -91,21 +102,8 @@ def notify_stage_owner(
     except Exception:  # pragma: no cover - unique constraint race
         notification_created = 0
 
-    email_created = 0
-    already = EmailOutbox.objects.filter(recipient=recipient, context__idempotency_key=key).exists()
-    if not already:
-        EmailOutbox.objects.create(
-            recipient=recipient,
-            recipient_email=recipient.email,
-            subject=f"Printy: action needed on {managed_job.managed_reference}",
-            body=message,
-            status=EmailOutbox.Status.PENDING,
-            quote_request=getattr(managed_job, "source_quote_request", None),
-            context={"idempotency_key": key, "stage": stage, "owner_role": owner_role},
-        )
-        email_created = 1
     _whatsapp_hook(managed_job, recipient, owner_role, stage, "entry")
-    return {"notification": notification_created, "email": email_created}
+    return {"notification": notification_created}
 
 
 def _owner_role_for_status(status: str) -> str:
@@ -130,42 +128,115 @@ def _owner_role_for(managed_job: ManagedJob) -> str:
         return _owner_role_for_status(str(getattr(managed_job, "status", "") or ""))
 
 
+def _waiting_for(job: ManagedJob) -> tuple[str, str]:
+    """Who has to act, and what they have to do. Empty when nobody can act."""
+    if job.dispute_open:
+        return "", ""  # Printy decides, not one of the people on the job
+    if job.exception_status == ManagedJobExceptionStatus.DELIVERY_ISSUE:
+        return "manager", "Arrange a new delivery. The last one did not succeed."
+    if job.exception_status == ManagedJobExceptionStatus.PRODUCTION_ISSUE:
+        return "manager", "Decide on the issue that the printer reported."
+    role = _owner_role_for(job)
+    if role not in {"buyer", "manager", "printer"}:
+        return "", ""
+    from jobs.action_resolver import resolve_next_step
+    from jobs.attention import build_attention
+
+    step = resolve_next_step(job, role)
+    reasons = build_attention(job, role, step)["reasons"]
+    if not reasons:
+        return "", ""
+    label = str(reasons[0]["label"]).rstrip(".")
+    explanation = str(step.get("explanation") or "") if step.get("is_mine") else ""
+    return role, f"{label}. {explanation}".strip()
+
+
+def _planned_end_of_work(job: ManagedJob, role: str):
+    """Printing takes longer than 12 hours. A printer who is still within the
+    planned time is working, not keeping anybody waiting."""
+    if role != "printer" or job.status not in {ManagedJobStatus.IN_PRODUCTION, ManagedJobStatus.FINISHING}:
+        return None
+    from jobs.timing import job_timing
+
+    planned = [moment for moment in (job_timing(managed_job=job)["stage_due_at"], job.due_date) if moment]
+    return min(planned) if planned else None
+
+
+def _job_link(job: ManagedJob, role: str) -> str:
+    from notifications.rendering import _active_job_assignment_id, _detail_route
+
+    path = _detail_route(role=role, job_id=job.id, assignment_id=_active_job_assignment_id(job.id, {}))
+    return f"{str(getattr(settings, 'FRONTEND_URL', '') or '').rstrip('/')}{path or ''}"
+
+
+def _queue_email(job: ManagedJob, *, recipient, role: str, kind: str, since, subject: str, body: str) -> int:
+    if not recipient.email or not recipient.is_active:
+        return 0
+    # The start of the wait is in the key, so a job that comes back to somebody
+    # (printed again, checked again) gets its own reminder.
+    key = f"{_idempotency_key(job, job.status, role, kind)}:{since:%Y%m%dT%H%M%S}"
+    if EmailOutbox.objects.filter(recipient=recipient, context__idempotency_key=key).exists():
+        return 0
+    EmailOutbox.objects.create(
+        recipient=recipient,
+        recipient_email=recipient.email,
+        subject=subject,
+        body=f"{body}\n\nOpen the job: {_job_link(job, role)}",
+        status=EmailOutbox.Status.PENDING,
+        quote_request=getattr(job, "source_quote_request", None),
+        context={"idempotency_key": key, "stage": job.status, "owner_role": role, "kind": kind},
+    )
+    return 1
+
+
 def ensure_stage_reminders(managed_job: ManagedJob, *, now=None) -> dict[str, int]:
+    """Queue the reminder for whoever has to act, and tell the manager a day later.
+
+    Safe to repeat: every wait gets one reminder and one escalation.
+    """
     now = now or timezone.now()
-    status = str(getattr(managed_job, "status", "") or "")
-    owner_role = _owner_role_for(managed_job)
-    recipient = _recipient(managed_job, owner_role)
-    if recipient is None:
-        return {"reminder": 0, "escalation": 0}
-    waiting_since = getattr(managed_job, "updated_at", None) or getattr(managed_job, "created_at", None) or now
-    age = now - waiting_since
     created = {"reminder": 0, "escalation": 0}
-    if age >= timedelta(hours=12):
-        key = _idempotency_key(managed_job, status, owner_role, "reminder-12h")
-        if not EmailOutbox.objects.filter(recipient=recipient, context__idempotency_key=key).exists():
-            EmailOutbox.objects.create(
-                recipient=recipient,
-                recipient_email=recipient.email,
-                subject=f"Reminder: action needed on {managed_job.managed_reference}",
-                body=f"Job {managed_job.managed_reference} is still waiting for your action.",
-                status=EmailOutbox.Status.PENDING,
-                quote_request=getattr(managed_job, "source_quote_request", None),
-                context={"idempotency_key": key, "stage": status, "owner_role": owner_role, "kind": "reminder-12h"},
-            )
-            created["reminder"] = 1
-    if age >= timedelta(hours=24):
-        manager = getattr(managed_job, "broker", None)
-        if manager is not None and manager.id != getattr(recipient, "id", None):
-            key = _idempotency_key(managed_job, status, "manager", "escalation-24h")
-            if not EmailOutbox.objects.filter(recipient=manager, context__idempotency_key=key).exists():
-                EmailOutbox.objects.create(
-                    recipient=manager,
-                    recipient_email=manager.email,
-                    subject=f"Escalation: {managed_job.managed_reference} waiting 24h",
-                    body=f"Job {managed_job.managed_reference} has been waiting over 24 hours.",
-                    status=EmailOutbox.Status.PENDING,
-                    quote_request=getattr(managed_job, "source_quote_request", None),
-                    context={"idempotency_key": key, "stage": status, "owner_role": "manager", "kind": "escalation-24h"},
-                )
-                created["escalation"] = 1
+    since = managed_job.updated_at or managed_job.created_at or now
+    if now - since < REMIND_AFTER:
+        return created
+    role, todo = _waiting_for(managed_job)
+    planned_end = _planned_end_of_work(managed_job, role)
+    overdue_work = planned_end is not None and planned_end > since
+    if overdue_work:
+        since = planned_end
+    age = now - since
+    if not REMIND_AFTER <= age <= STOP_AFTER:
+        return created
+    recipient = _recipient(managed_job, role)
+    if recipient is None:
+        return created
+    reference = managed_job.managed_reference
+    waiting = f"Job {reference} has been waiting for you for more than 12 hours."
+    if overdue_work:
+        waiting = f"The time planned for printing job {reference} is over, and it is not marked as finished yet."
+    created["reminder"] = _queue_email(
+        managed_job,
+        recipient=recipient,
+        role=role,
+        kind="reminder-12h",
+        since=since,
+        subject=f"Printy: {reference} is waiting for you",
+        body=f"{waiting}\n\nNext step: {todo}",
+    )
+    manager = managed_job.broker
+    if age >= ESCALATE_AFTER and manager is not None and manager.id != recipient.id:
+        who = "client" if role == "buyer" else "printer"
+        created["escalation"] = _queue_email(
+            managed_job,
+            recipient=manager,
+            role="manager",
+            kind="escalation-24h",
+            since=since,
+            subject=f"Printy: {reference} has been waiting for the {who} for a day",
+            body=(
+                f"Job {reference} has been waiting for the {who} for more than 24 hours. "
+                f"The {who} got a reminder. You may want to send them a message.\n\n"
+                f"What they have to do: {todo}"
+            ),
+        )
     return created

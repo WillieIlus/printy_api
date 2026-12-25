@@ -82,7 +82,15 @@ class PaymentShopSerializer(serializers.Serializer):
 
 class PaymentAdminSerializer(serializers.Serializer):
     def to_representation(self, instance):
-        return {field.name: getattr(instance, field.name) for field in instance._meta.fields}
+        # Relations serialize as ids: dumping FK objects made the admin
+        # payment-detail endpoint 500 (Quote is not JSON serializable).
+        data = {}
+        for field in instance._meta.fields:
+            value = getattr(instance, field.name)
+            if getattr(field, "is_relation", False) and value is not None and not isinstance(value, (int, str)):
+                value = value.pk
+            data[field.name] = value
+        return data
 
 
 PaymentManagerSerializer = PaymentBrokerSerializer

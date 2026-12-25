@@ -129,6 +129,8 @@ def _status_owner(job: ManagedJob) -> str:
                 # Dispatch transferred the ball: the shop must accept/print.
                 return PRINTER
         return MANAGER  # manager checks/forwards or dispatches
+    if status == ManagedJobStatus.FINISHING and _waits_for_quality_check(job):
+        return MANAGER  # the work is finished; the manager inspects it
     return owner
 
 
@@ -171,6 +173,12 @@ def _printer_next_action(job: ManagedJob) -> dict:
         return build_printer_progress(assignment).get("next_action") or {}
     except Exception:  # pragma: no cover - projection must never crash
         return {}
+
+
+def _waits_for_quality_check(job: ManagedJob) -> bool:
+    from jobs.printer_workflow import waits_for_manager
+
+    return waits_for_manager(job, str(_printer_next_action(job).get("stage_key") or ""))
 
 
 def _role_for_owner(owner: str, viewer_role: str) -> str:
@@ -232,7 +240,7 @@ def _next_action_key(stage_key: str, owner_role: str, job: ManagedJob, viewer_ro
         if printer_stage.startswith("finishing:"):
             return "advance_production"
         if printer_stage == "quality_check":
-            return "pass_qc"
+            return "pass_qc"  # only on a job without a manager
         if printer_stage == "ready_for_dispatch":
             # Trace: the card's mark_dispatched action calls
             # mark_managed_job_delivered (handover code optional/server-
@@ -284,6 +292,8 @@ def _next_action_key(stage_key: str, owner_role: str, job: ManagedJob, viewer_ro
     if stage_key in (ManagedJobStatus.IN_PRODUCTION, ManagedJobStatus.FINISHING):
         if owner_role == PRINTER:
             return "advance_production"
+        if owner_role == MANAGER:
+            return "pass_qc"
         return "none"
     if stage_key == ManagedJobStatus.READY:
         if owner_role == BUYER:
@@ -327,6 +337,8 @@ def _next_action_label(key: str, status: str | None = None, viewer_role: str = "
             ManagedJobStatus.AWAITING_PAYMENT,
         ):
             return "Waiting on the buyer"
+        if viewer_role == PRINTER and status == ManagedJobStatus.FINISHING:
+            return "Waiting for the manager's quality check"
         return "No action needed"
     return {
         "accept_quote": "Accept the quote and pay",
@@ -339,7 +351,7 @@ def _next_action_label(key: str, status: str | None = None, viewer_role: str = "
         "accept_job": "Accept the job",
         "start_printing": "Start printing",
         "advance_production": "Advance the production stage",
-        "pass_qc": "QC passed",
+        "pass_qc": "Approve the quality check",
         "confirm_delivery": "I received it",
         "coordinate_delivery": "Coordinate delivery",
         "mark_dispatched": "Mark dispatched",
@@ -360,7 +372,7 @@ def _target_route(key: str, job: ManagedJob, viewer_role: str) -> str | None:
         "dispatch_job",
         "reassign_job",
         "coordinate_delivery",
-    ):
+    ) or (key == "pass_qc" and viewer_role == MANAGER):
         return f"/app/manager/jobs/{job_id}"
     if key in ("accept_job", "start_printing", "advance_production", "pass_qc", "mark_dispatched"):
         return f"/app/printer/jobs/{assignment_id}" if assignment_id else "/app/printer"
@@ -389,7 +401,7 @@ _ACTION_EXPLANATIONS = {
     "accept_job": "A production request is waiting for your shop.",
     "start_printing": "Everything is checked — put the job on press.",
     "advance_production": "Mark the next production stage as complete.",
-    "pass_qc": "Check the print against the approved artwork, then pass QC.",
+    "pass_qc": "Compare the finished work with the artwork and the order, then approve it or send it back.",
     "confirm_delivery": "Got your print? Enter the handover code that came with it to complete the job.",
     "coordinate_delivery": "Hand to the rider or courier, add the handover code and mark it dispatched.",
     "mark_dispatched": "Add the handover code that goes with the parcel, then mark it dispatched.",

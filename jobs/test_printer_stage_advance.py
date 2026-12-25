@@ -97,6 +97,15 @@ class PrinterStageAdvanceTests(TestCase):
         self.assertEqual(self._label(response), label)
         return response
 
+    def _approve(self, job, *, user=None):
+        self.api.force_authenticate(user or self.manager)
+        return self.api.post(
+            f"/api/managed-jobs/{job.id}/actions/next/",
+            {"code": "pass_qc"},
+            format="json",
+            HTTP_X_PRINTY_ACTIVE_ROLE="partner",
+        )
+
     def _current_stage(self, assignment):
         # Read the server's current action directly from the projection.
         from jobs.printer_workflow import build_printer_progress
@@ -126,20 +135,16 @@ class PrinterStageAdvanceTests(TestCase):
         self._advance(assignment, "Printing done")
         # The first finishing step is auto-started: the printer only taps "done".
         self._advance(assignment, "Lamination done")
-        self._advance(assignment, "QC passed")
-        # The QC tap leaves the final dispatch action on the card; the card must
-        # stay active and the assignment must not read ready yet.
-        self._advance(assignment, "Ready for dispatch")
+        done = self._advance(assignment, "Waiting for the quality check")
+        # The manager checks the work now: the printer has no step left to tap.
+        self.assertEqual(done.json()["printer_action"]["kind"], "none")
+        self._advance(assignment, "Waiting for the quality check")
         assignment.refresh_from_db()
         self.assertEqual(assignment.status, JobAssignmentStatus.FINISHING)
-        self.assertEqual(
-            build_printer_progress(assignment)["next_action"]["label"],
-            "Ready for dispatch",
-        )
-        last = self._advance(assignment, "All steps complete")
+        self.assertEqual(self._approve(job).status_code, 200)
         assignment.refresh_from_db()
         self.assertEqual(assignment.status, JobAssignmentStatus.READY)
-        self.assertEqual(last.json()["printer_action"]["kind"], "none")
+        self.assertEqual(build_printer_progress(assignment)["next_action"]["label"], "All steps complete")
 
     def test_only_the_assigned_printer_can_advance(self):
         job = self._job()
@@ -176,7 +181,7 @@ class PrinterStageAdvanceTests(TestCase):
         self._post(assignment)
         self._advance(assignment, "Start printing")
         self._advance(assignment, "Printing done")
-        response = self._advance(assignment, "QC passed")
+        response = self._advance(assignment, "Waiting for the quality check")
 
         keys = [stage["key"] for stage in response.json()["printer_workflow"]["stages"]]
         self.assertFalse([key for key in keys if key.startswith("finishing:")])

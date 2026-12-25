@@ -110,6 +110,7 @@ from .workflow_serializers import (
 # ownership is presented as the manager handling the job.
 _BUYER_NEXT_ACTION = {
     "print the job": "Your manager is running production",
+    "approve the quality check": "Your manager is checking the finished work",
     "deliver or hand off the job": "Your manager is arranging delivery",
 }
 
@@ -2813,7 +2814,9 @@ class PartnerJobListDetailView(BaseRoleDetailView):
 
     def get(self, request, pk=None):
         if pk is not None:
-            job = self.get_queryset(request).get(pk=pk)
+            # 404 (not 500) when the job is not this manager's: a wrong-manager
+            # probe must not surface a traceback or confirm existence loudly.
+            job = get_object_or_404(self.get_queryset(request), pk=pk)
             artwork_state = managed_job_artwork_state(managed_job=job)
             if artwork_state["artwork_missing"] and not artwork_state["artwork_reminder_sent"]:
                 notify_missing_artwork(managed_job=job, actor=request.user, source="manager_requested_artwork")

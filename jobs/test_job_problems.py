@@ -37,9 +37,10 @@ class JobProblemTests(Base):
                 break
             self.assertEqual(self._post(assignment).status_code, 200)
             assignment = JobAssignment.objects.get(pk=assignment.pk)
+        self.assertEqual(self._approve(job).status_code, 200)
         job.refresh_from_db()
         self.assertEqual(job.status, ManagedJobStatus.READY)
-        return job, assignment
+        return job, JobAssignment.objects.get(pk=assignment.pk)
 
     def _keys(self, user):
         return list(Notification.objects.filter(user=user).values_list("template_key", flat=True))
@@ -60,6 +61,9 @@ class JobProblemTests(Base):
         # The second run goes through every step again, and then nothing is open.
         for _ in range(8):
             self._post(assignment)
+        job.refresh_from_db()
+        self.assertEqual(job.status, ManagedJobStatus.FINISHING)
+        self.assertEqual(self._approve(job).status_code, 200)
         job.refresh_from_db()
         self.assertEqual(job.status, ManagedJobStatus.READY)
         self.assertIsNone(self._card(job, self.manager)["problem"])

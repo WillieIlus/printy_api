@@ -15,6 +15,7 @@ from django.utils import timezone
 
 from zoneinfo import ZoneInfo
 
+from jobs.choices import ManagedJobStatus
 from jobs.timing_config import (
     DUE_DATE_BUFFER_WORKING_HOURS,
     HOLIDAYS,
@@ -165,6 +166,13 @@ def current_stage_for_job(managed_job: "ManagedJob") -> str:
     if stage_key == ARTWORK_STAGE_KEY and _artwork_satisfied(managed_job):
         if getattr(managed_job, "dispatched_at", None) is not None:
             return "production"
+    if getattr(managed_job, "status", None) == ManagedJobStatus.FINISHING:
+        # Finishing and the quality check share a status. The first is the
+        # printer's, the second the manager's.
+        from jobs.stage_mapping import canonical_stage_for_job
+
+        if canonical_stage_for_job(managed_job) == "qc":
+            return "qc"
     return stage_key
 
 

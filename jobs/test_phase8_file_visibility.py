@@ -176,7 +176,9 @@ class Phase8PendingArtworkVisibilityTestCase(TestCase):
         self.client.force_authenticate(user=self.shop_owner)
         shop_response = self.client.get(f"/api/managed-jobs/{managed_job.id}/files/")
         self.assertEqual(shop_response.status_code, 200)
-        self.assertEqual([item["original_filename"] for item in shop_response.json()], ["customer-artwork.pdf"])
+        # Shops get a generic filename (access audit): the client's original
+        # filename can carry their identity. Manager/client/admin keep it.
+        self.assertEqual([item["original_filename"] for item in shop_response.json()], ["artwork-v1.pdf"])
         download_response = self.client.get(f"/api/job-files/{job_file.id}/download/")
         self.assertEqual(download_response.status_code, 200)
 
