@@ -55,6 +55,24 @@ class EmailConfirmationStatesTestCase(APITestCase):
         email_address.refresh_from_db()
         self.assertTrue(email_address.verified)
 
+    def test_never_sent_stored_confirmation_is_invalid_not_500(self):
+        # A stored (non-HMAC) confirmation row whose `sent` stamp was never
+        # written (e.g. creation succeeded but sending failed) must be
+        # rejected cleanly — allauth's key_expired() raises TypeError on a
+        # None sent date, which used to surface as a 500 on this endpoint.
+        from allauth.account.models import EmailConfirmation
+
+        email_address = self._make_address("neversent@test.com")
+        EmailConfirmation.objects.create(
+            email_address=email_address, key="neversentkey123", sent=None
+        )
+
+        response = self._confirm("neversentkey123")
+
+        self.assertEqual(response.status_code, 400, response.content)
+        email_address.refresh_from_db()
+        self.assertFalse(email_address.verified)
+
     def test_expired_link_is_rejected_as_expired(self):
         email_address = self._make_address("expired@test.com")
         key = self._key_for(email_address, issued_at=FIXED_NOW)

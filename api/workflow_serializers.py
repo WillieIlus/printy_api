@@ -1148,6 +1148,10 @@ class IntakeRecommendedManagerQuerySerializer(serializers.Serializer):
 
 class IntakeSubmitSerializer(serializers.Serializer):
     draft_id = serializers.IntegerField(required=False, allow_null=True)
+    # Stable client-side draft key (guest calculator session). Lets a retried
+    # submit find its already-sent draft instead of creating a duplicate
+    # quote request (guest-quote persistence audit).
+    session_key = serializers.CharField(required=False, allow_blank=True, max_length=64)
     selected_manager_id = serializers.IntegerField(required=False, allow_null=True)
     selected_manager_public_id = serializers.UUIDField(required=False, allow_null=True)
     manager_selection_mode = serializers.ChoiceField(
