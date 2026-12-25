@@ -29,6 +29,7 @@ def buyer_speed_from_snapshot(snapshot: dict[str, Any] | None) -> dict[str, Any]
         "key": tier.get("key") or raw.get("key"),
         "label": tier.get("label") or raw.get("label"),
         "turnaround_hours": raw.get("turnaround_hours"),
+        "ready_by": raw.get("ready_by"),
         "ready_label": raw.get("ready_label"),
         "surcharge_percent": raw.get("surcharge_percent"),
         "is_estimate": True,

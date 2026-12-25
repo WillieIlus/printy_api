@@ -3,7 +3,9 @@ URL configuration for printy_API project.
 """
 from django.conf import settings
 from django.contrib import admin
-from django.urls import path, include
+from django.urls import path, include, re_path
+
+from common.views import api_not_found
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -12,6 +14,10 @@ urlpatterns = [
     path("api/client-portal/", include("clients.urls")),
     path("api-auth/", include("rest_framework.urls")),
     path("accounts/", include("allauth.urls")),
+    # Catch-alls last: unmatched API paths get the normalised JSON 404 even
+    # with DEBUG on (handler404 is bypassed by Django's technical page then).
+    re_path(r"^api/", api_not_found),
+    re_path(r"^.*$", api_not_found),
 ]
 
 handler404 = "common.views.api_not_found"

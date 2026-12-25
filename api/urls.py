@@ -152,6 +152,7 @@ urlpatterns = [
     path("client/responses/<int:response_id>/speed/", speed_views.ClientResponseSpeedView.as_view(), name="client-response-speed"),
     path("quotes/offline-claim/", dashboard_views.OfflineQuoteClaimView.as_view(), name="offline-quote-claim"),
     path("quotes/<int:quote_id>/accept/", payment_views.QuoteAcceptView.as_view(), name="quote-accept-payment"),
+    path("quotes/<int:quote_id>/quotation.pdf/", quote_views.QuoteQuotationPdfView.as_view(), name="quote-quotation-pdf"),
     path("payments/stk-push/", payment_views.PaymentInitiateSTKView.as_view(), name="payment-stk-push"),
     path("payments/<int:pk>/", payment_views.PaymentDetailView.as_view(), name="payment-detail"),
     path("payments/mpesa-callback/", payment_views.MpesaCallbackView.as_view(), name="payment-mpesa-callback"),

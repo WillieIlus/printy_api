@@ -200,9 +200,13 @@ def confirm_managed_job_completed(*, managed_job: ManagedJob, actor=None, note: 
                 managed_job.handover_failed_attempts += 1
                 managed_job.save(update_fields=["handover_failed_attempts", "updated_at"])
                 remaining = MAX_FAILED_ATTEMPTS - managed_job.handover_failed_attempts
+                if remaining > 0:
+                    tries = "1 try left." if remaining == 1 else f"{remaining} tries left."
+                    detail = f"That handover code does not match. {tries} Check the code that came with your parcel."
+                else:
+                    detail = "That handover code does not match. The code is now locked; contact Printy support."
                 error = HandoverCodeError(
-                    "That handover code does not match. Check the code that came with your parcel."
-                    + (f" {remaining} attempt(s) left." if remaining > 0 else " The code is now locked; contact Printy support."),
+                    detail,
                     code="handover_code_mismatch" if str(handover_code or "").strip() else "handover_code_required",
                 )
             else:

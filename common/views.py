@@ -1,13 +1,13 @@
 from django.http import JsonResponse
 
 
-def api_not_found(request, exception):
+def api_not_found(request, exception=None):
     if request.path.startswith("/api/"):
         return JsonResponse(
             {
                 "code": "NOT_FOUND",
-                "message": "The requested API resource was not found.",
-                "reason": "Check the request path and HTTP method.",
+                "message": "This does not exist or is not available to you.",
+                "reason": "The requested resource was not found.",
                 "field_errors": {},
                 "suggestions": [],
             },

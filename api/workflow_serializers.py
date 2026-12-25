@@ -1346,6 +1346,20 @@ class QuoteRequestReadSerializer(serializers.ModelSerializer):
             "turnaround_hours": latest.turnaround_hours,
             "per_piece": _buyer_per_piece(obj, client_total),
             "estimated_ready_at": latest.estimated_ready_at,
+            # Due date before payment: the selected speed's frozen ready_by
+            # (computed at quote creation) when no stored estimate exists.
+            "ready_by": (
+                (buyer_speed_from_snapshot(latest.response_snapshot) or {}).get("ready_by")
+                or next(
+                    (
+                        o.get("ready_by")
+                        for o in buyer_speed_options_from_snapshot(latest.response_snapshot)
+                        if o.get("ready_by")
+                    ),
+                    None,
+                )
+                or (latest.estimated_ready_at.isoformat() if latest.estimated_ready_at else None)
+            ),
             "human_ready_text": latest.human_ready_text,
             "turnaround_label": latest.turnaround_label,
             "speed": buyer_speed_from_snapshot(latest.response_snapshot),
@@ -1458,6 +1472,14 @@ class DashboardQuoteRequestSummarySerializer(serializers.ModelSerializer):
             "total": _client_visible_quote_total(getattr(obj, "latest_response_total", None), raw_snapshot),
             "speed": buyer_speed_from_snapshot(raw_snapshot),
             "speed_options": buyer_speed_options_from_snapshot(raw_snapshot),
+            # Due date before payment: selected speed's frozen ready_by.
+            "ready_by": (
+                (buyer_speed_from_snapshot(raw_snapshot) or {}).get("ready_by")
+                or next(
+                    (o.get("ready_by") for o in buyer_speed_options_from_snapshot(raw_snapshot) if o.get("ready_by")),
+                    None,
+                )
+            ),
             "created_at": getattr(obj, "latest_response_created_at", None),
             "sent_at": getattr(obj, "latest_response_sent_at", None),
         }
@@ -1543,6 +1565,7 @@ class QuoteResponseReadSerializer(serializers.ModelSerializer):
     is_expired = serializers.SerializerMethodField()
     speed = serializers.SerializerMethodField()
     speed_options = serializers.SerializerMethodField()
+    ready_by = serializers.SerializerMethodField()
 
     class Meta:
         model = Quote
@@ -1568,6 +1591,7 @@ class QuoteResponseReadSerializer(serializers.ModelSerializer):
             "turnaround_label",
             "speed",
             "speed_options",
+            "ready_by",
             "response_snapshot",
             "revised_pricing_snapshot",
             "accepted_at",
@@ -1623,6 +1647,17 @@ class QuoteResponseReadSerializer(serializers.ModelSerializer):
 
     def get_speed_options(self, obj):
         return buyer_speed_options_from_snapshot(obj.response_snapshot)
+
+    def get_ready_by(self, obj):
+        if obj.estimated_ready_at:
+            return obj.estimated_ready_at.isoformat()
+        speed = buyer_speed_from_snapshot(obj.response_snapshot) or {}
+        if speed.get("ready_by"):
+            return speed["ready_by"]
+        for option in buyer_speed_options_from_snapshot(obj.response_snapshot):
+            if option.get("ready_by"):
+                return option["ready_by"]
+        return None
 
     def get_shop_name(self, obj):
         actor = self._visibility_actor(obj)
@@ -2211,6 +2246,15 @@ class ClientQuoteRequestDetailSerializer(serializers.ModelSerializer):
             "turnaround_days": latest.turnaround_days,
             "turnaround_hours": latest.turnaround_hours,
             "estimated_ready_at": latest.estimated_ready_at,
+            # Due date before payment: selected speed's frozen ready_by.
+            "ready_by": (
+                (buyer_speed_from_snapshot(snapshot) or {}).get("ready_by")
+                or next(
+                    (o.get("ready_by") for o in buyer_speed_options_from_snapshot(snapshot) if o.get("ready_by")),
+                    None,
+                )
+                or (latest.estimated_ready_at.isoformat() if latest.estimated_ready_at else None)
+            ),
             "human_ready_text": latest.human_ready_text,
             "turnaround_label": latest.turnaround_label,
             "speed": buyer_speed_from_snapshot(snapshot),

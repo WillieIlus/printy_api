@@ -102,7 +102,10 @@ def manager_trust_fields(
 
     verification_detail = None
     if bool(getattr(profile, "manager_verified", False)):
-        verification_detail = "ID and shop checked by Printy"
+        # manager_verified is Printy's own account verification decision.
+        # It does NOT record an ID check or a shop inspection, so the copy
+        # must not claim either.
+        verification_detail = "Verified by Printy"
 
     extras: list[str] = []
     speciality = str(getattr(profile, "manager_speciality", "") or "").strip()

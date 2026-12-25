@@ -251,3 +251,225 @@ def render_dashboard_quote_file_pdf(draft_file) -> bytes:
 
     doc.build(story)
     return buffer.getvalue()
+
+
+def _quotation_data(quote) -> dict:
+    """Buyer-safe quotation facts: specification, total, validity, dates.
+
+    This is a quotation only — never dressed up as a tax or eTIMS invoice.
+    """
+    from django.utils import timezone
+
+    request_obj = getattr(quote, "quote_request", None)
+    snapshot = getattr(quote, "response_snapshot", None) or {}
+    if not isinstance(snapshot, dict):
+        snapshot = {}
+    currency = str(snapshot.get("currency") or "KES")
+
+    def fmt_date(value):
+        if not value:
+            return ""
+        try:
+            return timezone.localtime(value).strftime("%d %B %Y")
+        except Exception:
+            return str(value)
+
+    issued_at = getattr(quote, "sent_at", None) or getattr(quote, "created_at", None)
+    expires_at = getattr(quote, "expires_at", None)
+
+    # Expected ready date: stored estimate, else the frozen speed ready_by,
+    # else working hours from the turnaround target.
+    ready_by = getattr(quote, "estimated_ready_at", None)
+    if ready_by is None:
+        speed = snapshot.get("speed") if isinstance(snapshot.get("speed"), dict) else {}
+        ready_raw = speed.get("ready_by") if speed else None
+        if not ready_raw:
+            for option in snapshot.get("speed_options") or []:
+                if isinstance(option, dict) and option.get("ready_by"):
+                    ready_raw = option["ready_by"]
+                    break
+        if ready_raw:
+            from django.utils.dateparse import parse_datetime
+
+            ready_by = parse_datetime(str(ready_raw))
+    if ready_by is None and getattr(quote, "turnaround_hours", None) and issued_at:
+        from jobs.timing import add_working_hours
+
+        ready_by = add_working_hours(issued_at, quote.turnaround_hours)
+
+    spec_lines: list[str] = []
+    total_quantity = 0
+    items = []
+    if request_obj is not None:
+        try:
+            items = list(request_obj.items.all())
+        except Exception:
+            items = []
+    for item in items:
+        title = (getattr(item, "title", "") or "").strip()
+        product = ""
+        if getattr(item, "item_type", "") == "PRODUCT" and getattr(item, "product_id", None):
+            product = getattr(getattr(item, "product", None), "name", "") or ""
+        label = title or product or "Print job"
+        qty = getattr(item, "quantity", None) or 0
+        try:
+            total_quantity += int(qty)
+        except (TypeError, ValueError):
+            pass
+        spec = (getattr(item, "spec_text", "") or "").strip()
+        sides = str(getattr(item, "sides", "") or "").strip()
+        colour = str(getattr(item, "color_mode", "") or "").strip()
+        bits = [spec] if spec else []
+        lowered = spec.lower()
+        if sides and sides.lower() not in lowered and "side" not in lowered and "duplex" not in lowered and "single" not in lowered:
+            bits.append(sides.title())
+        if colour and colour.lower() not in lowered and "color" not in lowered and "colour" not in lowered and "mono" not in lowered:
+            bits.append(colour.title())
+        line = f"{label}"
+        if qty:
+            line += f" x {qty}"
+        if bits:
+            line += " — " + ", ".join(bits)
+        spec_lines.append(line)
+    if not spec_lines and request_obj is not None:
+        snap = getattr(request_obj, "request_snapshot", None) or {}
+        if isinstance(snap, dict):
+            width, height = snap.get("width_mm"), snap.get("height_mm")
+            if width and height:
+                spec_lines.append(f"Print job — {width} x {height} mm")
+            total_quantity = int(snap.get("quantity") or 0) if str(snap.get("quantity") or "").isdigit() else total_quantity
+
+    total = getattr(quote, "total", None)
+    return {
+        "currency": currency,
+        "issued": fmt_date(issued_at),
+        "valid_until": fmt_date(expires_at),
+        "ready_by": fmt_date(ready_by),
+        "quote_reference": getattr(quote, "quote_reference", "") or "",
+        "request_reference": getattr(request_obj, "request_reference", "") or "",
+        "customer_name": (getattr(request_obj, "customer_name", "") or "").strip(),
+        "manager_name": "",
+        "spec_lines": spec_lines,
+        "total": str(total) if total is not None else "",
+        "total_quantity": total_quantity,
+        "note": (getattr(quote, "note", "") or "").strip(),
+    }
+
+
+def render_quotation_pdf(quote) -> bytes:
+    """One-tap quotation PDF: specification, total, validity and date."""
+    data = _quotation_data(quote)
+    manager = getattr(getattr(quote, "quote_request", None), "assigned_manager", None)
+    if manager is not None:
+        data["manager_name"] = (getattr(manager, "name", "") or "").strip()
+
+    footer = (
+        "This is a quotation, not a tax invoice. Payment is made through Printy; "
+        "your M-Pesa receipt is your payment record."
+    )
+    lines = ["Printy Quotation"]
+    if data["issued"]:
+        lines.append(f"Date: {data['issued']}")
+    if data["quote_reference"]:
+        lines.append(f"Quote reference: {data['quote_reference']}")
+    if data["request_reference"]:
+        lines.append(f"Request reference: {data['request_reference']}")
+    if data["customer_name"]:
+        lines.append(f"Customer: {data['customer_name']}")
+    if data["manager_name"]:
+        lines.append(f"Print manager: {data['manager_name']}")
+    lines.append("")
+    lines.append("Specification:")
+    lines.extend(data["spec_lines"] or ["Print job"])
+    lines.append("")
+    if data["ready_by"]:
+        lines.append(f"Expected ready by: {data['ready_by']}")
+    if data["valid_until"]:
+        lines.append(f"Valid until: {data['valid_until']}")
+    else:
+        lines.append("Validity: no expiry date set on this quotation — confirm with your manager before paying.")
+    if data["total"]:
+        lines.append(f"Total: {data['currency']} {data['total']}")
+    if data["total_quantity"] and data["total"]:
+        try:
+            from decimal import Decimal
+
+            per_piece = (Decimal(data["total"]) / Decimal(data["total_quantity"])).quantize(Decimal("0.01"))
+            lines.append(f"({data['currency']} {per_piece} each)")
+        except Exception:
+            pass
+    if data["note"]:
+        lines.append("")
+        lines.append(f"Note: {data['note']}")
+    lines.append("")
+    lines.append(footer)
+
+    try:
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.units import mm
+        from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    except ImportError:
+        return _render_simple_pdf(lines)
+
+    from xml.sax.saxutils import escape as _xml_escape
+
+    def p(text, style):
+        return Paragraph(_xml_escape(str(text)).replace("\n", "<br/>"), styles[style])
+
+    buffer = BytesIO()
+    styles = _styles()
+    doc = SimpleDocTemplate(buffer, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=15 * mm, bottomMargin=15 * mm)
+    story = [Paragraph("Printy Quotation", styles["PrintyHeading"])]
+    meta_rows = []
+    if data["issued"]:
+        meta_rows.append(["Date", data["issued"]])
+    if data["quote_reference"]:
+        meta_rows.append(["Quote reference", data["quote_reference"]])
+    if data["request_reference"]:
+        meta_rows.append(["Request reference", data["request_reference"]])
+    if data["customer_name"]:
+        meta_rows.append(["Customer", data["customer_name"]])
+    if data["manager_name"]:
+        meta_rows.append(["Print manager", data["manager_name"]])
+    if data["ready_by"]:
+        meta_rows.append(["Expected ready by", data["ready_by"]])
+    if data["valid_until"]:
+        meta_rows.append(["Valid until", data["valid_until"]])
+    else:
+        meta_rows.append(["Validity", "No expiry date set on this quotation — confirm with your manager before paying."])
+    if meta_rows:
+        meta_table = Table([[p(k, "PrintyMeta"), p(v, "PrintyBody")] for k, v in meta_rows], colWidths=[38 * mm, 132 * mm])
+        meta_table.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("LEFTPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]))
+        story.append(meta_table)
+    story.append(Spacer(1, 5 * mm))
+    story.append(Paragraph("Specification", styles["PrintySection"]))
+    for line in data["spec_lines"] or ["Print job"]:
+        story.append(p(f"• {line}", "PrintyBody"))
+    story.append(Spacer(1, 5 * mm))
+    if data["total"]:
+        total_line = f"Total: {data['currency']} {data['total']}"
+        story.append(Paragraph(_xml_escape(total_line), styles["PrintySection"]))
+    if data["total_quantity"] and data["total"]:
+        try:
+            from decimal import Decimal
+
+            per_piece = (Decimal(data["total"]) / Decimal(data["total_quantity"])).quantize(Decimal("0.01"))
+            story.append(p(f"({data['currency']} {per_piece} each)", "PrintyMeta"))
+        except Exception:
+            pass
+    if data["note"]:
+        story.append(Spacer(1, 4 * mm))
+        story.append(p(f"Note: {data['note']}", "PrintyBody"))
+    story.append(Spacer(1, 8 * mm))
+    story.append(p(footer, "PrintyMeta"))
+    doc.build(story)
+    return buffer.getvalue()
+
+
+__all__ = [
+    "pdf_unavailable_payload",
+    "render_calculator_draft_pdf",
+    "render_calculator_draft_file_pdf",
+    "render_dashboard_quote_file_pdf",
+    "render_quotation_pdf",
+]

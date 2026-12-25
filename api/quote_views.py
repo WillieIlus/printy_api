@@ -44,7 +44,7 @@ from quotes.guardrails import expire_quote
 from quotes.messaging import create_quote_message, mark_message_read, mark_messages_read
 from quotes.models import QuoteRequest, QuoteRequestAttachment, QuoteRequestMessage, Quote, QuoteAttachment
 from quotes.acceptance import accept_quote_for_payment
-from quotes.draft_pdf import pdf_unavailable_payload, render_calculator_draft_pdf
+from quotes.draft_pdf import pdf_unavailable_payload, render_calculator_draft_pdf, render_quotation_pdf
 from quotes.request_brief import build_quote_request_brief, build_quote_request_whatsapp_handoff
 from shops.models import Shop
 
@@ -143,6 +143,50 @@ def _quote_request_pdf_response(*, quote_request):
     response = HttpResponse(pdf_bytes, content_type="application/pdf")
     response["Content-Disposition"] = f'attachment; filename="quote-request-{quote_request.id}.pdf"'
     return response
+
+
+class QuoteQuotationPdfView(APIView):
+    """GET /api/quotes/<id>/quotation.pdf/ — one-tap quotation PDF.
+
+    Specification, total, validity and date for one manager quote. Parties
+    to the quote only (buyer, assigned manager, quoting manager, shop
+    owner, staff); anyone else gets the generic 404. A quotation, never
+    dressed up as a tax/eTIMS invoice.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, quote_id):
+        user = request.user
+        qs = Quote.objects.select_related("quote_request", "shop").filter(pk=quote_id)
+        if not (user.is_staff or user.is_superuser):
+            qs = qs.filter(
+                Q(created_by=user)
+                | Q(quote_request__created_by=user)
+                | Q(quote_request__on_behalf_of=user)
+                | Q(quote_request__assigned_manager=user)
+                | Q(shop__owner=user)
+            )
+        quote = get_object_or_404(qs)
+        try:
+            pdf_bytes = render_quotation_pdf(quote)
+        except Exception:
+            logging.getLogger(__name__).warning(
+                "Quotation PDF generation failed for quote %s", quote_id, exc_info=True
+            )
+            return JsonResponse(
+                {"code": "pdf_unavailable", "detail": "Quotation PDF is not available right now. Please try again."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        if not pdf_bytes:
+            return JsonResponse(
+                {"code": "pdf_unavailable", "detail": "Quotation PDF is not available right now. Please try again."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        response = HttpResponse(pdf_bytes, content_type="application/pdf")
+        filename = quote.quote_reference or f"quote-{quote.id}"
+        response["Content-Disposition"] = f'attachment; filename="quotation-{filename}.pdf"'
+        return response
 
 
 # ---------------------------------------------------------------------------
