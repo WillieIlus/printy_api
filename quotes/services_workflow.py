@@ -790,6 +790,11 @@ def send_calculator_draft_to_shops(*, draft: CalculatorDraft, shops: list[Shop],
         on_behalf_of = User.objects.filter(pk=client_id).first()
     if is_broker(draft.user) and on_behalf_of is None:
         raise ValueError("client_id is required for partner quote requests.")
+    # Enforced response deadline: only a real assigned manager gets one; the
+    # Printy fallback queue must never show the buyer a promise nobody made.
+    from quotes.manager_response import expected_response_by_for_manager
+
+    expected_manager_response_by = expected_response_by_for_manager(assigned_manager)
     created_requests = []
 
     with transaction.atomic():
@@ -798,6 +803,7 @@ def send_calculator_draft_to_shops(*, draft: CalculatorDraft, shops: list[Shop],
                 shop=None,
                 created_by=draft.user,
                 assigned_manager=assigned_manager,
+                expected_manager_response_by=expected_manager_response_by,
                 on_behalf_of=on_behalf_of,
                 customer_name=merged_request_details.get("customer_name") or getattr(draft.user, "name", "") or draft.user.email,
                 customer_email=merged_request_details.get("customer_email") or getattr(draft.user, "email", ""),
@@ -892,6 +898,7 @@ def send_calculator_draft_to_shops(*, draft: CalculatorDraft, shops: list[Shop],
                 shop=shop,
                 created_by=draft.user,
                 assigned_manager=assigned_manager,
+                expected_manager_response_by=expected_manager_response_by,
                 on_behalf_of=on_behalf_of,
                 customer_name=merged_request_details.get("customer_name") or getattr(draft.user, "name", "") or draft.user.email,
                 customer_email=merged_request_details.get("customer_email") or draft.user.email,

@@ -1404,7 +1404,31 @@ class AdminDisputeDetailView(APIView):
         )
 
 
+class AdminManagerTrialMetricsView(APIView):
+    """Manager-trial response record: first-response time, acceptance and
+    unmatched volumes per manager (see quotes.manager_response)."""
+
+    permission_classes = ADMIN_PERMISSIONS
+
+    def get(self, request):
+        from django.utils.dateparse import parse_datetime
+        from django.utils import timezone
+
+        from quotes.manager_response import manager_trial_metrics
+
+        since = None
+        raw_since = request.query_params.get("since")
+        if raw_since:
+            since = parse_datetime(raw_since)
+            if since is None:
+                return Response({"detail": "Invalid since timestamp."}, status=400)
+            if timezone.is_naive(since):
+                since = timezone.make_aware(since)
+        return Response(manager_trial_metrics(since=since))
+
+
 __all__ = [
+    "AdminManagerTrialMetricsView",
     "AdminUserListView",
     "AdminUserDetailView",
     "AdminShopListView",

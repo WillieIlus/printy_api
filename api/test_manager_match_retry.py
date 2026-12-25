@@ -99,6 +99,9 @@ class MatchWaitingQuoteRequestsTests(TestCase):
 
         request.refresh_from_db()
         self.assertEqual(request.assigned_manager_id, self.manager.id)
+        # Matching starts the enforced response window for the buyer.
+        self.assertIsNotNone(request.expected_manager_response_by)
+        self.assertGreater(request.expected_manager_response_by, timezone.now())
         assignment = request.request_snapshot["assignment"]
         self.assertFalse(assignment["needs_manager_match"])
         self.assertEqual(assignment["match_status"], "matched")

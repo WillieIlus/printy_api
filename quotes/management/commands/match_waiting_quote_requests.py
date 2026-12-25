@@ -239,8 +239,18 @@ class Command(BaseCommand):
                         request_details["selected_manager_id"] = manager.id
                         snapshot["request_details"] = request_details
                     quote_request.request_snapshot = snapshot
+                    # The wait is over: start the enforced response window now
+                    # that a real manager actually has the request.
+                    from quotes.manager_response import expected_response_by_for_manager
+
+                    quote_request.expected_manager_response_by = expected_response_by_for_manager(manager, now=now)
                     quote_request.save(
-                        update_fields=["assigned_manager", "request_snapshot", "updated_at"]
+                        update_fields=[
+                            "assigned_manager",
+                            "request_snapshot",
+                            "expected_manager_response_by",
+                            "updated_at",
+                        ]
                     )
                     profile = getattr(manager, "profile", None)
                     if profile is not None:

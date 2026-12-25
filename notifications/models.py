@@ -41,6 +41,7 @@ class Notification(models.Model):
 
     QUOTE_REQUEST_SUBMITTED = "quote_request_submitted"
     QUOTE_REQUEST_SENT = "quote_request_sent"
+    QUOTE_REQUEST_OVERDUE = "quote_request_overdue"
     SHOP_QUOTE_SENT = "quote_sent"
     SHOP_QUOTE_REVISED = "quote_revised"
     SHOP_QUOTE_ACCEPTED = "quote_accepted"
@@ -57,6 +58,7 @@ class Notification(models.Model):
     TYPE_CHOICES = [
         (QUOTE_REQUEST_SUBMITTED, _("New quote request")),
         (QUOTE_REQUEST_SENT, _("Request sent")),
+        (QUOTE_REQUEST_OVERDUE, _("Quote request overdue")),
         (SHOP_QUOTE_SENT, _("Quote sent")),
         (SHOP_QUOTE_REVISED, _("Quote revised")),
         (SHOP_QUOTE_ACCEPTED, _("Quote accepted")),
