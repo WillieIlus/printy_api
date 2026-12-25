@@ -52,6 +52,7 @@ class Notification(models.Model):
     JOB_STATUS_UPDATED = "job_status_updated"
     PAYMENT_CONFIRMED = "payment_confirmed"
     ARTWORK_REQUIRED = "artwork_required"
+    QUOTE_SPEED_CHANGED = "quote_speed_changed"
     JOB_READY_TO_START = "job_ready_to_start"
     JOB_CREATED = "job_created"
     JOB_MESSAGE_RECEIVED = "job_message_received"
@@ -69,6 +70,7 @@ class Notification(models.Model):
         (JOB_STATUS_UPDATED, _("Job status updated")),
         (PAYMENT_CONFIRMED, _("Payment confirmed")),
         (ARTWORK_REQUIRED, _("Artwork required")),
+        (QUOTE_SPEED_CHANGED, _("Speed options changed")),
         (JOB_READY_TO_START, _("Job ready to start")),
         (JOB_CREATED, _("Job created")),
         (JOB_MESSAGE_RECEIVED, _("Job message")),

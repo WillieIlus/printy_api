@@ -7,14 +7,14 @@ Mirrors the demo logins offered on the printy_ui sign-in screen:
     Printer jon@northpress.co.ke    (production)
     Admin   admin@printy.ke         (super_admin)
 
-All accounts use the shared demo password (default: "printy"), mark their
+All accounts use the shared demo password (default: "printy123"), mark their
 EmailAddress as verified (so sign-in works even with
 ACCOUNT_EMAIL_VERIFICATION=mandatory), and are idempotent: an existing user
 is never deleted or re-seeded with a new password.
 
 Usage:
     python manage.py seed_demo_accounts
-    python manage.py seed_demo_accounts --password=printy
+    python manage.py seed_demo_accounts --password=printy123
 """
 
 from django.contrib.auth import get_user_model
@@ -47,12 +47,12 @@ DEMO_ACCOUNTS = [
 
 
 class Command(BaseCommand):
-    help = "Create the printy_ui prototype demo accounts (verified, password 'printy')."
+    help = "Create the printy_ui prototype demo accounts (verified, password 'printy123')."
 
     def add_arguments(self, parser):
         parser.add_argument(
             "--password",
-            default="printy",
+            default="printy123",
             help="Password assigned to demo accounts that do not already exist.",
         )
 

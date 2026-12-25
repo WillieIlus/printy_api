@@ -536,10 +536,60 @@ class ShopSpeedSettingsView(APIView):
             return error
         return Response(self._payload(shop))
 
+    @staticmethod
+    def _speed_fingerprint(payload):
+        return (
+            payload.get("standard_turnaround_hours"),
+            tuple((t.get("key"), t.get("enabled"), t.get("hours")) for t in payload.get("tiers") or []),
+        )
+
+    def _notify_buyers_speed_changed(self, shop, *, actor):
+        """Tell buyers with open requests at this shop that speeds changed.
+
+        The speed a buyer picked (or was quoted) is priced from these tiers
+        at quote time; quietly disabling a tier would strand their choice.
+        """
+        from notifications.models import Notification
+        from notifications.services import notify_quote_event
+        from quotes.choices import QuoteStatus
+        from quotes.models import QuoteRequest
+
+        open_statuses = [
+            QuoteStatus.SUBMITTED,
+            QuoteStatus.AWAITING_SHOP_ACTION,
+            QuoteStatus.AWAITING_CLIENT_REPLY,
+            QuoteStatus.VIEWED,
+            QuoteStatus.QUOTED,
+        ]
+        requests = (
+            QuoteRequest.objects.filter(
+                Q(shop=shop) | Q(quotes__shop=shop),
+                status__in=open_statuses,
+            )
+            .distinct()
+            .select_related("created_by", "on_behalf_of")
+        )
+        for quote_request in requests:
+            recipient = quote_request.created_by or quote_request.on_behalf_of
+            if recipient is None:
+                continue
+            notify_quote_event(
+                recipient=recipient,
+                notification_type=Notification.QUOTE_SPEED_CHANGED,
+                message=(
+                    f"Speed options changed for {shop.name}. "
+                    "Review the updated turnaround options on your quote."
+                ),
+                object_type="quote_request",
+                object_id=quote_request.id,
+                actor=actor,
+            )
+
     def post(self, request):
         shop, error = self._shop_for(request, request.data.get("shop"))
         if error:
             return error
+        before = self._speed_fingerprint(self._payload(shop))
         standard = request.data.get("standard_turnaround_hours")
         if standard not in (None, ""):
             try:
@@ -596,4 +646,7 @@ class ShopSpeedSettingsView(APIView):
                 tier=tier,
                 defaults={"is_active": bool(entry.get("enabled", True)), "target_hours": override},
             )
-        return Response(self._payload(shop))
+        after_payload = self._payload(shop)
+        if self._speed_fingerprint(after_payload) != before:
+            self._notify_buyers_speed_changed(shop, actor=request.user)
+        return Response(after_payload)
