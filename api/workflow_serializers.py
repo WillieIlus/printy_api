@@ -2069,6 +2069,13 @@ class ClientQuoteRequestDetailSerializer(serializers.ModelSerializer):
     code = serializers.SerializerMethodField()
     tracking_url = serializers.SerializerMethodField()
     assigned_manager = serializers.SerializerMethodField()
+    # Who-has-it / what-next state for the buyer: a response deadline is only
+    # exposed when a real manager was actually assigned one (enforced by the
+    # overdue sweep), never for the Printy matching queue.
+    expected_manager_response_by = serializers.SerializerMethodField()
+    manager_response_overdue = serializers.SerializerMethodField()
+    awaiting_manager_match = serializers.SerializerMethodField()
+    manager_declined = serializers.SerializerMethodField()
     manager_selection_mode = serializers.CharField(read_only=True)
     delivery_location = serializers.SerializerMethodField()
     latest_response = serializers.SerializerMethodField()
@@ -2094,6 +2101,10 @@ class ClientQuoteRequestDetailSerializer(serializers.ModelSerializer):
             "customer_email",
             "customer_phone",
             "assigned_manager",
+            "expected_manager_response_by",
+            "manager_response_overdue",
+            "awaiting_manager_match",
+            "manager_declined",
             "manager_selection_mode",
             "notes",
             "delivery_preference",
@@ -2132,6 +2143,30 @@ class ClientQuoteRequestDetailSerializer(serializers.ModelSerializer):
 
     def get_assigned_manager(self, obj):
         return _assigned_manager_payload(_effective_assigned_manager(obj))
+
+    def get_expected_manager_response_by(self, obj):
+        from quotes.manager_response import expected_response_by_for_manager
+
+        manager = _effective_assigned_manager(obj)
+        if expected_response_by_for_manager(manager) is None:
+            return None
+        expected = getattr(obj, "expected_manager_response_by", None)
+        return expected.isoformat() if expected is not None else None
+
+    def get_manager_response_overdue(self, obj):
+        from quotes.manager_response import manager_response_overdue
+
+        return manager_response_overdue(obj)
+
+    def get_awaiting_manager_match(self, obj):
+        from quotes.manager_response import awaiting_manager_match
+
+        return awaiting_manager_match(obj, manager=_effective_assigned_manager(obj))
+
+    def get_manager_declined(self, obj):
+        from quotes.manager_response import manager_declined
+
+        return manager_declined(obj)
 
     def get_artwork(self, obj):
         return build_request_artwork_payload(obj, self.context.get("request"))

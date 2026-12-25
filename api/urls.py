@@ -234,6 +234,7 @@ urlpatterns = [
         name="admin-dispute-resolve",
     ),
     path("admin/reporting/", admin_ops_views.AdminReportingView.as_view(), name="admin-reporting"),
+    path("admin/manager-trial-metrics/", admin_desk_views.AdminManagerTrialMetricsView.as_view(), name="admin-manager-trial-metrics"),
     path("admin/users/", admin_desk_views.AdminUserListView.as_view(), name="admin-users"),
     path("admin/users/<int:pk>/", admin_desk_views.AdminUserDetailView.as_view(), name="admin-user-detail"),
     path("admin/shops/", admin_desk_views.AdminShopListView.as_view(), name="admin-shops"),

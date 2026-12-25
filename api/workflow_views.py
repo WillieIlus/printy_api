@@ -1759,7 +1759,11 @@ class IntakeSubmitView(APIView):
                             or getattr(manager, "email", "")
                             or "Printy"
                         ),
-                        "expected_response_by": None,
+                        "expected_response_by": (
+                            existing_request.expected_manager_response_by.isoformat()
+                            if existing_request.expected_manager_response_by is not None
+                            else None
+                        ),
                         "already_submitted": True,
                     },
                     status=status.HTTP_200_OK,
@@ -1805,11 +1809,17 @@ class IntakeSubmitView(APIView):
             or getattr(getattr(quote_request, "assigned_manager", None), "email", "")
             or "Printy"
         )
+        expected = quote_request.expected_manager_response_by
+        from quotes.manager_response import awaiting_manager_match
+
         return Response(
             {
                 "intake_id": quote_request.id,
                 "manager_name": manager_name,
-                "expected_response_by": None,
+                # Real enforced deadline when a manager was assigned one;
+                # None in the matching queue (no promise made).
+                "expected_response_by": expected.isoformat() if expected is not None else None,
+                "awaiting_manager_match": awaiting_manager_match(quote_request),
             },
             status=status.HTTP_201_CREATED,
         )
