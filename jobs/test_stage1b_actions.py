@@ -231,19 +231,27 @@ class NextActionExecutionTests(Stage1BActionBase):
         ).count()
         self.assertEqual(handoffs, 1)
 
-    def test_printer_qc_action(self):
+    def test_manager_qc_action(self):
         job, assignment = self.make_qc_job()
-        response = self.post_action(
-            user=self.printer, role="production", job=job, code="pass_qc"
-        )
+        refused = self.post_action(user=self.printer, role="production", job=job, code="pass_qc")
+        self.assertEqual(refused.status_code, 409)
+        response = self.post_action(user=self.manager, role="partner", job=job, code="pass_qc")
         self.assertEqual(response.status_code, 200, response.content)
         self.assertTrue(response.json()["applied"])
         assignment.refresh_from_db()
-        self.assertEqual(assignment.status, JobAssignmentStatus.FINISHING)
-        self.assertEqual(
-            build_printer_progress(assignment)["next_action"]["stage_key"],
-            "ready_for_dispatch",
-        )
+        job.refresh_from_db()
+        self.assertEqual((job.status, assignment.status), (ManagedJobStatus.READY, JobAssignmentStatus.READY))
+        again = self.post_action(user=self.manager, role="partner", job=job, code="pass_qc")
+        self.assertEqual((again.status_code, again.json()["applied"]), (200, False))
+
+    def test_printer_qc_action_without_a_manager(self):
+        job, assignment = self.make_qc_job()
+        job.broker = None
+        job.save(update_fields=["broker"])
+        response = self.post_action(user=self.printer, role="production", job=job, code="pass_qc")
+        self.assertEqual(response.status_code, 200, response.content)
+        assignment.refresh_from_db()
+        self.assertEqual(build_printer_progress(assignment)["next_action"]["stage_key"], "ready_for_dispatch")
 
     def test_buyer_confirms_delivery(self):
         job = self.make_job(status=ManagedJobStatus.DELIVERED)

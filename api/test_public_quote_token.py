@@ -136,6 +136,20 @@ class PublicQuoteTokenTests(TestCase):
         body = self._get().json()
         self.assertEqual(body["state"], "expired")
 
+    def test_expired_link_carries_no_price_items_or_job_code(self):
+        # Access audit (L6): a dead/forwarded share link must not keep
+        # circulating the price, line items or job code. The manager's
+        # public name remains so the buyer knows who to ask next.
+        self.quote.expires_at = timezone.now() - timedelta(hours=1)
+        self.quote.save(update_fields=["expires_at", "updated_at"])
+        body = self._get().json()
+        self.assertEqual(body["state"], "expired")
+        self.assertIsNone(body["price"]["amount"])
+        self.assertEqual(body["items"], [])
+        self.assertEqual(body["job_code"], "")
+        self.assertIsNone(body["ready_at"])
+        self.assertEqual(body["manager_name"], "Mary Manager")
+
     def test_updated_state_points_at_newest_version_token(self):
         newer = Quote.objects.create(
             quote_request=self.quote_request,

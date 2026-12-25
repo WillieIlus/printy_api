@@ -28,6 +28,25 @@ from notifications.services import notify, notify_quote_event
 from quotes.models import QuoteRequest, QuoteRequestAttachment, Quote, QuoteAttachment
 
 
+def shop_safe_filename(job_file) -> str:
+    """Generic listing/download name for shop viewers.
+
+    The client's original filename can carry their identity (a CV, a
+    letterhead scan, a person's name) and shops must never see client
+    identity (access-matrix audit), so shop-facing surfaces use this name;
+    the file bytes themselves are unchanged. Extension is kept (print ops
+    need it); everything else is server-generated.
+    """
+    name = str(getattr(job_file, "original_filename", "") or "")
+    ext = ""
+    if "." in name:
+        suffix = name.rsplit(".", 1)[-1]
+        if suffix.isalnum() and 1 <= len(suffix) <= 10:
+            ext = f".{suffix.lower()}"
+    version = getattr(job_file, "version", 1) or 1
+    return f"artwork-v{version}{ext}"
+
+
 ALLOWED_ARTWORK_EXTENSIONS = {".jpg", ".jpeg", ".png", ".pdf", ".ai", ".eps"}
 MAX_ARTWORK_FILE_BYTES = 50 * 1024 * 1024
 

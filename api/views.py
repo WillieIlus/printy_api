@@ -1293,6 +1293,17 @@ class PublicQuoteTokenView(APIView):
             "payment_outcome": payment_outcome_value,
             "artwork_block_reason": artwork_block_reason or "",
         }
+        if state == "expired":
+            # An expired share link is a dead quote: the holder only needs to
+            # know it expired and who to ask for a fresh one. Price, line
+            # items, readiness and the job code must not keep circulating on
+            # a forwarded link (access-matrix audit, L6). The manager's
+            # public name stays — the buyer already dealt with them.
+            payload["items"] = []
+            payload["price"] = {"amount": None, "currency": "KES"}
+            payload["ready_at"] = None
+            payload["ready_label"] = ""
+            payload["job_code"] = ""
         if state == "updated" and newest is not None and newest.pk != quote.pk:
             newest_link = newest.share_links.order_by("-id").first()
             payload["new_token"] = newest_link.token if newest_link is not None else ""

@@ -675,8 +675,11 @@ _EVENT_COPY: dict[str, dict[str, tuple[str, str]]] = {
     "proof_uploaded": {
         "manager": ("Proof ready to review", "A proof has been uploaded and is waiting for your review."),
     },
+    "quality_check_needed": {
+        "manager": ("Finished work to check", "The printer has finished the job. Check the quality, then approve it or send it back."),
+    },
     "qc_passed": {
-        "manager": ("Quality check passed", "The quality check has passed on the job."),
+        "printer": ("Quality check passed", "Your manager approved the work. Pack it, it is ready to go out."),
     },
     "ready": {
         "manager": ("Job ready", "The job is ready. Coordinate delivery with the client."),
@@ -757,7 +760,7 @@ _ACTION_COPY_LABELS = {
     "accept_job": "Accept job",
     "start_printing": "Start printing",
     "advance_production": "Advance production",
-    "pass_qc": "Pass QC",
+    "pass_qc": "Check the quality",
     "mark_dispatched": "Mark dispatched",
     "upload_artwork": "Upload artwork",
     "approve_artwork": "Approve artwork",

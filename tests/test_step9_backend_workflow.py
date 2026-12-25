@@ -567,12 +567,29 @@ class Step9BackendWorkflowTestCase(TestCase):
             format="json",
         )
         self.assertEqual(in_production_response.status_code, 200)
+        # The printer finishes every production stage, then the manager
+        # approves the finished work (quality-check gate): the printer
+        # cannot pass their own work, and mark-ready stays blocked until
+        # the manager has approved.
+        from jobs.printer_workflow import approve_quality_check, build_printer_progress
+
+        for _ in range(12):
+            assignment.refresh_from_db()
+            if build_printer_progress(assignment)["current_stage"] == "quality_check":
+                break
+            advance_response = api_client.post(
+                reverse("job-assignment-advance", kwargs={"pk": assignment.id}), {}, format="json"
+            )
+            self.assertEqual(advance_response.status_code, 200, advance_response.content)
+        self.assertTrue(approve_quality_check(job_id=managed_job.id, actor=self.broker))
+        # Approval itself marks the work ready; the legacy mark-ready tap is
+        # now (correctly) refused for an already-ready assignment.
         ready_response = api_client.post(
             reverse("job-assignment-ready", kwargs={"pk": assignment.id}),
             {"note": "Ready for pickup"},
             format="json",
         )
-        self.assertEqual(ready_response.status_code, 200)
+        self.assertEqual(ready_response.status_code, 400)
         assignment.refresh_from_db()
         managed_job.refresh_from_db()
         self.assertEqual(assignment.status, JobAssignmentStatus.READY)

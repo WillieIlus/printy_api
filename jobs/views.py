@@ -65,6 +65,7 @@ from jobs.assignment_services import (
 from jobs.file_services import (
     approve_job_proof,
     get_visible_job_files_for_actor,
+    shop_safe_filename,
     manager_approve_job_proof,
     manager_reject_job_proof,
     mark_file_print_ready,
@@ -1390,8 +1391,15 @@ class JobFileDownloadView(ForceJSONNegotiationMixin, APIView):
             return Response({"detail": _("Not authorized.")}, status=status.HTTP_403_FORBIDDEN)
         if not job_file.file:
             return Response({"detail": _("File is not available for download.")}, status=status.HTTP_404_NOT_FOUND)
+        # Shops get a generic filename: the client's original can carry their
+        # identity (see shop_safe_filename). Buyers/managers/ops keep it.
+        download_name = (
+            shop_safe_filename(job_file)
+            if effective_actor == SHOP_ACTOR
+            else (job_file.original_filename or job_file.file.name.rsplit("/", 1)[-1])
+        )
         return FileResponse(
             job_file.file.open("rb"),
             as_attachment=True,
-            filename=job_file.original_filename or job_file.file.name.rsplit("/", 1)[-1],
+            filename=download_name,
         )

@@ -1,5 +1,8 @@
 """One-action printer stage workflow (law Part 5 + prompt 4).
 
+The quality check is the exception in this plan: the printer finishes the work,
+and the job's manager approves it (:func:`approve_quality_check`) or sends it back.
+
 The plant floor gets exactly one next action per job. The server owns the
 stage order, the action label, the timestamp and the idempotency check; the
 client only sends which stage it believes is current (or a request id).
@@ -32,6 +35,7 @@ from jobs.artwork_workflow import (
 from jobs.finishing import finishing_labels
 from jobs.choices import (
     JobAssignmentStatus,
+    ManagedJobExceptionStatus,
     ManagedJobPaymentStatus,
     ManagedJobStatus,
 )
@@ -39,6 +43,7 @@ from jobs.models import JobAssignment, JobEvent, ManagedJob
 from jobs.timing_services import record_job_event, sync_job_timing
 
 # --- action + policy constants --------------------------------------------
+QUALITY_CHECK = "quality_check"
 PAID_PAYMENT_STATUSES = frozenset(
     {
         ManagedJobPaymentStatus.CONFIRMED,
@@ -79,7 +84,8 @@ ACTION_ARTWORK_CHECKED = "Artwork checked"
 ACTION_ARTWORK_RECEIVED = "I have the artwork"
 ACTION_START_PRINTING = "Start printing"
 ACTION_PRINTING_DONE = "Printing done"
-ACTION_QC_PASSED = "QC passed"
+ACTION_QC_PASSED = "Quality check passed"
+WAITING_FOR_QC = "Waiting for the quality check"
 ACTION_READY_FOR_DISPATCH = "Ready for dispatch"
 ACTION_ACCEPT = "Accept job"
 
@@ -378,6 +384,9 @@ def build_printer_progress(assignment: JobAssignment, *, now: datetime | None = 
                     "label": _canonical_action_label(plan, action),
                     "kind": "accept" if plan.kind == "accept" else "advance",
                 }
+                if waits_for_manager(job, plan.key):
+                    # The manager inspects the work. The printer has no step here.
+                    next_action |= {"action": "none", "label": WAITING_FOR_QC, "kind": "none"}
         stages.append(row)
 
     total_taken = sum(int(stage["time_taken_minutes"] or 0) for stage in stages)
@@ -398,6 +407,7 @@ def build_printer_progress(assignment: JobAssignment, *, now: datetime | None = 
     )
     can_undo = bool(
         latest_advance
+        and latest_advance.actor_role == "printer"
         and now - latest_advance.occurred_at <= UNDO_WINDOW
         and not finished_job
         and not locked
@@ -491,9 +501,8 @@ def _status_for_stages(stages: list[dict[str, Any]]) -> tuple[str, str, str | No
     if "ready_for_dispatch" in done:
         return ManagedJobStatus.READY, JobAssignmentStatus.READY, "ready"
     if "quality_check" in done:
-        # QC done is not handoff: the printer still has to tap "Ready for
-        # dispatch". Marking the job ready here muted the printer card and
-        # disabled that last button before it could be pressed.
+        # Only a job whose printer passed the check before the manager took it
+        # over. That printer still has "Ready for dispatch" to tap.
         return ManagedJobStatus.FINISHING, JobAssignmentStatus.FINISHING, "finishing"
     if "printing" in done or any(key.startswith("finishing:") for key in started):
         return ManagedJobStatus.FINISHING, JobAssignmentStatus.FINISHING, "finishing"
@@ -768,8 +777,10 @@ def advance_printer_job(
     if stage_key == "printing" and stage_action == "started":
         emit_event("printing_started", managed_job=job, actor=actor, extra=fanout_extra)
         resolve_actions(job, ["start_printing"], user=actor)
-    elif stage_key == "quality_check" and stage_action == "completed":
-        emit_event("qc_passed", managed_job=job, actor=actor, extra=fanout_extra)
+    elif waits_for_manager(job, refreshed["current_stage"]):
+        emit_event("quality_check_needed", managed_job=job, actor=actor, extra=fanout_extra)
+        resolve_actions(job, ["advance_production"], user=actor)
+    elif stage_key == QUALITY_CHECK:
         resolve_actions(job, ["pass_qc"], user=actor)
     elif stage_key == "ready_for_dispatch" and stage_action == "completed":
         emit_event("ready", managed_job=job, actor=actor, extra=fanout_extra)
@@ -791,8 +802,9 @@ def undo_printer_advance(*, assignment: JobAssignment, actor) -> tuple[JobAssign
     _require_not_finished(job, assignment)
 
     now = timezone.now()
-    group = _latest_group_events(job, actor=actor)
-    if not group:
+    group = _latest_group_events(job)
+    if not group or group[0].actor_id != getattr(actor, "id", None):
+        # Nothing recorded yet, or the manager decided on the quality since.
         raise PrinterWorkflowError("Nothing to undo for this job.", status_code=400, code="nothing_to_undo")
     latest = max(group, key=lambda event: (event.occurred_at, event.id))
     if now - latest.occurred_at > UNDO_WINDOW:
@@ -851,12 +863,122 @@ def undo_printer_advance(*, assignment: JobAssignment, actor) -> tuple[JobAssign
         action_keys = {
             "accept": ["accept_job"],
             "printing": ["start_printing", "advance_production"],
-            "quality_check": ["pass_qc"],
             "ready_for_dispatch": ["mark_dispatched", "coordinate_delivery", "ready"],
         }.get(undone_stage, [])
-    if action_keys:
-        resolve_actions(job, action_keys)
+    # The work is not finished after all, so there is nothing to inspect yet.
+    resolve_actions(job, [*action_keys, "pass_qc"])
     return assignment, build_printer_progress(assignment, now=timezone.now()), True
+
+
+def waits_for_manager(job: ManagedJob, stage_key: str) -> bool:
+    """The manager checks the quality. Without a manager on the job the printer does."""
+    return stage_key == QUALITY_CHECK and job.broker_id is not None
+
+
+def quality_check_passed(assignment: JobAssignment | None) -> bool:
+    """Whether the manager approved the work that is on the job now."""
+    if assignment is None:
+        return False
+    return any(
+        stage["key"] == QUALITY_CHECK and stage["state"] == "done"
+        for stage in build_printer_progress(assignment)["stages"]
+    )
+
+
+@transaction.atomic
+def approve_quality_check(*, job_id: int, actor, note: str = "") -> bool:
+    """The manager approves the finished work: from here it can be dispatched.
+
+    Returns False when it was approved already. Work that is not good enough goes
+    back with ``print_again`` in :mod:`jobs.problems`.
+    """
+    job = ManagedJob.objects.select_for_update(of=("self",)).get(pk=job_id)
+    assignment = (
+        JobAssignment.objects.select_for_update(of=("self",))
+        .select_related("assigned_shop")
+        .filter(managed_job=job, reassigned_from__isnull=True)
+        .exclude(status__in=[JobAssignmentStatus.REJECTED, JobAssignmentStatus.CANCELLED])
+        .order_by("-id")
+        .first()
+    )
+    if assignment is None:
+        raise PrinterWorkflowError("No print shop is working on this job.")
+    # Only the job's own manager (or platform staff) may pass the work. The
+    # card endpoint enforces this too, but the service is the last line: a
+    # printer must never be able to approve their own work, however they
+    # reach this function (access-matrix audit).
+    if not (actor.is_staff or actor.is_superuser or job.broker_id == getattr(actor, "id", None)):
+        raise PrinterWorkflowError(
+            "Only the job's manager can approve the quality check.",
+            status_code=403,
+            code="not_quality_manager",
+        )
+    assignment.managed_job = job
+    _require_paid(job)
+    _require_not_finished(job, assignment)
+    if quality_check_passed(assignment):
+        return False
+    if build_printer_progress(assignment)["current_stage"] != QUALITY_CHECK:
+        raise PrinterWorkflowError(
+            "The printer has not finished this job yet.", status_code=409, code="stage_moved"
+        )
+    if job.exception_status == ManagedJobExceptionStatus.PRODUCTION_ISSUE:
+        raise PrinterWorkflowError("Decide first on the issue that the printer reported.")
+
+    now = timezone.now()
+    group_id = str(uuid.uuid4())
+    # Approved work is ready to go out, so the printer has no extra step to tap.
+    for plan in stage_plan(assignment=assignment):
+        if plan.key not in {QUALITY_CHECK, "ready_for_dispatch"}:
+            continue
+        record_job_event(
+            managed_job=job,
+            stage=_canonical_job_stage(plan.key),
+            event=JobEvent.STAGE_COMPLETED,
+            actor=actor,
+            actor_role="manager",
+            source=JobEvent.SOURCE_MANAGER,
+            occurred_at=now,
+            metadata={
+                "printer_stage": plan.key,
+                "printer_stage_label": plan.label,
+                "printer_action": "completed",
+                "printer_action_label": plan.done_action,
+                "advance_group_id": group_id,
+                "note": note,
+            },
+        )
+    job = ManagedJob.objects.select_for_update(of=("self",)).get(pk=job.pk)
+    assignment.managed_job = job
+    _sync_job_and_assignment(
+        assignment=assignment, job=job, stages=build_printer_progress(assignment, now=now)["stages"]
+    )
+
+    from jobs.audit_services import record_job_status_event
+    from jobs.order_events import record_order_event
+    from notifications.fanout import emit_event, resolve_actions
+
+    record_order_event(
+        event_type="production_update",
+        actor=actor,
+        actor_role="manager",
+        managed_job=job,
+        recipient_roles=("buyer",),
+        payload={"stage": QUALITY_CHECK, "stage_label": "Quality check", "action": "completed"},
+    )
+    record_job_status_event(
+        managed_job=job,
+        assignment=assignment,
+        actor=actor,
+        event_type="quality_check_passed",
+        summary="The manager approved the quality of the work.",
+        metadata={"note": note},
+    )
+    extra = {"assignment_id": assignment.id, "stage": QUALITY_CHECK, "cycle": group_id}
+    emit_event("qc_passed", managed_job=job, actor=actor, extra=extra)
+    emit_event("ready", managed_job=job, actor=actor, extra=extra)
+    resolve_actions(job, ["pass_qc"])
+    return True
 
 
 def send_back_to_print(*, job: ManagedJob, assignment: JobAssignment | None, actor, note: str) -> None:
@@ -899,8 +1021,11 @@ __all__ = [
     "BUDGET_MINUTES",
     "PrinterWorkflowError",
     "advance_printer_job",
+    "approve_quality_check",
     "build_printer_progress",
+    "quality_check_passed",
     "send_back_to_print",
     "stage_plan",
     "undo_printer_advance",
+    "waits_for_manager",
 ]

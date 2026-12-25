@@ -52,6 +52,10 @@ class ActionTargetRouteTests(SimpleTestCase):
                         f"{key} target {target!r} does not match a UI route",
                     )
 
+    def test_the_quality_check_opens_the_managers_own_page(self):
+        with patch("jobs.action_resolver._assignment_id", return_value=99):
+            self.assertEqual(_target_route("pass_qc", self.job, "manager"), "/app/manager/jobs/42")
+
     def test_removed_legacy_targets_are_never_returned(self):
         with patch("jobs.action_resolver._assignment_id", return_value=99):
             targets = [

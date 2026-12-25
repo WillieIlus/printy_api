@@ -267,10 +267,10 @@ class EventMatrixTests(FanoutBase):
             "proof_uploaded", job=job, actor=self.printer,
             expected_roles={"manager"}, expected_actions={"manager": "review_proof"},
         )
-        # QC passed -> manager
-        job = self.make_job(status=ManagedJobStatus.FINISHING, metadata=accepted)
-        self.make_assignment(job, JobAssignmentStatus.FINISHING)
-        self._assert_event("qc_passed", job=job, actor=self.printer, expected_roles={"manager"})
+        # QC passed by the manager -> printer
+        job = self.make_job(status=ManagedJobStatus.READY, metadata=accepted)
+        self.make_assignment(job, JobAssignmentStatus.READY)
+        self._assert_event("qc_passed", job=job, actor=self.manager, expected_roles={"printer"})
         # ready -> manager coordinate delivery action, buyer informational
         job = self.make_job(status=ManagedJobStatus.READY, metadata=accepted)
         self.make_assignment(job, JobAssignmentStatus.READY)
@@ -368,8 +368,8 @@ class EventMatrixTests(FanoutBase):
         self.assertTrue(any(":cycle-2" in key for key in key_values))
 
     def test_fanout_failure_never_breaks_underlying_action(self):
-        job = self.make_job(status=ManagedJobStatus.IN_PROGRESS if hasattr(ManagedJobStatus, "IN_PROGRESS") else ManagedJobStatus.IN_PRODUCTION)
-        self.make_assignment(job, JobAssignmentStatus.IN_PRODUCTION)
+        job = self.make_job(status=ManagedJobStatus.READY)
+        self.make_assignment(job, JobAssignmentStatus.READY)
         with mock.patch("notifications.fanout.notify", side_effect=RuntimeError("boom")):
             with self.captureOnCommitCallbacks(execute=True):
                 mark_managed_job_delivered(managed_job=job, actor=self.printer, handover_code="K7-4Q")
@@ -419,7 +419,9 @@ class StateHookAndPrivacyTests(FanoutBase):
         assignment2 = self.make_assignment(job2, JobAssignmentStatus.ACCEPTED)
         mark_assignment_in_production(assignment=assignment2, actor=self.printer)
         self.assertTrue(self.structured(template_key="printing_started").exists())
-        mark_assignment_ready(assignment=assignment2, actor=self.printer) if assignment2.status == JobAssignmentStatus.IN_PRODUCTION else None
+        with self.assertRaises(ValueError):  # the shop cannot approve its own work
+            mark_assignment_ready(assignment=assignment2, actor=self.printer)
+        mark_assignment_ready(assignment=assignment2, actor=self.manager)
 
         delivered_job = self.make_job(status=ManagedJobStatus.READY, metadata=accepted)
         self.make_assignment(delivered_job, JobAssignmentStatus.READY)

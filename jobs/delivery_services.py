@@ -71,7 +71,8 @@ def mark_managed_job_delivered(*, managed_job: ManagedJob, actor=None, note: str
 
     Allowed owners: OPS_ACTOR, SHOP_ACTOR, PARTNER_ACTOR. Precondition statuses:
     in_production, finishing, ready (delivered/completed are idempotent no-ops,
-    and never change the recorded handover code).
+    and never change the recorded handover code). A job with a manager also needs
+    that manager's quality approval, whoever sends it.
 
     Handover-code contract: the caller may provide a code, but if it does not
     (the current UI does not), the server generates one at dispatch. The code
@@ -88,6 +89,11 @@ def mark_managed_job_delivered(*, managed_job: ManagedJob, actor=None, note: str
         raise ValueError(
             f"Cannot mark delivery from '{managed_job.status}'. Allowed states: in_production, finishing, ready."
         )
+    if managed_job.broker_id and managed_job.status != ManagedJobStatus.READY:
+        from jobs.printer_workflow import quality_check_passed
+
+        if not quality_check_passed(_active_assignment(managed_job)):
+            raise ValueError("The print manager has to approve the quality check before this job can be sent.")
     if str(handover_code or "").strip():
         code = validate_new_handover_code(handover_code)
     else:

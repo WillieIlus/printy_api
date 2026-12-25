@@ -122,6 +122,7 @@ SAFE_STATUS_EVENTS = {
     "job_completed": "Completed",
     "delivery_failed": "Delivery did not succeed",
     "delivery_rearranged": "New delivery arranged",
+    "quality_check_passed": "Quality check passed",
     "issue_raised": "Issue raised",
     "next_action_performed": "Action recorded",
     "dispute_resolved": "Dispute resolved",
@@ -142,6 +143,7 @@ ADMIN_STATUS_EVENTS = MANAGER_STATUS_EVENTS | {
     "file_replaced": "File replaced",
 }
 PRINTER_STATUS_EVENTS = {
+    "quality_check_passed": "Quality check passed",
     "production_resumed": "Production continues",
     "sent_back_to_print": "Sent back to print again",
     "assignment_status_changed": "Production update",

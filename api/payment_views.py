@@ -70,11 +70,6 @@ def _managed_job_artwork_block(managed_job: ManagedJob) -> str | None:
     return _request_artwork_block(managed_job.source_quote_request) or job_block
 
 
-def _is_platform_actor(user) -> bool:
-    role = get_actor_role(user)
-    return role in {ActorRole.BROKER, ActorRole.MANAGER, ActorRole.ADMIN}
-
-
 def _is_admin_user(user) -> bool:
     if getattr(user, "is_staff", False) or getattr(user, "is_superuser", False):
         return True
@@ -298,9 +293,25 @@ def _serialize_managed_job_settlement(managed_job: ManagedJob, user) -> dict:
 
 
 def _can_use_payment(user, payment: Payment) -> bool:
-    if _is_platform_actor(user):
+    """Who may view/act on one canonical payment: the payer, platform staff,
+    or the manager actually running this payment's job/quote.
+
+    A manager role alone is NOT enough (access-matrix audit): any broker
+    could previously fetch any payment by id — amount, receipt and checkout
+    ids included — via the blanket platform-actor role check.
+    """
+    if _is_admin_user(user):
         return True
-    return bool(payment.payer_id == getattr(user, "id", None))
+    if payment.payer_id == getattr(user, "id", None):
+        return True
+    if get_actor_role(user) not in {ActorRole.BROKER, ActorRole.MANAGER}:
+        return False
+    job = getattr(payment, "managed_job", None)
+    if job is not None and job.broker_id == user.id:
+        return True
+    quote = getattr(payment, "quote", None)
+    quote_request = getattr(quote, "quote_request", None) if quote is not None else None
+    return bool(quote_request is not None and quote_request.assigned_manager_id == user.id)
 
 
 def _truthy(value) -> bool:
