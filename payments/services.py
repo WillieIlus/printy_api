@@ -636,9 +636,44 @@ def initiate_stk_push(*, payment: Payment, phone_number: str) -> MpesaSTKRequest
     leaves behind is what blocks a concurrent second push meanwhile.
     """
     caller_payment = payment
+    # Cross-worker initiation lock: select_for_update inside
+    # _initiate_stk_push_locked already serialises the DB check, but two
+    # workers can still both pass "no in-flight prompt" in the gap between
+    # the row lock release and the Daraja call. The shared-cache lock closes
+    # that gap: only one worker initiates; the other waits briefly for the
+    # in-flight row to appear and returns it instead of pushing twice.
+    from realtime.locks import acquire_lock, release_lock
+
+    lock_key = f"stk-init:{payment.pk}"
+    lock_token = acquire_lock(lock_key, timeout=30)
+    if lock_token is None:
+        import time as _time
+
+        for _ in range(20):
+            existing = (
+                payment.mpesa_stk_requests.filter(
+                    status__in=MpesaSTKRequest.IN_FLIGHT_STATUSES,
+                )
+                .order_by("-requested_at", "-id")
+                .first()
+            )
+            if existing is not None:
+                try:
+                    caller_payment.refresh_from_db(
+                        fields=["status", "checkout_request_id", "merchant_request_id", "updated_at"]
+                    )
+                except Exception:  # pragma: no cover
+                    pass
+                return existing
+            _time.sleep(0.1)
+        raise ValidationError(
+            "A payment prompt is already being sent for this payment. "
+            "Please wait a moment and check again."
+        )
     try:
         return _initiate_stk_push_locked(payment=payment, phone_number=phone_number)
     finally:
+        release_lock(lock_key, lock_token)
         # Callers keep using the instance they passed in; keep its status and
         # Daraja ids in step with the locked copy that was actually updated.
         try:

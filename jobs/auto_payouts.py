@@ -724,6 +724,35 @@ def _dry_run_row(payout: P, *, now) -> dict:
 def run_auto_payouts(
     *, now=None, client=None, limit: int | None = None, dry_run: bool = False
 ) -> dict:
+    """One payout pass, guarded so cron + task worker (or two workers)
+    can never run it twice at once and double-send B2Cs. The second caller
+    learns the run was skipped instead of racing the first."""
+    if dry_run:
+        return _run_auto_payouts_locked(
+            now=now, client=client, limit=limit, dry_run=True
+        )
+    from realtime.locks import acquire_lock, release_lock
+
+    lock_key = "auto-payouts:run"
+    lock_token = acquire_lock(lock_key, timeout=1800)
+    if lock_token is None:
+        return {
+            "enabled": bool(getattr(settings, "AUTO_PAYOUTS_ENABLED", False)),
+            "sent": 0,
+            "outcomes": {},
+            "skipped": "Another payout run is already in progress.",
+        }
+    try:
+        return _run_auto_payouts_locked(
+            now=now, client=client, limit=limit, dry_run=False
+        )
+    finally:
+        release_lock(lock_key, lock_token)
+
+
+def _run_auto_payouts_locked(
+    *, now=None, client=None, limit: int | None = None, dry_run: bool = False
+) -> dict:
     """One cron pass. Sends nothing unless enabled and fully configured.
 
     ``dry_run=True`` prepares payout rows (which only refreshes their

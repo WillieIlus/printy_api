@@ -121,6 +121,7 @@ INSTALLED_APPS = [
     "catalog",
     "quotes",
     "notifications",
+    "realtime",
     "clients",
     "api",
     "jobs",
@@ -758,6 +759,27 @@ from config.payout_config import auto_payout_config_errors as _auto_payout_confi
 from config.payout_config import env_flag as _env_flag  # noqa: E402
 
 AUTO_PAYOUTS_ENABLED = _env_flag(_get_env("AUTO_PAYOUTS_ENABLED", default=""))
+
+# --- Realtime layer (Redis pub/sub + task queue; see realtime/) ---
+# SSE event stream, typing indicators, cross-worker locks and the task queue
+# all ride on REDIS_URL. PRINTY_REALTIME_QUEUE opts background work (emails,
+# SMS retries, payout/overdue sweeps) out of threads/cron into the worker
+# (``python manage.py run_task_worker --schedule``). Off: current behaviour.
+PRINTY_REALTIME_QUEUE_ENABLED = _env_flag(
+    _get_env("PRINTY_REALTIME_QUEUE_ENABLED", default="")
+)
+REALTIME_QUEUE_ENABLED = PRINTY_REALTIME_QUEUE_ENABLED
+PRINTY_SSE_HEARTBEAT_SECONDS = int(
+    _get_env("PRINTY_SSE_HEARTBEAT_SECONDS", default="15")
+)
+PRINTY_TYPING_TTL_SECONDS = int(_get_env("PRINTY_TYPING_TTL_SECONDS", default="5"))
+PRINTY_TASK_MAX_ATTEMPTS = int(_get_env("PRINTY_TASK_MAX_ATTEMPTS", default="3"))
+PRINTY_CALC_CONFIG_CACHE_SECONDS = int(
+    _get_env("PRINTY_CALC_CONFIG_CACHE_SECONDS", default="300")
+)
+PRINTY_SHOP_CATALOG_CACHE_SECONDS = int(
+    _get_env("PRINTY_SHOP_CATALOG_CACHE_SECONDS", default="120")
+)
 # Payee phone policy. OFF (the current default): a manager or shop owner is paid
 # on any valid M-Pesa number saved on their profile, verified or not, so money
 # moves now instead of waiting for a number to be proven. ON: restore the strict

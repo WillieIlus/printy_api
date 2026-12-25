@@ -1,9 +1,10 @@
 """Who is on Printy right now.
 
 Kept in the shared cache only: no table, no migration, nothing to clean up. An
-open Printy tab polls ``/api/me/changes/`` every few seconds, and that request
+open Printy tab holds the ``/api/me/events/`` stream (or, when that cannot
+connect, polls ``/api/me/changes/`` every few seconds), and either request
 marks the person as here. Losing the cache just means everyone looks away until
-their next poll.
+their next request.
 """
 
 from __future__ import annotations

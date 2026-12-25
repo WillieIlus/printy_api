@@ -353,7 +353,12 @@ class NotifyEmailAfterCommitTests(TestCase):
                 self._notify()
                 self.assertEqual(len(mail.outbox), 0)
         self.assertEqual(len(mail.outbox), 0)
-        self.assertEqual(len(callbacks), 1)
+        # At least one deferred callback (the email send); the realtime
+        # publish registered by notify() may add its own alongside it.
+        self.assertGreaterEqual(len(callbacks), 1)
+        for callback in callbacks:
+            callback()
+        self.assertEqual(len(mail.outbox), 1)
 
     def test_email_is_sent_once_the_transaction_commits(self):
         with self.captureOnCommitCallbacks(execute=True):

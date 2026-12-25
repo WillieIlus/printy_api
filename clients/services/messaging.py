@@ -356,6 +356,7 @@ def send_client_message(
         delivery.status = MessageDelivery.Status.FAILED
         delivery.error = redact_text(str(exc), redact)[:255]
         delivery.save()
+        _enqueue_sms_retry(delivery)
         return delivery
 
     if result.ok and result.queued:
@@ -370,7 +371,28 @@ def send_client_message(
         delivery.status = MessageDelivery.Status.FAILED
         delivery.error = redact_text(str(result.error or ""), redact)[:255]
     delivery.save()
+    _enqueue_sms_retry(delivery)
     return delivery
+
+
+def _enqueue_sms_retry(delivery: MessageDelivery) -> None:
+    """Queue a delayed retry for a failed delivery when the worker is on.
+
+    Deliveries whose stored body was redacted (OTP codes are masked with
+    ``*``) are skipped: resending masked text would text the customer a
+    wrong code. The queue handler double-checks the same rule.
+    """
+    if delivery.status != MessageDelivery.Status.FAILED:
+        return
+    if "***" in (delivery.body or ""):
+        return
+    try:
+        from realtime import queue as task_queue
+
+        if task_queue.enabled():
+            task_queue.enqueue("retry_sms", {"delivery_id": delivery.pk}, delay_seconds=60)
+    except Exception:  # noqa: BLE001 - retries are best-effort, never break sending
+        pass
 
 
 __all__ = [

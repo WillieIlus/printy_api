@@ -134,6 +134,25 @@ def notify(
         created = True
 
     notification._created = created
+    if created:
+        # Realtime: push the new notification to the recipient's open tabs
+        # (SSE stream) after commit, so a rolled-back change never announces
+        # itself. Fire-and-forget; the poll endpoint remains the fallback.
+        from realtime import events as realtime_events
+
+        transaction.on_commit(
+            lambda: realtime_events.publish(
+                getattr(recipient, "pk", None),
+                "notification",
+                {
+                    "notification_id": notification.pk,
+                    "notification_type": notification_type,
+                    "object_type": object_type or "",
+                    "object_id": object_id,
+                },
+            ),
+            robust=True,
+        )
     if created and send_email_notification and getattr(recipient, "email", ""):
         # Audit #8: notify() is called from inside @transaction.atomic
         # services (e.g. payments.services.mark_payment_paid). Sending SMTP
@@ -173,6 +192,24 @@ def send_mail_after_commit(*, subject, message, recipient_list, from_email=None)
         # Same rule as the EmailOutbox path: outside local/test a slow or
         # blocked SMTP host must not hold up the request that triggered the
         # email (e.g. a buyer sending a quote request without artwork).
+        # With the realtime queue on, the Redis task worker sends it (with
+        # retries) instead of a fire-and-forget thread that dies with the
+        # process; without Redis the thread behaviour is unchanged.
+        from realtime import queue as task_queue
+
+        if task_queue.enabled():
+
+            def _enqueue_email() -> None:
+                if task_queue.enqueue("send_notification_email", dict(email_kwargs)) is None:
+                    threading.Thread(
+                        target=_send_notification_email,
+                        kwargs=email_kwargs,
+                        daemon=True,
+                        name="printy-notification-email",
+                    ).start()
+
+            transaction.on_commit(_enqueue_email, robust=True)
+            return
         transaction.on_commit(
             lambda: threading.Thread(
                 target=_send_notification_email,

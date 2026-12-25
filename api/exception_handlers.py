@@ -13,6 +13,30 @@ def api_exception_handler(exc, context):
         return None
 
     data = response.data
+    if response.status_code == 429:
+        # Honest cooldowns: say how long, in seconds (the Redis-backed
+        # counters know exactly), instead of a bare "too many requests".
+        import math
+
+        from rest_framework.exceptions import Throttled
+
+        wait = getattr(exc, "wait", None) if isinstance(exc, Throttled) else None
+        wait_seconds = int(math.ceil(wait)) if wait else None
+        if wait_seconds:
+            message = f"Too many attempts. Please wait {wait_seconds} seconds and try again."
+        else:
+            message = "Too many attempts. Please wait a moment and try again."
+        response.data = {
+            "code": "THROTTLED",
+            "message": message,
+            "reason": "Please wait before trying again.",
+            "field_errors": {},
+            "suggestions": [],
+            "retry_after_seconds": wait_seconds,
+        }
+        if wait_seconds:
+            response["Retry-After"] = str(wait_seconds)
+        return response
     if response.status_code == 404:
         # Never leak ORM wording ("No ManagedJob matches the given query.")
         # or any other raw 404 detail to clients: one honest generic message.
@@ -89,6 +113,7 @@ def _status_to_code(status_code):
         401: "UNAUTHORIZED",
         403: "FORBIDDEN",
         404: "NOT_FOUND",
+        429: "THROTTLED",
         409: "CONFLICT",
         500: "SERVER_ERROR",
     }
@@ -102,6 +127,7 @@ def _reason_for_status(status_code):
         403: "You don't have permission for this action.",
         404: "The requested resource was not found.",
         409: "Conflict with current state.",
+        429: "Please wait before trying again.",
         500: "Something went wrong. Please try again.",
     }
     return reasons.get(status_code, "An error occurred.")

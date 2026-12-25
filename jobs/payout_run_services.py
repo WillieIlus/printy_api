@@ -983,6 +983,49 @@ def execute_payout_run(
     now=None,
     job_ids=None,
 ) -> dict:
+    """Validate, batch and send one B2C per recipient group (cap permitting).
+
+    Cross-worker guard: the same idempotency token cannot execute twice at
+    once — an admin double-click, a retried request, or the task worker and
+    an admin racing the same token. The second caller gets the stored
+    replay when the first run already landed, otherwise an honest
+    ``already_running`` answer. (Completed runs stay replayable through
+    ``_outcomes_from_existing_runs`` as before.)
+    """
+    from realtime.locks import acquire_lock, release_lock
+
+    token = str(idempotency_token or "").strip() or uuid.uuid4().hex
+    lock_key = f"payout-run:{token}"
+    lock_token = acquire_lock(lock_key, timeout=900)
+    if lock_token is None:
+        replay = _outcomes_from_existing_runs(token)
+        if replay is not None:
+            return replay
+        return {"idempotency_token": token, "outcomes": [], "already_running": True}
+    try:
+        return _execute_payout_run_locked(
+            payout_ids=payout_ids,
+            job_ids_to_prepare=job_ids_to_prepare,
+            idempotency_token=token,
+            admin=admin,
+            client=client,
+            now=now,
+            job_ids=job_ids,
+        )
+    finally:
+        release_lock(lock_key, lock_token)
+
+
+def _execute_payout_run_locked(
+    payout_ids=None,
+    job_ids_to_prepare=None,
+    idempotency_token=None,
+    admin=None,
+    *,
+    client=None,
+    now=None,
+    job_ids=None,
+) -> dict:
     """Validate, batch and send one B2C per recipient group (cap permitting)."""
     if job_ids_to_prepare is None:
         job_ids_to_prepare = job_ids

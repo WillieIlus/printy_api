@@ -130,8 +130,23 @@ class PublicShopViewSet(viewsets.ReadOnlyModelViewSet):
 
     @action(detail=True, methods=["get"], url_path="catalog")
     def catalog(self, request, slug=None):
-        """GET /api/public/shops/{slug}/catalog/ — active public products for this shop."""
+        """GET /api/public/shops/{slug}/catalog/ — active public products for this shop.
+
+        The shop is resolved first (so inactive/unknown slugs still 404 and
+        listing permissions still apply); the serialized payload then caches
+        briefly — catalogs change when a shop edits products, not per-view,
+        and anonymous/manager browsing is the hot path.
+        """
         shop = self.get_object()
+        from django.conf import settings as dj_settings
+        from django.core.cache import cache as dj_cache
+
+        ttl = int(getattr(dj_settings, "PRINTY_SHOP_CATALOG_CACHE_SECONDS", 120))
+        cache_key = f"public-shop-catalog:{slug}:{request.get_host()}"
+        if ttl > 0:
+            cached = dj_cache.get(cache_key)
+            if cached is not None:
+                return Response(cached)
         products = public_shop_products_queryset(shop).select_related("category").prefetch_related(
             "finishing_options__finishing_rate",
             "images",
@@ -140,7 +155,13 @@ class PublicShopViewSet(viewsets.ReadOnlyModelViewSet):
             products, many=True, context={"request": request, "shop": shop}
         ).data
         shop_data = PublicShopListSerializer(shop, context={"request": request}).data
-        return Response({"shop": shop_data, "products": products_data})
+        payload = {"shop": shop_data, "products": products_data}
+        if ttl > 0:
+            try:
+                dj_cache.set(cache_key, payload, ttl)
+            except Exception:
+                pass
+        return Response(payload)
 
 class ShopRateCardView(APIView):
     """
