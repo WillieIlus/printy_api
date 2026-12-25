@@ -491,6 +491,9 @@ FRONTEND_URL = os.environ.get("FRONTEND_URL", "https://printy.ke").rstrip("/")
 # registered alphanumeric sender ID; without them the provider fails loudly
 # instead of silently dropping messages.
 MESSAGE_PROVIDER = os.environ.get("MESSAGE_PROVIDER", "stub").strip().lower()
+# MESSAGE_PROVIDER=console selects the local fake: full message bodies (incl.
+# OTP codes) go to the dev server log so phone onboarding can be walked
+# locally. Dev/test only — it refuses outside that, exactly like the stub.
 AFRICAS_TALKING_USERNAME = os.environ.get("AFRICAS_TALKING_USERNAME", "")
 AFRICAS_TALKING_API_KEY = os.environ.get("AFRICAS_TALKING_API_KEY", "")
 AFRICAS_TALKING_SENDER_ID = os.environ.get("AFRICAS_TALKING_SENDER_ID", "")

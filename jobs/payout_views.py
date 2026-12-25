@@ -357,6 +357,27 @@ class AdminPayoutRunDetailView(APIView):
         return Response(payout_run_services.serialize_payout_run(run))
 
 
+def _payout_account_notice(user) -> str:
+    """Earner-facing account blocker notice ("" when payouts can flow).
+
+    Shown on the earnings page even when the caller has no payout rows yet,
+    so a missing/invalid/unconfirmed M-Pesa number is never a silent stall.
+    No payout date is promised.
+    """
+    blocker = auto_payouts.phone_blocker(user)
+    if blocker == auto_payouts.WAIT_PHONE_MISSING:
+        return "Add your M-Pesa phone number in Settings — payouts are sent there, and we cannot pay you without one."
+    if blocker == auto_payouts.WAIT_PHONE_INVALID:
+        return "Your saved M-Pesa number is not a usable Safaricom number (2547… or 2541…). Update it in Settings."
+    if blocker == auto_payouts.WAIT_PHONE_UNVERIFIED:
+        return "Confirm your M-Pesa phone number with the SMS code in Settings."
+    if auto_payouts.stored_msisdn(user) and not auto_payouts.phone_is_verified(user):
+        # Payable under the current policy, but unconfirmed numbers are the
+        # ones that stall later; say so without claiming they block today.
+        return "Confirm your M-Pesa phone number with the SMS code in Settings so payouts reach the right person."
+    return ""
+
+
 class MyPayoutsView(APIView):
     """GET /api/payouts/mine/ -- the caller's own payouts, read-only."""
 
@@ -370,5 +391,32 @@ class MyPayoutsView(APIView):
             .filter(recipient=request.user)
             .order_by("-created_at", "-id")
         )
+        from decimal import Decimal
+
+        P = ManagedJobPayout
+        all_rows = list(qs.values("status", "amount"))
+        released_total = sum(
+            (Decimal(str(r["amount"])) for r in all_rows if r["status"] == P.STATUS_RELEASED), Decimal("0")
+        )
+        awaiting_total = sum(
+            (
+                Decimal(str(r["amount"]))
+                for r in all_rows
+                if r["status"] in (P.STATUS_PENDING, P.STATUS_ON_HOLD, P.STATUS_PROCESSING, P.STATUS_NEEDS_REVIEW, P.STATUS_FAILED)
+            ),
+            Decimal("0"),
+        )
+        summary = {
+            "released_total": str(released_total.quantize(Decimal("0.01"))),
+            "awaiting_total": str(awaiting_total.quantize(Decimal("0.01"))),
+            "payout_count": len(all_rows),
+        }
         rows = [auto_payouts.payout_row(payout, admin=False) for payout in qs[:200]]
-        return Response({"count": len(rows), "results": rows})
+        return Response(
+            {
+                "count": len(rows),
+                "results": rows,
+                "summary": summary,
+                "account_notice": _payout_account_notice(request.user),
+            }
+        )

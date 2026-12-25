@@ -110,6 +110,40 @@ class StubMessagingProvider(MessagingProvider):
         return DeliveryResult(ok=True, provider=self.name, queued=True)
 
 
+class ConsoleMessagingProvider(MessagingProvider):
+    """Local fake for development: prints the full message to the server log.
+
+    The stub deliberately never logs bodies (they can hold OTP codes), which
+    makes phone verification impossible to complete locally. This provider is
+    the explicit local-development escape hatch: select it with
+    ``MESSAGE_PROVIDER=console`` and codes appear in the dev server log so the
+    onboarding journey can be walked end to end. Outside dev/test it refuses
+    exactly like the stub — a production server can never silently "send"
+    codes into its own log.
+    """
+
+    name = "console"
+
+    def send(self, *, recipient: str, body: str, channel: str) -> DeliveryResult:
+        if not stub_messaging_allowed():
+            logger.error(
+                "console_message_refused channel=%s recipient=%s: %s",
+                channel,
+                mask_recipient(recipient),
+                STUB_NOT_ALLOWED_ERROR,
+            )
+            return DeliveryResult(ok=False, provider=self.name, error=STUB_NOT_ALLOWED_ERROR)
+        # WARNING on purpose: the dev LOGGING config drops INFO for this
+        # logger, and a fake provider printing secrets must stay visible.
+        logger.warning(
+            "LOCAL SMS (fake provider) channel=%s to=%s body=%s",
+            channel,
+            recipient,
+            body,
+        )
+        return DeliveryResult(ok=True, provider=self.name, queued=True)
+
+
 class AfricaTalkingMessagingProvider(MessagingProvider):
     """Africa's Talking SMS (law 43) - the Kenya provider behind the abstraction.
 
@@ -214,8 +248,27 @@ class AfricaTalkingMessagingProvider(MessagingProvider):
 def get_provider() -> MessagingProvider:
     """Return the configured provider (law 43): Africa's Talking or the stub."""
     configured = str(getattr(settings, "MESSAGE_PROVIDER", "stub") or "stub").strip().lower()
+    if configured == "console":
+        return ConsoleMessagingProvider()
     if configured == "africastalking":
-        return AfricaTalkingMessagingProvider()
+        provider = AfricaTalkingMessagingProvider()
+        if not (provider.username and provider.api_key and provider.sender_id):
+            if stub_messaging_allowed():
+                # Local onboarding must stay testable before real credentials
+                # exist: fall back to the console fake, loudly, so the state
+                # is visible in the dev server log instead of silent.
+                logger.warning(
+                    "MESSAGE_PROVIDER=africastalking but username/API key/sender ID "
+                    "are not configured; using the LOCAL console SMS fake for now. "
+                    "Set AFRICAS_TALKING_USERNAME, AFRICAS_TALKING_API_KEY and "
+                    "AFRICAS_TALKING_SENDER_ID (see .env.example) to send real SMS."
+                )
+                return ConsoleMessagingProvider()
+            logger.error(
+                "MESSAGE_PROVIDER=africastalking but username/API key/sender ID are "
+                "not configured; SMS sends will fail until they are set."
+            )
+        return provider
     if configured == "stub":
         return StubMessagingProvider()
     # Any other name resolves to the stub so the absence of a real provider
