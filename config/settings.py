@@ -159,13 +159,20 @@ def _default_renderer_classes(debug: bool) -> list[str]:
     return renderers
 
 
-# JWT-first (Bearer token) for the SPA (printy.ke); SessionAuthentication is
+# JWT-first (Bearer token) for the SPA (printy.ke); a session fallback is
 # added so the DRF browsable interface's Log in / Log out works. CSRF is only
-# enforced for requests authenticated via session, never for JWT.
+# enforced for requests authenticated via session, never for JWT. The session
+# fallback must be PrintySessionAuthentication: stock DRF SessionAuthentication
+# applies Django's CSRF token format to our SPA proof and rejects every
+# session-carrying write with "incorrect length" (production incident).
 REST_FRAMEWORK = {
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "accounts.authentication.CookieJWTAuthentication",
-        "rest_framework.authentication.SessionAuthentication",
+        # NOT stock SessionAuthentication: it validates X-CSRFToken with
+        # Django's masked-token format and 403s the SPA's 43-char proof
+        # whenever a sessionid cookie rides along. PrintySessionAuthentication
+        # enforces our double-submit/trusted-Origin rule instead.
+        "accounts.authentication.PrintySessionAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": [
         "rest_framework.permissions.IsAuthenticated",
