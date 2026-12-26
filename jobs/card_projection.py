@@ -284,6 +284,8 @@ def _event_title(event) -> str:
         return "Due date updated"
     if event_name == "correction":
         return "Stage correction recorded"
+    if event_name == "artwork_manager_changes_requested":
+        return "Changes requested"
     return "Job updated"
 
 
@@ -328,6 +330,11 @@ def _stage_events(job, viewer_role: str, user) -> list[dict[str, Any]]:
             if viewer_role == "admin"
             else {}
         )
+        # The manager's change note belongs in the buyer's history, not just
+        # in their notification.
+        body = ""
+        if event.event == "artwork_manager_changes_requested":
+            body = str((event.metadata or {}).get("reason") or "")
         items.append(
             _thread_item(
                 item_id=f"stage-{event.id}",
@@ -337,6 +344,7 @@ def _stage_events(job, viewer_role: str, user) -> list[dict[str, Any]]:
                 actor_role=actor_role,
                 actor_name=actor_name,
                 title=_event_title(event),
+                body=body,
                 stage=event.stage,
                 metadata=metadata,
             )

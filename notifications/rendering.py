@@ -805,6 +805,8 @@ def _render_fanout_event(ctx: RenderContext) -> dict[str, Any] | None:
             body = f"{body} from {_manager_client_label(ctx, client_name)}"
     if event_key == "quote_declined" and ctx.param("reason"):
         body = f"{body} Reason: {ctx.param('reason')}"
+    if event_key == "artwork_changes_requested" and ctx.param("reason"):
+        body = f"{body} Note: {ctx.param('reason')}"
     action_key = str(getattr(ctx.notification, "action_key", "") or "").strip()
     action_label = _ACTION_COPY_LABELS.get(action_key) if action_key else None
     return {

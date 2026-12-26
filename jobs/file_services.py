@@ -120,12 +120,33 @@ def managed_job_artwork_state(*, managed_job: ManagedJob) -> dict[str, Any]:
         artwork_approved = bool(artwork_satisfied(managed_job))
     except Exception:
         artwork_approved = False
+    # Manager sent this artwork back for changes: the buyer must upload a new
+    # version, so the state has to say that (and keep the upload action
+    # visible) instead of the misleading "awaiting manager approval" — the
+    # manager has already decided.
+    review_state = ""
+    review_note = ""
+    reviewed_at = None
+    try:
+        from jobs.artwork_workflow import get_artwork_workflow_payload
+
+        payload = get_artwork_workflow_payload(managed_job)
+        review_state = str(payload.get("review_state") or "")
+        review_note = str(payload.get("review_note") or "")
+        reviewed_at = payload.get("reviewed_at")
+    except Exception:
+        pass
+    changes_requested = review_state == "changes_requested"
     # Approved without a file: the manager confirmed that they hold the artwork.
     artwork_missing = not has_artwork and not artwork_approved
-    artwork_required = artwork_missing or bool(managed_job.artwork_required and has_artwork)
+    artwork_required = (
+        artwork_missing or changes_requested or bool(managed_job.artwork_required and has_artwork)
+    )
     can_dispatch = payment_confirmed and artwork_approved and managed_job.dispatched_at is None
 
-    if artwork_approved:
+    if changes_requested:
+        status_label = "Your manager requested changes to your artwork"
+    elif artwork_approved:
         status_label = "Artwork approved" if has_artwork else "Your manager has the artwork"
     elif has_artwork:
         status_label = "Artwork awaiting manager approval"
@@ -141,6 +162,9 @@ def managed_job_artwork_state(*, managed_job: ManagedJob) -> dict[str, Any]:
         "artwork_approved": artwork_approved,
         "artwork_required": artwork_required,
         "artwork_missing": artwork_missing,
+        "artwork_changes_requested": changes_requested,
+        "artwork_review_note": review_note if changes_requested else "",
+        "artwork_reviewed_at": reviewed_at if changes_requested else None,
         "can_dispatch": can_dispatch,
         "artwork_status_label": status_label,
         "artwork_reminder_sent": bool(getattr(managed_job, "artwork_reminder_sent", False)),

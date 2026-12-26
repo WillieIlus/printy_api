@@ -39,6 +39,22 @@ def open_problem(job: ManagedJob, *, viewer_role: str) -> dict | None:
     if job.exception_status == ManagedJobExceptionStatus.DELIVERY_ISSUE and job.status == ManagedJobStatus.DELIVERED:
         return {"kind": "delivery", "note": str(stored.get("note") or ""), "at": stored.get("at")}
     if viewer_role == "buyer":
+        # The one mid-production surprise a buyer must act on themselves: their
+        # manager sent the artwork back for changes. Without this the buyer
+        # card reads "awaiting manager approval" forever and never shows the
+        # manager's note or the upload action.
+        try:
+            from jobs.artwork_workflow import get_artwork_workflow_payload
+
+            payload = get_artwork_workflow_payload(job)
+        except Exception:
+            payload = {}
+        if str(payload.get("review_state") or "") == "changes_requested":
+            return {
+                "kind": "artwork_changes",
+                "note": str(payload.get("review_note") or ""),
+                "at": payload.get("reviewed_at"),
+            }
         return None
     if job.exception_status == ManagedJobExceptionStatus.PRODUCTION_ISSUE:
         reported = _snapshot(getattr(_active_assignment(job), "operational_snapshot", None))
