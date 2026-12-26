@@ -1524,6 +1524,10 @@ class ClientTrackedJobsView(BaseRoleDetailView):
         results = buyer_tracked_jobs(
             user=request.user, history=str(request.query_params.get("history") or "") in {"1", "true"}
         )
+        # NEW ribbon state, same as the other list endpoints.
+        read_states = read_map(viewer=request.user, item_type=READ_STATE_JOB, item_ids=[row["id"] for row in results])
+        for row in results:
+            row.update(read_fields(read_states.get(row["id"])))
         return Response({"role": "client", "count": len(results), "results": results})
 
 
@@ -1596,6 +1600,8 @@ class ClientTrackedJobDetailView(BaseRoleDetailView):
         # dashboard list; the detail payload is not a list item, so drop them.
         for internal in ("_due_sort", "_delivered_sort", "_job_id"):
             job_payload.pop(internal, None)
+        # Opening the job clears its NEW ribbon on the list.
+        read_at = mark_read(viewer=request.user, item_type=READ_STATE_JOB, item_id=job.id)
         return Response(
             {
                 "role": "client",
@@ -1603,6 +1609,7 @@ class ClientTrackedJobDetailView(BaseRoleDetailView):
                 "timeline": timeline,
                 "tracking_reference": job_code(job),
                 "tracking_url": job_tracking_url(job),
+                **read_fields(read_at),
             }
         )
 
