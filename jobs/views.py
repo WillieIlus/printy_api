@@ -1234,7 +1234,16 @@ class ShopAssignmentListView(APIView):
             queryset = queryset.filter(assigned_shop__owner=request.user)
         data = JobAssignmentSerializer(queryset.order_by("-operational_priority_level", "-created_at"), many=True, context={"request": request}).data
         from jobs.listing import order_assignments
+        from jobs.read_state import JOB as READ_STATE_JOB
+        from jobs.read_state import read_fields, read_map
 
+        # Per-user NEW state on the printer's managed job (same fields as the
+        # other dashboard lists); the assignment row itself is unchanged.
+        read_states = read_map(
+            viewer=request.user, item_type=READ_STATE_JOB, item_ids=[row.get("managed_job") for row in data]
+        )
+        for row in data:
+            row.update(read_fields(read_states.get(row.get("managed_job"))))
         return Response(order_assignments(data))
 
 

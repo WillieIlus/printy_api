@@ -22,6 +22,8 @@ from jobs.artwork_confirmation import respond_to_client_artwork_confirmation
 from jobs.artwork_workflow import manager_approve_artwork
 from jobs.audit_services import record_job_status_event
 from jobs.card_projection import build_job_card
+from jobs.read_state import JOB as READ_STATE_JOB
+from jobs.read_state import mark_read, read_fields
 from jobs.choices import JobAssignmentStatus, ManagedJobStatus
 from jobs.handover import HANDOVER_COMPLETE_MESSAGE, HandoverCodeError
 from jobs.delivery_services import (
@@ -109,7 +111,12 @@ class ManagedJobCardView(APIView):
                 {"detail": "Not authorized."},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        return Response(build_job_card(job, viewer_role=viewer_role, user=request.user))
+        # Opening the card counts as viewing the item: clear only this
+        # viewer's NEW state (never on a failed or unauthorized load).
+        read_at = mark_read(viewer=request.user, item_type=READ_STATE_JOB, item_id=job.id)
+        payload = build_job_card(job, viewer_role=viewer_role, user=request.user)
+        payload.update(read_fields(read_at))
+        return Response(payload)
 
 
 PRINTER_ACTION_CODES = {"accept_job", "start_printing", "advance_production", "pass_qc"}

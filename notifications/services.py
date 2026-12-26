@@ -135,6 +135,29 @@ def notify(
 
     notification._created = created
     if created:
+        # Per-user unread state: a fresh notification about a job/quote makes
+        # that item NEW for this recipient until they open it. Chat messages
+        # keep their own per-conversation unread and never bump the card.
+        # Deduped redeliveries (created=False above) never re-bump.
+        if object_type in ("managed_job", "quote_request") and notification_type != Notification.JOB_MESSAGE_RECEIVED:
+            try:
+                from jobs.read_state import JOB as _READ_JOB
+                from jobs.read_state import QUOTE_REQUEST as _READ_QUOTE
+                from jobs.read_state import mark_unread as _rs_mark_unread
+
+                _rs_mark_unread(
+                    viewer=recipient,
+                    item_type=_READ_JOB if object_type == "managed_job" else _READ_QUOTE,
+                    item_id=object_id,
+                )
+            except Exception:  # noqa: BLE001 - read-state must never break notify()
+                logger.warning(
+                    "Read-state bump failed type=%s object=%s#%s",
+                    notification_type,
+                    object_type,
+                    object_id,
+                    exc_info=True,
+                )
         # Realtime: push the new notification to the recipient's open tabs
         # (SSE stream) after commit, so a rolled-back change never announces
         # itself. Fire-and-forget; the poll endpoint remains the fallback.
