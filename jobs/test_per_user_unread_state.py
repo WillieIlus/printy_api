@@ -30,7 +30,7 @@ from notifications.fanout import emit_event
 from notifications.models import Notification
 from pricing.models import PlatformFeePolicy
 from quotes.choices import QuoteOfferStatus, QuoteStatus
-from quotes.models import ProductionOption, Quote, QuoteFinancialSplit, QuoteRequest
+from quotes.models import ProductionOption, Quote, QuoteFinancialSplit, QuoteRequest, QuoteRequestMessage
 from shops.models import Shop
 
 
@@ -196,6 +196,43 @@ class PerUserUnreadStateTestCase(TestCase):
         self.assertEqual(response.status_code, 200, response.content[:300])
         self.assertFalse(self._manager_quote_unread())
 
+    def test_second_manager_still_sees_quote_new_after_first_manager_reads(self):
+        """Spec §8 (2): two managers can share a quote (assigned + creator);
+        one manager reading it never clears the other's NEW."""
+        manager_b = User.objects.create_user(
+            email="unread-manager-b@test.com",
+            password="pass12345",
+            role=User.Role.PARTNER,
+            capability_overrides={"can_source_jobs": True, "can_manage_clients": True},
+            name="Second Manager",
+        )
+        profile, _ = UserProfile.objects.get_or_create(user=manager_b)
+        profile.manager_verified = True
+        profile.broker_profile_active = True
+        profile.save(update_fields=["manager_verified", "broker_profile_active", "updated_at"])
+        # Manager B created this partner-built request; Manager A is assigned.
+        self.quote_request.created_by_manager = manager_b
+        self.quote_request.save(update_fields=["created_by_manager"])
+
+        self.assertTrue(self._manager_quote_unread())
+        self.assertTrue(self._quote_unread(manager_b, "/api/dashboard/partner/quotes/"))
+
+        # Manager A opens it: A's state clears, B's does not.
+        self._as(self.manager)
+        response = self.api.get(f"/api/dashboard/partner/quotes/{self.quote_request.id}/")
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        self.assertFalse(self._manager_quote_unread())
+        self.assertTrue(
+            self._quote_unread(manager_b, "/api/dashboard/partner/quotes/"),
+            "Manager B must still see NEW after Manager A opened the quote",
+        )
+
+        # Manager B opens it: now B clears too.
+        self._as(manager_b)
+        response = self.api.get(f"/api/dashboard/partner/quotes/{self.quote_request.id}/")
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        self.assertFalse(self._quote_unread(manager_b, "/api/dashboard/partner/quotes/"))
+
     def test_job_unread_independent_between_buyer_and_manager(self):
         self._upload_artwork()  # fan-out bumps the manager
         self.assertTrue(self._partner_job_unread())
@@ -328,3 +365,98 @@ class PerUserUnreadStateTestCase(TestCase):
         )
         self.assertEqual(response.status_code, 200, response.content[:300])
         self.assertTrue(self._tracked_unread(), "legacy job-file events must also bump the buyer's NEW")
+
+    def test_read_state_persists_across_sessions_logout_and_relogin(self):
+        """Spec §8 (6)(7)(8): refresh, logout/login and simultaneous sessions.
+
+        Read state lives in the DB per user, so a second session sees the
+        first session's read immediately, a fresh login after logout keeps
+        it, and the next meaningful update re-bumps every session.
+        """
+        self._upload_artwork()  # manager gets a fresh meaningful update
+
+        def partner_session():
+            client = APIClient()
+            client.force_authenticate(user=self.manager)
+            return client
+
+        def partner_unread(client):
+            response = client.get("/api/dashboard/partner/jobs/")
+            self.assertEqual(response.status_code, 200, response.content[:300])
+            row = next(r for r in _rows(response.json()) if r["id"] == self.job.id)
+            return row["unread"]
+
+        session_a = partner_session()
+        session_b = partner_session()
+        buyer_before = self._tracked_unread()
+
+        # Both sessions see NEW; neither list load (refresh) clears it.
+        self.assertTrue(partner_unread(session_a))
+        self.assertTrue(partner_unread(session_b))
+
+        # Session A opens the detail: only the manager's state changes, and
+        # session B reconciles from the DB (no per-session counters).
+        response = session_a.get(f"/api/dashboard/partner/jobs/{self.job.id}/")
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        self.assertFalse(partner_unread(session_a))
+        self.assertFalse(partner_unread(session_b), "second session must reconcile from the DB")
+        self.assertEqual(self._tracked_unread(), buyer_before, "manager reads never touch the buyer's state")
+
+        # Logout and back in with a brand-new client: still read.
+        session_a.force_authenticate(user=None)
+        fresh_login = partner_session()
+        self.assertFalse(partner_unread(fresh_login), "read state must survive logout/login")
+
+        # A new meaningful update re-bumps every session of that user.
+        self._upload_artwork()
+        self.assertTrue(partner_unread(session_b))
+        self.assertTrue(partner_unread(fresh_login))
+
+    def test_opening_one_conversation_does_not_clear_others(self):
+        """Spec §6/§8 (11): message read receipts are per conversation."""
+        other_request = QuoteRequest.objects.create(
+            created_by=self.buyer,
+            assigned_manager=self.manager,
+            customer_name="Unread Buyer",
+            customer_email=self.buyer.email,
+            customer_phone="+254711222333",
+            status=QuoteStatus.SUBMITTED,
+        )
+        for request in (self.quote_request, other_request):
+            QuoteRequestMessage.objects.create(
+                quote_request=request,
+                sender=self.buyer,
+                recipient=self.manager,
+                message_type=QuoteRequestMessage.MessageType.QUOTE_CONVERSATION,
+                body="Could we do 800 copies instead?",
+            )
+
+        def contacts_unread(user):
+            client = APIClient()
+            client.force_authenticate(user=user)
+            response = client.get("/api/me/contacts/")
+            self.assertEqual(response.status_code, 200, response.content[:300])
+            return {
+                key: row["unread"]
+                for key, row in response.json()["contacts"].items()
+                if key.startswith("quote:")
+            }
+
+        manager_counts = contacts_unread(self.manager)
+        self.assertEqual(manager_counts[f"quote:{self.quote_request.id}"], 1)
+        self.assertEqual(manager_counts[f"quote:{other_request.id}"], 1)
+        # The sender never sees their own messages as unread.
+        buyer_counts = contacts_unread(self.buyer)
+        self.assertEqual(buyer_counts[f"quote:{self.quote_request.id}"], 0)
+
+        # Opening the first conversation clears only that conversation.
+        self._as(self.manager)
+        response = self.api.post(f"/api/quote-requests/{self.quote_request.id}/messages/read/")
+        self.assertEqual(response.status_code, 200, response.content[:300])
+        self.assertEqual(response.json()["marked_read"], 1)
+
+        manager_counts = contacts_unread(self.manager)
+        self.assertEqual(manager_counts[f"quote:{self.quote_request.id}"], 0)
+        self.assertEqual(
+            manager_counts[f"quote:{other_request.id}"], 1, "unrelated conversations must stay unread"
+        )
