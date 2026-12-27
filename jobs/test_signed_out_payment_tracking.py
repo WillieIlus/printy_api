@@ -167,5 +167,25 @@ class SignedOutPaymentAndTrackingTests(TestCase):
         blob = json.dumps(body).lower()
         for forbidden in ("printy_fee", "production_cost", "manager_margin", "shop"):
             self.assertNotIn(forbidden, blob)
-        self.assertNotIn("1600", content)
-        self.assertNotIn("1000", content)
+        # Amounts must not leak as values. (Bare substring checks on the raw
+        # JSON false-positive on innocent text — job reference "QR-1000"
+        # contains "1000" — so check numeric leaves and formatted amounts.)
+        amounts = set()
+
+        def collect_numbers(value):
+            if isinstance(value, bool):
+                return
+            if isinstance(value, (int, float)):
+                amounts.add(value)
+            elif isinstance(value, dict):
+                for item in value.values():
+                    collect_numbers(item)
+            elif isinstance(value, list):
+                for item in value:
+                    collect_numbers(item)
+
+        collect_numbers(body)
+        self.assertNotIn(1000, amounts)  # production_cost
+        self.assertNotIn(1600, amounts)  # client total
+        for formatted in ("1000.00", "1600.00", "1,000", "1,600"):
+            self.assertNotIn(formatted, content)
