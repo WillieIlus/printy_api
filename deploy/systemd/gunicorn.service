@@ -1,0 +1,21 @@
+[Unit]
+Description=Printy API (gunicorn, threaded workers for SSE)
+After=network.target postgresql.service redis-server.service
+Wants=network.target
+
+[Service]
+# Template matching this deployment's layout (same user/home as
+# printy-match-managers.service). Install as /etc/systemd/system/gunicorn.service
+# — scripts/deploy.sh restarts the unit named by PRINTY_GUNICORN_UNIT
+# (default "gunicorn"). All tuning lives in deploy/gunicorn.conf.py.
+Type=simple
+User=wilson
+WorkingDirectory=/home/wilson/apps/printy_api
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/wilson/apps/printy_api/env/bin/python -m gunicorn -c deploy/gunicorn.conf.py config.wsgi:application
+ExecReload=/bin/kill -s HUP $MAINPID
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

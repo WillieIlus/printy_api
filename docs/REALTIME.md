@@ -46,8 +46,16 @@ location /api/me/events/ {
 }
 ```
 
-Gunicorn: each SSE connection holds a worker thread — run enough threads
-(`--threads`) for concurrent tabs. Heartbeats every
+Gunicorn: each SSE connection holds a worker **thread** for as long as the
+tab stays open. With the default sync class (1 thread per worker) a
+handful of tabs would starve the whole API, so run threaded workers —
+`deploy/gunicorn.conf.py` (2 workers × 32 `gthread` threads, `timeout=0`
+because streams are legitimately long-lived) with the unit template in
+`deploy/systemd/gunicorn.service`. **Apply this before deploying a
+frontend build that opens the stream** (`startRealtime` in the SPA): one
+EventSource per tab, auto-reconnecting. Verify after the switch: hold a
+stream open (`curl -N` with a signed-in cookie jar) and confirm
+`/api/auth/me/` still answers immediately. Heartbeats every
 `PRINTY_SSE_HEARTBEAT_SECONDS` (15) also refresh presence, so an open tab
 counts as online exactly like the old poll did.
 

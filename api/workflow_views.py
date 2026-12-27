@@ -1856,6 +1856,10 @@ class IntakeSubmitView(APIView):
 
     def post(self, request):
         if not is_client(request.user):
+            logger.warning(
+                "permission_denied gate=intake_client path=%s user_id=%s reason=not_client",
+                request.path, getattr(request.user, "pk", None),
+            )
             return Response({"detail": "Only client accounts can submit intake requests."}, status=status.HTTP_403_FORBIDDEN)
         serializer = IntakeSubmitSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

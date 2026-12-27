@@ -6,7 +6,10 @@ keeping Authorization: Bearer working for non-browser callers.
 """
 from __future__ import annotations
 
+import logging
 from urllib.parse import urlparse
+
+logger = logging.getLogger(__name__)
 
 from django.conf import settings
 from rest_framework.authentication import SessionAuthentication
@@ -48,6 +51,12 @@ class CookieJWTAuthentication(JWTAuthentication):
         # Cookie-borne credentials must prove the request came from our own
         # page. Accept either the readable CSRF proof or a trusted Origin.
         if not csrf_header_valid(request) and not _trusted_origin(request):
+            # Reason-coded diagnostic (no token values): a lone 403 in the
+            # access log must be explainable after the fact.
+            logger.warning(
+                "auth_csrf_denied auth=cookie_jwt path=%s method=%s origin_present=%s",
+                request.path, request.method, bool(request.META.get("HTTP_ORIGIN")),
+            )
             raise PermissionDenied("CSRF check failed. Refresh the page and retry.")
         validated_token = self.get_validated_token(raw_token)
         return self.get_user(validated_token), validated_token
@@ -88,4 +97,8 @@ class PrintySessionAuthentication(SessionAuthentication):
         check.process_request(request)
         reason = check.process_view(request, None, (), {})
         if reason:
+            logger.warning(
+                "auth_csrf_denied auth=session path=%s method=%s origin_present=%s reason=%s",
+                request.path, request.method, bool(request.META.get("HTTP_ORIGIN")), reason,
+            )
             raise PermissionDenied("CSRF check failed. Refresh the page and retry.")

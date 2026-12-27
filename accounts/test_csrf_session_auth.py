@@ -61,13 +61,20 @@ class SessionCsrfFormatTests(TestCase):
         self.assertEqual(response.status_code, 400, response.content[:300])
 
     def test_write_without_proof_or_trusted_origin_still_blocked(self):
-        response = self.client.post(
-            PREVIEW,
-            data="{}",
-            content_type="application/json",
-            HTTP_ORIGIN="https://evil.example",
-        )
+        # The denial must be diagnosable after the fact (a lone 403 in the
+        # access log once gave no reason): a reason-coded WARNING is emitted.
+        with self.assertLogs("accounts.authentication", level="WARNING") as logs:
+            response = self.client.post(
+                PREVIEW,
+                data="{}",
+                content_type="application/json",
+                HTTP_ORIGIN="https://evil.example",
+            )
         self.assertEqual(response.status_code, 403, response.content[:300])
+        joined = "\n".join(logs.output)
+        self.assertIn("auth_csrf_denied", joined)
+        self.assertIn("auth=session", joined)
+        self.assertIn("path=/api/calculator/public-preview/", joined)
 
     def test_wrong_proof_from_untrusted_origin_still_blocked(self):
         response = self.client.post(

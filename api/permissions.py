@@ -5,7 +5,11 @@ Covers superuser/staff gates, shop-owner checks and quote/quote-item ownership
 checks, plus the marketplace gate that keeps printers and raw printer pricing
 visible only to verified printing managers and shop staff.
 """
+import logging
+
 from rest_framework.permissions import BasePermission, SAFE_METHODS
+
+logger = logging.getLogger(__name__)
 
 from accounts.services.roles import (
     CANONICAL_CLIENT_ROLE,
@@ -45,9 +49,17 @@ class IsBuyerActor(BasePermission):
             active_role = validate_active_role(user, requested_role)
         except ActiveRoleNotHeld as exc:
             self.message = str(exc)
+            logger.warning(
+                "permission_denied gate=buyer_actor path=%s user_id=%s requested_role=%s reason=role_not_held",
+                getattr(request, "path", "?"), getattr(user, "pk", None), requested_role,
+            )
             return False
         if active_role != CANONICAL_CLIENT_ROLE:
             self.message = "Only buyer accounts can perform this action."
+            logger.warning(
+                "permission_denied gate=buyer_actor path=%s user_id=%s active_role=%s reason=not_buyer_role",
+                getattr(request, "path", "?"), getattr(user, "pk", None), active_role,
+            )
             return False
         return True
 
