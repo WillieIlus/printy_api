@@ -212,6 +212,13 @@ class SpeedOptionsView(APIView):
         )
         buyer = buyer_speed_payload(options=options)
         role = projection_role_for_request(request)
+        if role not in MANAGER_ROLES:
+            # The raw options carry internal pricing inputs. Managers and
+            # printers may inspect them; buyers get only the public price/time
+            # presentation, never the surcharge breakdown.
+            for option in buyer.get("options") or []:
+                option.pop("surcharge_percent", None)
+                option.pop("surcharge_line", None)
         payload = {**buyer, "role": role}
         if role in MANAGER_ROLES:
             payload["options_detail"] = options
@@ -423,8 +430,6 @@ class ClientResponseSpeedView(APIView):
                     "estimated_total": str(split.client_total),
                     "speed_tier": (option.get("tier") or {}).get("key") or option.get("key"),
                     "speed_label": (option.get("tier") or {}).get("label") or option.get("label"),
-                    "surcharge_percent": option.get("surcharge_percent"),
-                    "production_uplift": option.get("uplift"),
                     "ready_by": option.get("ready_by"),
                     "ready_label": option.get("ready_label"),
                     "is_estimate": True,
@@ -548,12 +553,27 @@ class ShopSpeedSettingsView(APIView):
 
         The speed a buyer picked (or was quoted) is priced from these tiers
         at quote time; quietly disabling a tier would strand their choice.
+        The notification is rendered per recipient-role: it carries the safe
+        timeline values (label/hours) and never exposes the shop identity.
         """
         from notifications.models import Notification
         from notifications.services import notify_quote_event
         from quotes.choices import QuoteStatus
         from quotes.models import QuoteRequest
 
+        payload = self._payload(shop)
+        params = {
+            "standard_turnaround_hours": payload.get("standard_turnaround_hours"),
+            "tiers": [
+                {
+                    "key": tier.get("key"),
+                    "label": tier.get("label"),
+                    "enabled": bool(tier.get("enabled")),
+                    "hours": tier.get("hours"),
+                }
+                for tier in payload.get("tiers") or []
+            ],
+        }
         open_statuses = [
             QuoteStatus.SUBMITTED,
             QuoteStatus.AWAITING_SHOP_ACTION,
@@ -577,12 +597,18 @@ class ShopSpeedSettingsView(APIView):
                 recipient=recipient,
                 notification_type=Notification.QUOTE_SPEED_CHANGED,
                 message=(
-                    f"Speed options changed for {shop.name}. "
-                    "Review the updated turnaround options on your quote."
+                    "Speed options changed for your quote. "
+                    "Review the updated turnaround options before you pay."
                 ),
                 object_type="quote_request",
                 object_id=quote_request.id,
                 actor=actor,
+                template_key=Notification.QUOTE_SPEED_CHANGED,
+                params={
+                    **params,
+                    "reference": getattr(quote_request, "request_reference", "") or "",
+                },
+                dedupe=False,
             )
 
     def post(self, request):

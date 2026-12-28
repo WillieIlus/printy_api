@@ -168,17 +168,16 @@ class GuestQuoteByPhoneTests(TestCase):
             intent="save_draft",
         )
 
-    def _submit(self, *, phone=PHONE, code=None, session_key="growth-guest-1", name="Guest Buyer"):
-        return self.api.post(
-            "/api/quote-requests/guest-by-phone/",
-            {
-                "session_key": session_key,
-                "phone": phone,
-                "phone_code": code or _request_signup_code(self.api, phone),
-                "name": name,
-            },
-            format="json",
-        )
+    def _submit(self, *, phone=PHONE, code=None, session_key="growth-guest-1", name="Guest Buyer", referral_code=""):
+        payload = {
+            "session_key": session_key,
+            "phone": phone,
+            "phone_code": code or _request_signup_code(self.api, phone),
+            "name": name,
+        }
+        if referral_code:
+            payload["referral_code"] = referral_code
+        return self.api.post("/api/quote-requests/guest-by-phone/", payload, format="json")
 
     def test_guest_submits_quote_by_phone(self):
         response = self._submit()
@@ -230,6 +229,46 @@ class GuestQuoteByPhoneTests(TestCase):
         self.assertEqual(response.status_code, 201, response.content)
         quote_request = QuoteRequest.objects.get(id=response.json()["intake_id"])
         self.assertIsNotNone(quote_request.assigned_manager_id)
+        self.assertEqual(response.json()["manager_name"], "Guest Manager")
+
+    def test_anonymous_response_never_falls_back_to_manager_email(self):
+        from accounts.models import UserProfile
+
+        manager = User.objects.create_user(
+            email="private-guest-manager@test.com",
+            password="pass12345",
+            role=User.Role.BROKER,
+            name="",
+            partner_profile_enabled=True,
+        )
+        UserProfile.objects.update_or_create(
+            user=manager,
+            defaults={
+                "manager_verified": True,
+                "broker_profile_active": True,
+                "accepts_new_jobs": True,
+                "max_concurrent_jobs": 5,
+            },
+        )
+        # Select the manager explicitly so this test exercises the response
+        # projection rather than the recommendation algorithm's name rules.
+        self.draft.request_details_snapshot = {"selected_manager_id": manager.id}
+        self.draft.save(update_fields=["request_details_snapshot", "updated_at"])
+
+        response = self._submit()
+
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(response.json()["manager_name"], "Printy")
+        self.assertNotIn(manager.email, response.content.decode())
+
+    @override_settings(PHONE_OTP_ENABLED=False)
+    def test_paused_guest_submission_is_refused_before_payload_validation(self):
+        response = self.api.post("/api/quote-requests/guest-by-phone/", {}, format="json")
+
+        self.assertEqual(response.status_code, 503, response.content)
+        self.assertEqual(response.json()["code"], "otp_paused")
+        self.assertTrue(response.json()["otp_paused"])
+        self.assertEqual(QuoteRequest.objects.count(), 0)
 
     def test_number_with_existing_account_is_409(self):
         existing = _make_user("already@test.com", name="Already Here")
@@ -237,6 +276,28 @@ class GuestQuoteByPhoneTests(TestCase):
         response = self._submit()
         self.assertEqual(response.status_code, 409, response.content)
         self.assertEqual(QuoteRequest.objects.count(), 0)
+
+    def test_request_through_a_friends_link_is_counted_for_them(self):
+        from accounts.services.referrals import referral_stats
+
+        referrer = _make_user("guest-referrer@test.com", name="Guest Referrer")
+        code = ensure_referral_code(referrer)
+        response = self._submit(referral_code=code.lower())
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(referral_stats(referrer)["requests"], 1)
+        self.api.force_authenticate(user=referrer)
+        me = self.api.get("/api/auth/me/")
+        self.api.force_authenticate(user=None)
+        self.assertEqual(me.json()["referral_requests"], 1)
+
+    def test_unknown_referral_code_credits_nobody_and_does_not_block_the_request(self):
+        from accounts.services.referrals import referral_stats
+
+        referrer = _make_user("guest-referrer-2@test.com", name="Other Referrer")
+        ensure_referral_code(referrer)
+        response = self._submit(referral_code="ZZZZZZ")
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(referral_stats(referrer)["requests"], 0)
 
 
 class SpeedChangeNotifyTests(TestCase):

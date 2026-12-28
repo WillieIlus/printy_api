@@ -28,6 +28,7 @@ from accounts.throttling import AuthScopedRateThrottle
 from common.media import absolute_media_url
 from accounts.services.capabilities import has_capability
 from accounts.services.client_visibility import first_name_from_text, manager_can_see_client_identity
+from accounts.services.manager_identity import public_manager_name
 from accounts.services.roles import CANONICAL_PARTNER_ROLE, get_actor_role, has_role, is_client, is_shop_owner, resolve_user_roles
 from accounts.services.system_accounts import ensure_printy_manager_user, get_printy_manager_user, is_system_account
 from common.renderers import ForceJSONNegotiationMixin
@@ -911,7 +912,14 @@ class CalculatorConfigView(APIView):
     def get(self, request):
         logger = logging.getLogger(__name__)
         try:
-            return Response(CalculatorConfigSerializer(get_calculator_config()).data)
+            config = get_calculator_config()
+            # This serializer is served by an AllowAny endpoint. Keep the raw
+            # pricing inputs in the service for manager calculations, but do not
+            # leak the internal surcharge field through the public JSON config.
+            for tier in config.get("speed_tiers") or []:
+                if isinstance(tier, dict):
+                    tier.pop("surcharge_percent", None)
+            return Response(CalculatorConfigSerializer(config).data)
         except (OperationalError, ProgrammingError) as exc:
             logger.error("calculator/config DB error (run migrations): %s", exc)
             return Response(
@@ -1371,30 +1379,29 @@ class GuestQuoteByPhoneView(APIView):
         return {
             "intake_id": quote_request.id,
             "intake_reference": quote_request.request_reference,
-            "manager_name": (
-                getattr(manager, "name", "") or getattr(manager, "email", "") or "Printy"
-            ),
+            "manager_name": public_manager_name(manager, fallback="Printy"),
             "expected_response_by": expected.isoformat() if expected is not None else None,
             "awaiting_manager_match": awaiting_manager_match(quote_request),
             "already_submitted": already_submitted,
         }
 
     def post(self, request):
+        from accounts.services.phone_verification import PAUSED_MESSAGE, otp_enabled
+
+        if not otp_enabled():
+            # Refuse the flow before validating or creating anything: while
+            # paused there is no billable SMS and no usable challenge.
+            return Response(
+                {"code": "otp_paused", "otp_paused": True, "detail": PAUSED_MESSAGE},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
         serializer = GuestQuoteByPhoneSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         validated = serializer.validated_data
         phone = validated["phone"]
 
         from accounts.services.phone import phone_is_linked_elsewhere
-        from accounts.services.phone_verification import PAUSED_MESSAGE, otp_enabled
-
-        if not otp_enabled():
-            # Paused means no billable SMS at all — and no code could have
-            # been issued for this flow to accept.
-            return Response(
-                {"code": "otp_paused", "otp_paused": True, "detail": PAUSED_MESSAGE},
-                status=status.HTTP_503_SERVICE_UNAVAILABLE,
-            )
         from clients.models import ClientOtp
         from clients.services.otp import OtpError, OtpLocked, verify_otp
 
@@ -1441,8 +1448,12 @@ class GuestQuoteByPhoneView(APIView):
         request_details_snapshot["customer_name"] = validated.get("name") or ""
         request_details_snapshot["customer_email"] = validated.get("email") or ""
         request_details_snapshot["customer_phone"] = phone
-        if validated.get("referral_code"):
-            request_details_snapshot["referral_code"] = validated["referral_code"]
+        referral_code = (validated.get("referral_code") or "").strip().upper()
+        if referral_code:
+            # Kept on the draft as well, so referral_stats can count the requests this link brought in.
+            request_details_snapshot["referral_code"] = referral_code
+            draft.request_details_snapshot = {**(draft.request_details_snapshot or {}), "referral_code": referral_code}
+            draft.save(update_fields=["request_details_snapshot", "updated_at"])
 
         try:
             quote_requests = send_calculator_draft_to_shops(
@@ -1931,11 +1942,7 @@ class IntakeSubmitView(APIView):
                     {
                         "intake_id": existing_request.id,
                         "intake_reference": existing_request.request_reference,
-                        "manager_name": (
-                            getattr(manager, "name", "")
-                            or getattr(manager, "email", "")
-                            or "Printy"
-                        ),
+                        "manager_name": public_manager_name(manager, fallback="Printy"),
                         "expected_response_by": (
                             existing_request.expected_manager_response_by.isoformat()
                             if existing_request.expected_manager_response_by is not None
@@ -1981,10 +1988,8 @@ class IntakeSubmitView(APIView):
         except ValueError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         quote_request = quote_requests[0]
-        manager_name = (
-            getattr(getattr(quote_request, "assigned_manager", None), "name", "")
-            or getattr(getattr(quote_request, "assigned_manager", None), "email", "")
-            or "Printy"
+        manager_name = public_manager_name(
+            getattr(quote_request, "assigned_manager", None), fallback="Printy"
         )
         expected = quote_request.expected_manager_response_by
         from quotes.manager_response import awaiting_manager_match

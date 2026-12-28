@@ -22,6 +22,7 @@ from statistics import median
 
 from django.utils import timezone
 
+from accounts.services.manager_identity import public_manager_name
 from accounts.services.system_accounts import is_system_account
 from quotes.choices import QuoteOfferStatus, QuoteStatus
 
@@ -120,7 +121,7 @@ def flag_overdue_quote_requests(*, now: datetime | None = None) -> int:
         if snapshot.get(OVERDUE_SNAPSHOT_KEY):
             continue
         manager = quote_request.assigned_manager
-        manager_name = getattr(manager, "name", "") or getattr(manager, "email", "") or "Print Manager"
+        manager_name = public_manager_name(manager, fallback="Print Manager")
         message = (
             f"Quote request {quote_request.request_reference or quote_request.id} is overdue: "
             f"{manager_name} has not responded within the response window."
@@ -207,7 +208,7 @@ def manager_trial_metrics(*, now: datetime | None = None, since: datetime | None
         rows.append(
             {
                 "manager_id": manager_id,
-                "manager_name": getattr(manager, "name", "") or manager.email,
+                "manager_name": public_manager_name(manager, fallback="Print Manager"),
                 "assigned_requests": len(mine),
                 "responded_requests": responded,
                 "declined_requests": declined,

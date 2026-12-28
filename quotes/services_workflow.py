@@ -5,6 +5,7 @@ import secrets
 
 from django.conf import settings
 from accounts.models import User
+from accounts.services.manager_identity import public_manager_name
 from accounts.services.manager_recommendation import auto_assign_manager
 from accounts.services.roles import is_broker, user_can_manage_clients, user_can_source_jobs
 from accounts.services.system_accounts import ensure_printy_manager_user, get_printy_manager_user, is_system_account
@@ -342,7 +343,7 @@ def _build_manager_intake_snapshot(*, draft: CalculatorDraft, merged_request_det
         snapshot["relationship_owner_user_id"] = assigned_manager.id
         snapshot["assigned_manager"] = {
             "id": assigned_manager.id,
-            "display_name": getattr(assigned_manager, "name", "") or getattr(assigned_manager, "email", "") or "Print Manager",
+            "display_name": public_manager_name(assigned_manager),
             "short_title": _resolved_manager_short_title(assigned_manager),
         }
     return snapshot

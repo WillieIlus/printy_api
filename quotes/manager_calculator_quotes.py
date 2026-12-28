@@ -263,10 +263,9 @@ def _resolve_shop_and_pricing(*, shop, pricing_snapshot, spec_snapshot):
 
 
 def _manager_public_name(manager) -> str:
-    profile = UserProfile.objects.filter(user_id=manager.pk).first() if manager else None
-    if profile is not None and str(profile.public_display_name or "").strip():
-        return str(profile.public_display_name).strip()
-    return str(getattr(manager, "name", "") or "").strip()
+    from accounts.services.manager_identity import public_manager_name
+
+    return public_manager_name(manager, fallback="")
 
 
 def share_link_for(record, plain_token: str) -> str:

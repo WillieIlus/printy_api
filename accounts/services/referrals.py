@@ -93,11 +93,32 @@ def attribute_referral(user, code) -> bool:
     return True
 
 
+def requests_sent_via_code(code: str) -> int:
+    """Calculator drafts that became quote requests from a guest who came in through ``code``.
+
+    Guests have no account, so guest-by-phone keeps the code on the draft
+    snapshot; this counts those drafts that produced a request.
+    """
+    if not code:
+        return 0
+    from quotes.models import CalculatorDraft
+
+    return (
+        CalculatorDraft.objects.filter(
+            request_details_snapshot__referral_code=code,
+            generated_requests__isnull=False,
+        )
+        .distinct()
+        .count()
+    )
+
+
 def referral_stats(user) -> dict:
-    """Counts for the owner's share panel: signed up via my code, and how
-    many of those have placed at least one order (a real quote request)."""
+    """Counts for the owner's share panel: signed up via my code, how many of
+    those have placed at least one order (a real quote request), and quote
+    requests that guests sent through my link without an account."""
     if user is None or getattr(user, "pk", None) is None:
-        return {"code": "", "signups": 0, "active": 0}
+        return {"code": "", "signups": 0, "active": 0, "requests": 0}
     code = ensure_referral_code(user)
     from accounts.models import UserProfile
 
@@ -113,4 +134,4 @@ def referral_stats(user) -> dict:
             .distinct()
             .count()
         )
-    return {"code": code, "signups": signups, "active": active}
+    return {"code": code, "signups": signups, "active": active, "requests": requests_sent_via_code(code)}

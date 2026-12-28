@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from accounts.models import User
 from accounts.services.broker_resolution import resolve_effective_broker
+from accounts.services.manager_identity import public_manager_name
 from accounts.services.roles import is_client
 from accounts.services.system_accounts import is_system_account
 from payments.services import create_payment_for_quote
@@ -39,7 +40,7 @@ def _broker_payload(broker: User) -> dict[str, Any]:
     system_account = is_system_account(broker)
     return {
         "id": broker.id,
-        "display_name": "Printy" if system_account else getattr(broker, "name", "") or getattr(broker, "email", "") or "Print Manager",
+        "display_name": "Printy" if system_account else public_manager_name(broker),
         "short_title": "Managed by Printy" if system_account else "Print Manager",
         "is_printy_fallback": bool(system_account),
         "support_email": "support@printy.ke" if system_account else None,

@@ -40,6 +40,7 @@ from jobs.messaging import (
     visible_messages,
 )
 from jobs.problems import open_problem
+from jobs.speed_projection import job_quality_check_payload, job_speed_payload
 from jobs.stage_mapping import canonical_stage_for_job, STAGE_LABELS
 from jobs.timing import timing_fields
 from jobs.workflow_projection import build_workflow
@@ -238,7 +239,9 @@ def _safe_actor_name(*, role: str, actor, viewer_role: str, user, job=None) -> s
         # to the printer — never the shop's name or owner, and never falsely
         # to the manager.
         if role == "manager" and job is not None and getattr(actor, "id", None) == job.broker_id:
-            return getattr(actor, "name", "") or "Your manager"
+            from accounts.services.manager_identity import public_manager_name
+
+            return public_manager_name(actor, fallback="Your manager")
         if role == "printer":
             return "Production"
         if role == "buyer":
@@ -248,7 +251,9 @@ def _safe_actor_name(*, role: str, actor, viewer_role: str, user, job=None) -> s
         return "Printy"
     if viewer_role == "printer":
         if role == "manager":
-            return getattr(actor, "name", "") or "Manager"
+            from accounts.services.manager_identity import public_manager_name
+
+            return public_manager_name(actor, fallback="Manager")
         return "Client" if role == "client" else "Printy"
     if viewer_role == "manager":
         if role == "buyer":
@@ -541,13 +546,11 @@ def _manager_payload(job) -> dict[str, Any] | None:
 
     profile = getattr(manager, "profile", None)
     trust = manager_trust_fields(profile, user=manager)
+    from accounts.services.manager_identity import public_manager_name
+
     return {
         "id": manager.id,
-        "name": (
-            str(getattr(profile, "public_display_name", "") or "").strip()
-            or getattr(manager, "name", "")
-            or "Manager"
-        ),
+        "name": public_manager_name(manager, fallback="Manager"),
         "verified": bool(getattr(profile, "manager_verified", False)),
         **trust,
     }
@@ -653,6 +656,7 @@ def build_job_card(job, *, viewer_role: str, user) -> dict[str, Any]:
     except Exception:
         ticket = None
 
+    problem_payload = open_problem(job, viewer_role=viewer_role)
     item: dict[str, Any] = {
         "id": job.id,
         "code": job_code(job),
@@ -674,7 +678,13 @@ def build_job_card(job, *, viewer_role: str, user) -> dict[str, Any]:
         "secondary_actions": SECONDARY_ACTIONS[viewer_role],
         "intake_path": _intake_path(job),
         "delivery": _delivery_payload(job),
-        "problem": open_problem(job, viewer_role=viewer_role),
+        "problem": problem_payload,
+        # Server-computed manager quality gate (state, waiting_on, blockers).
+        "qc": job_quality_check_payload(
+            job, viewer_role=viewer_role, problem=problem_payload
+        ),
+        # Frozen speed choice carried from quote -> job (label/time only).
+        "speed": job_speed_payload(job),
         "ticket": ticket,
         "attention": attention,
     }

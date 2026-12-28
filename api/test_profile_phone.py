@@ -6,7 +6,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import User, UserProfile
 from accounts.services.phone import set_profile_phone
-from clients.models import ClientContactPreference, MessageDelivery
+from clients.models import ClientContactPreference, ClientOtp, MessageDelivery
 
 
 @override_settings(CLIENT_OTP_ECHO=True, OTP_RESEND_COOLDOWN_SECONDS=0)
@@ -67,3 +67,28 @@ class ProfilePhoneTests(TestCase):
         first = self._send()
         self.assertNotIn("code", first.json())
         self.assertEqual(self._send().status_code, 429)
+
+
+@override_settings(PHONE_OTP_ENABLED=False)
+class ProfilePhonePausedTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.user = User.objects.create_user(email="paused-profile@example.test", password="pass12345")
+        set_profile_phone(self.user, "0711000001")
+        self.api = APIClient()
+        self.api.force_authenticate(self.user)
+
+    def test_legacy_profile_routes_are_paused_before_validation_or_sms(self):
+        for url, payload in (
+            ("/api/profiles/me/phone/", {}),
+            ("/api/profiles/me/phone/verify/", {}),
+        ):
+            with self.subTest(url=url):
+                response = self.api.post(url, payload, format="json")
+                self.assertEqual(response.status_code, 503, response.content)
+                self.assertEqual(response.json()["code"], "otp_paused")
+                self.assertTrue(response.json()["otp_paused"])
+        self.assertFalse(ClientOtp.objects.filter(purpose=ClientOtp.Purpose.PROFILE_PHONE).exists())
+        self.assertFalse(MessageDelivery.objects.filter(client=self.user).exists())
+        self.assertIsNone(UserProfile.objects.get(user=self.user).phone_verified_at)

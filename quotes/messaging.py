@@ -187,6 +187,12 @@ def _list_text(value):
     return ", ".join(str(entry) for entry in value if entry)
 
 
+def _public_manager_name(manager):
+    from accounts.services.manager_identity import public_manager_name
+
+    return public_manager_name(manager, fallback="your Printy manager")
+
+
 def _build_email_payload(message):
     quote_request = message.quote_request
     quote = message.quote
@@ -222,9 +228,7 @@ def _build_email_payload(message):
         "client_name": client_name,
         # The buyer works with a named manager, not a faceless queue: emails
         # say who is handling their job (the intake response already does).
-        "manager_name": (
-            getattr(getattr(quote_request, "assigned_manager", None), "name", "") or "your Printy manager"
-        ),
+        "manager_name": _public_manager_name(getattr(quote_request, "assigned_manager", None)),
         "request_id": quote_request.id,
         "request_reference": quote_request.request_reference or f"QR-{quote_request.id}",
         "cta_url": default_action_url,

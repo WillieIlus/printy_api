@@ -210,6 +210,17 @@ class OtpGateTests(ClientFlowBase):
         self.assertEqual(first.status_code, 200, first.content)
         self.assertEqual(second.status_code, 429, second.content)
 
+    @override_settings(PHONE_OTP_ENABLED=False)
+    def test_client_link_otp_is_separate_from_the_profile_sms_pause(self):
+        quote_request = quote_request_from(self.create_request(self.manager))
+        token = self.create_link(quote_request).data["token"]
+
+        otp = self.api().post(link_url(token, "otp/request/"), {}, format="json")
+        self.assertEqual(otp.status_code, 200, otp.content)
+        verify = self.api().post(link_url(token, "otp/verify/"), {"code": otp.data["code"]}, format="json")
+        self.assertEqual(verify.status_code, 200, verify.content)
+        self.assertTrue(verify.data["otp_token"])
+
 
 # ---------------------------------------------------------------------------
 # Law 10.5 — managed onboarding

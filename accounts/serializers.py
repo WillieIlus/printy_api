@@ -92,6 +92,7 @@ class UserSerializer(serializers.ModelSerializer):
     referral_code = serializers.SerializerMethodField()
     referral_signups = serializers.SerializerMethodField()
     referral_active = serializers.SerializerMethodField()
+    referral_requests = serializers.SerializerMethodField()
     can_access_admin_dashboard = serializers.SerializerMethodField()
     can_access_client_dashboard = serializers.SerializerMethodField()
     can_access_partner_dashboard = serializers.SerializerMethodField()
@@ -133,6 +134,7 @@ class UserSerializer(serializers.ModelSerializer):
             "referral_code",
             "referral_signups",
             "referral_active",
+            "referral_requests",
             "is_email_verified",
             "is_phone_verified",
             "is_active",
@@ -223,6 +225,11 @@ class UserSerializer(serializers.ModelSerializer):
         from accounts.services.referrals import referral_stats
 
         return referral_stats(instance)["active"]
+
+    def get_referral_requests(self, instance):
+        from accounts.services.referrals import referral_stats
+
+        return referral_stats(instance)["requests"]
 
     def _role_payload(self, instance):
         request = self.context.get("request")
@@ -348,7 +355,10 @@ class UserSerializer(serializers.ModelSerializer):
 class UserCreateSerializer(serializers.ModelSerializer):
     """Serializer for user registration."""
 
-    password = serializers.CharField(write_only=True, min_length=8)
+    # The full policy (length, common-password, numeric, similarity) is
+    # enforced in validate_password() via Django's AUTH_PASSWORD_VALIDATORS so
+    # sign-up matches password reset and password change.
+    password = serializers.CharField(write_only=True)
     # Email is optional when a verified phone number is supplied instead
     # (phone-only sign-up). ``validate`` enforces: email OR (phone + code).
     email = serializers.EmailField(
@@ -405,6 +415,21 @@ class UserCreateSerializer(serializers.ModelSerializer):
 
     def validate_role(self, value):
         return _normalize_public_role(value)
+
+    def validate_password(self, value):
+        from accounts.services.password_policy import password_policy_errors
+
+        data = self.initial_data if isinstance(self.initial_data, dict) else {}
+        errors = password_policy_errors(
+            value,
+            email=(data.get("email") or "").strip().lower(),
+            name=(data.get("name") or "").strip(),
+            first_name=(data.get("first_name") or "").strip(),
+            last_name=(data.get("last_name") or "").strip(),
+        )
+        if errors:
+            raise serializers.ValidationError(errors)
+        return value
 
     def validate_phone(self, value):
         if value in (None, ""):

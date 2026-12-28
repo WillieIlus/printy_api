@@ -1410,11 +1410,9 @@ class BaseRoleDetailView(BaseDashboardHomeView):
                 if broker is not None
                 else {"trust_signal": None, "verification_detail": None, "trust_extras": []}
             )
-            row["manager_name"] = (
-                getattr(getattr(broker, "profile", None), "public_display_name", "")
-                or getattr(broker, "name", "")
-                or ""
-            )
+            from accounts.services.manager_identity import public_manager_name
+
+            row["manager_name"] = public_manager_name(broker, fallback="") if broker is not None else ""
             row["manager_trust_signal"] = trust["trust_signal"]
             row["manager_verification_detail"] = trust["verification_detail"]
             row["manager_trust_extras"] = trust["trust_extras"]
@@ -2192,8 +2190,6 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
                 {
                     "speed_tier": chosen_speed["tier"]["key"],
                     "speed_label": chosen_speed["tier"]["label"],
-                    "surcharge_percent": chosen_speed["surcharge_percent"],
-                    "production_uplift": chosen_speed["uplift"],
                     "ready_by": chosen_speed["ready_by"],
                     "ready_label": chosen_speed["ready_label"],
                     "is_estimate": True,
@@ -2275,10 +2271,11 @@ class PartnerQuoteSendToClientView(ManagerCapablePartnerQuoteView):
             actor=request.user,
         )
         client_recipient = quote_request.on_behalf_of or quote_request.created_by
-        manager_name = (
-            getattr(getattr(quote_request, "assigned_manager", None), "name", "")
-            or getattr(request.user, "name", "")
-            or "Printy"
+        from accounts.services.manager_identity import public_manager_name
+
+        manager_name = public_manager_name(
+            getattr(quote_request, "assigned_manager", None) or request.user,
+            fallback="Printy",
         )
         from jobs.order_events import record_order_event
 

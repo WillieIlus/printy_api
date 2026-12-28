@@ -863,10 +863,31 @@ class DisputeReleaseManualWhenOffTests(AutoPayoutBase):
             f"/api/admin/disputes/{self.job.pk}/resolve/", {"resolution": "release", "reason": "x"}, format="json"
         )
         self.assertEqual(response.status_code, 400, response.content)
-        self.assertEqual(response.json()["code"], "release_blocked")
+        self.assertEqual(response.json()["code"], "payout_processing")
         self.job.refresh_from_db()
         self.assertTrue(self.job.dispute_open)
         self.assertEqual(self.job.status, ManagedJobStatus.DISPUTED)
+
+    def test_dispute_release_blocked_for_undelivered_job_with_job_not_completed(self):
+        # A dispute on a job that was never delivered/completed cannot be
+        # resolved as "release": escrow only releases on completed jobs.
+        ManagedJob.objects.filter(pk=self.job.pk).update(
+            status=ManagedJobStatus.DISPUTED, dispute_open=True, payout_hold=True,
+            exception_status=ManagedJobExceptionStatus.DISPUTE_OPEN,
+            delivered_at=None, completed_at=None, completion_method="",
+        )
+        response = self.as_admin().post(
+            f"/api/admin/disputes/{self.job.pk}/resolve/",
+            {"resolution": "release", "reason": "x"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual(response.json()["code"], "job_not_completed")
+        self.job.refresh_from_db()
+        self.assertTrue(self.job.dispute_open)
+        self.assertTrue(self.job.payout_hold)
+        self.assertEqual(self.job.status, ManagedJobStatus.DISPUTED)
+        self.assertFalse(P.objects.exists())
 
     def test_dispute_release_still_releases_manually_when_auto_is_off(self):
         ManagedJob.objects.filter(pk=self.job.pk).update(

@@ -72,18 +72,21 @@ class ManagerPayoutHandoffTestCase(TestCase):
         self.api = APIClient()
 
     def _make_job(self, split_values, *, populate_broker_payout=True):
-        """Build a READY, paid job backed by real split-derived values."""
+        """Build a COMPLETED, paid job backed by real split-derived values."""
         managed_job = ManagedJob.objects.create(
             title="Handoff Job",
             client=self.client_user,
             broker=self.manager,
             assigned_shop=self.shop,
-            status=ManagedJobStatus.READY,
+            status=ManagedJobStatus.COMPLETED,
             payment_status=ManagedJobPaymentStatus.CONFIRMED,
             client_total=split_values["client_total"],
             broker_payout=split_values["broker_payout"] if populate_broker_payout else None,
             printy_fee=split_values["printy_fee"],
             ready_at=timezone.now(),
+            delivered_at=timezone.now(),
+            completed_at=timezone.now(),
+            completion_method=ManagedJob.COMPLETION_BUYER_HANDOVER,
         )
         assignment = JobAssignment.objects.create(
             managed_job=managed_job,
@@ -357,6 +360,22 @@ class ManagerPayoutHandoffTestCase(TestCase):
         )
         self.assertEqual(manager_rows.count(), 1)
 
+    def test_ready_job_release_is_refused_with_job_not_completed(self):
+        self.managed_job, self.assignment = self._make_job(JOB_A)
+        ManagedJob.objects.filter(pk=self.managed_job.pk).update(
+            status=ManagedJobStatus.READY,
+            completed_at=None,
+            delivered_at=None,
+            completion_method="",
+        )
+
+        response = self._release()
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["code"], "job_not_completed")
+        self.assertIn("completed", response.json()["detail"])
+        self.assertEqual(ManagedJobPayout.objects.count(), 0)
+
     # --- F. Authorization ----------------------------------------------------
 
     def test_f_non_admin_release_is_forbidden(self):
@@ -423,12 +442,15 @@ class PayoutFailureHandlingTestCase(TestCase):
             client=self.client_user,
             broker=self.manager,
             assigned_shop=self.shop,
-            status=ManagedJobStatus.READY,
+            status=ManagedJobStatus.COMPLETED,
             payment_status=ManagedJobPaymentStatus.CONFIRMED,
             client_total=JOB_A["client_total"],
             broker_payout=JOB_A["broker_payout"],
             printy_fee=JOB_A["printy_fee"],
             ready_at=timezone.now(),
+            delivered_at=timezone.now(),
+            completed_at=timezone.now(),
+            completion_method=ManagedJob.COMPLETION_BUYER_HANDOVER,
         )
         self.assignment = JobAssignment.objects.create(
             managed_job=self.managed_job,

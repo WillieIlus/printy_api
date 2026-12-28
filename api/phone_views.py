@@ -67,6 +67,13 @@ class ProfilePhoneView(APIView):
     throttle_classes = [PhoneCodeRequestThrottle]
 
     def post(self, request):
+        from accounts.services.phone_verification import PAUSED_MESSAGE, otp_enabled
+
+        if not otp_enabled():
+            return Response(
+                {"code": "otp_paused", "otp_paused": True, "detail": PAUSED_MESSAGE},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         serializer = PhoneSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         phone = serializer.validated_data["phone"]
@@ -276,6 +283,13 @@ class ProfilePhoneVerifyView(APIView):
     throttle_classes = [PhoneCodeVerifyThrottle]
 
     def post(self, request):
+        from accounts.services.phone_verification import PAUSED_MESSAGE, otp_enabled
+
+        if not otp_enabled():
+            return Response(
+                {"code": "otp_paused", "otp_paused": True, "detail": PAUSED_MESSAGE},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         serializer = PhoneCodeSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         phone = serializer.validated_data["phone"]

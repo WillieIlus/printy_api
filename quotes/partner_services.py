@@ -393,7 +393,9 @@ def create_partner_quote(
         broker_client_price=broker_client_price,
         fee_waived=fee_waived,
     )
-    partner_brand_name = getattr(partner_user, "name", "") or getattr(partner_user, "email", "") or "Partner"
+    from accounts.services.manager_identity import public_manager_name
+
+    partner_brand_name = public_manager_name(partner_user, fallback="Partner")
     if client_name or client_email or client_phone:
         get_or_create_partner_customer(
             shop=shop,
@@ -554,7 +556,9 @@ def respond_to_assigned_quote_request(
         broker_client_price=broker_client_price,
         fee_waived=fee_waived,
     )
-    partner_brand_name = getattr(partner_user, "name", "") or getattr(partner_user, "email", "") or "Print Manager"
+    from accounts.services.manager_identity import public_manager_name
+
+    partner_brand_name = public_manager_name(partner_user, fallback="Print Manager")
 
     request_snapshot = _as_dict(quote_request.request_snapshot)
     request_snapshot.update(

@@ -171,17 +171,12 @@ def build_request_artwork_payload(quote_request, request=None):
 def _public_manager_name(manager):
     """The name a buyer already saw on the public recommendation card.
 
-    A manager publishes a ``public_display_name``; that is the identity the
-    buyer selected, so the request must keep showing it instead of the private
-    account name. Fall back to the account name only when no public name exists
-    (for example a Printy-managed system account).
+    Keep the public display name stable and never expose the login email as a
+    display-name fallback.
     """
-    profile = getattr(manager, "profile", None)
-    if profile is not None:
-        public_name = str(getattr(profile, "public_display_name", "") or "").strip()
-        if public_name:
-            return public_name
-    return getattr(manager, "name", "") or getattr(manager, "email", "") or "Print Manager"
+    from accounts.services.manager_identity import public_manager_name
+
+    return public_manager_name(manager)
 
 
 def _effective_assigned_manager(quote_request):

@@ -287,7 +287,9 @@ def _manager_name(source) -> str:
     manager = _manager_for(source)
     if manager is None:
         return "Printy"
-    return getattr(manager, "name", "") or getattr(manager, "email", "") or "Your manager"
+    from accounts.services.manager_identity import public_manager_name
+
+    return public_manager_name(manager, fallback="Your manager")
 
 
 def _shop_for(source):

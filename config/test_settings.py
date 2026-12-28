@@ -129,9 +129,10 @@ PASSWORD_HASHERS = [
     "django.contrib.auth.hashers.MD5PasswordHasher",
 ]
 
-# The minimal test environment has no Django common-passwords list installed.
-# Validation is a user-input concern; tests create users programmatically.
-AUTH_PASSWORD_VALIDATORS = []
+# Keep the real AUTH_PASSWORD_VALIDATORS from config.settings so sign-up,
+# invite-claim and reset tests exercise the production password policy. The
+# validators only run on user-facing password paths; tests that call
+# User.objects.create_user()/set_password() directly bypass them as usual.
 
 # Tests must never run against live Daraja. Override whatever .env says so the
 # M-Pesa production guard (printy.E01x) stays quiet and no payment test can be

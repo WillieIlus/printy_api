@@ -106,6 +106,14 @@ MANUAL_RELEASE_BLOCKED = {
     P.STATUS_CANCELLED: "This payout was cancelled.",
 }
 
+# Stable machine-readable codes for manual-release refusals (handed to the
+# frontend so it never has to parse the human detail string).
+MANUAL_RELEASE_BLOCKED_CODES = {
+    P.STATUS_PROCESSING: "payout_processing",
+    P.STATUS_NEEDS_REVIEW: "payout_needs_review",
+    P.STATUS_CANCELLED: "payout_cancelled",
+}
+
 
 def assert_manual_release_allowed(payout: P) -> None:
     message = MANUAL_RELEASE_BLOCKED.get(payout.status)

@@ -208,6 +208,11 @@ def claim_client_invite(*, token: str, password: str, name: str = ""):
             )
 
         display_name = str(name or "").strip() or invite.name or ""
+        # Same password policy as sign-up, reset and password change: the
+        # invite email/name are the attributes checked for similarity.
+        from accounts.services.password_policy import enforce_password_policy
+
+        enforce_password_policy(password, email=invite.email or "", name=display_name)
         # BUG-021: an email already owned by another account must never be
         # duplicated into a second user. A client invite is phone-first, so the
         # account is still created; the later email can be attached from

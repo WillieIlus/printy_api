@@ -44,23 +44,67 @@ SHOP_STATUS_ONLY_FIELDS = [
 ]
 
 
+# Row 9: one three-stage printer onboarding. Every route is a real frontend
+# page (/printer/shop) with the stage anchor so legacy /app/printer/* links
+# and the owner guidance all land on the same screen.
+ONBOARDING_STAGES = [
+    {
+        "key": "shop_details",
+        "index": 1,
+        "label": "Shop details",
+        "summary": "Name, WhatsApp number and location so clients can reach you.",
+    },
+    {
+        "key": "pricing_speed",
+        "index": 2,
+        "label": "Prices & speeds",
+        "summary": "Paper prices, printing rates and the standard turnaround you can meet.",
+    },
+    {
+        "key": "review_go_live",
+        "index": 3,
+        "label": "Review & go live",
+        "summary": "Check what buyers will see, then publish your shop.",
+    },
+]
+
+# code, label, field, stage, route, hint, weight
+ONBOARDING_ITEM_DEFINITIONS = [
+    ("shop_name", "Shop name", "shop_name", "shop_details", "/printer/shop#shop-details", "Enter the name clients will see.", 10),
+    ("whatsapp_number", "WhatsApp number", "whatsapp_number", "shop_details", "/printer/shop#shop-details", "Add the WhatsApp or phone number clients can reach you on.", 10),
+    ("location_area", "Location", "location_area", "shop_details", "/printer/shop#shop-details", "Add the town or area your shop serves.", 10),
+    ("machine", "Printing machine", "machines", "pricing_speed", "/printer/shop#prices-speeds", "Keep at least one active printing machine.", 10),
+    ("paper", "Priced paper stock", "paper_rows", "pricing_speed", "/printer/shop#prices-speeds", "Add at least one active paper with a selling price so we can quote jobs.", 15),
+    ("printing_rate", "Printing rate", "printing_rates", "pricing_speed", "/printer/shop#prices-speeds", "Add your per-sheet printing price.", 15),
+    ("standard_turnaround", "Standard turnaround", "standard_turnaround_hours", "pricing_speed", "/printer/shop#prices-speeds", "Set how many working hours a standard job takes.", 10),
+]
+
+GO_LIVE_WEIGHT = 20
+REVIEW_ETA_HOURS = 24
+REVIEW_ETA_LABEL = "Within 24 hours"
+REVIEW_ETA_NOTE = (
+    "Your shop goes live as soon as every item is complete. "
+    "The Printy team reviews new shops within 24 hours."
+)
+
+
 def _dashboard_url(shop: Shop | None, step: str) -> str:
     if not shop:
-        return "/dashboard/shops/create"
+        return "/printer/shop"
     mapping = {
-        "profile": "/dashboard/shop/profile",
-        "materials": "/dashboard/shop/materials",
-        "pricing": "/dashboard/shop/pricing",
-        "finishing": "/dashboard/shop/finishing",
-        "turnaround": "/dashboard/shop/products",
-        "publish": "/dashboard/shop/profile",
-        "complete": "/dashboard/shop",
-        "shop": "/dashboard/shop",
-        "machines": "/dashboard/shop/pricing",
-        "papers": "/dashboard/shop/materials",
-        "products": "/dashboard/shop/products",
+        "profile": "/printer/shop#shop-details",
+        "materials": "/printer/shop#prices-speeds",
+        "pricing": "/printer/shop#prices-speeds",
+        "finishing": "/printer/shop#prices-speeds",
+        "turnaround": "/printer/shop#prices-speeds",
+        "publish": "/printer/shop#review-go-live",
+        "complete": "/printer/shop",
+        "shop": "/printer/shop",
+        "machines": "/printer/shop#prices-speeds",
+        "papers": "/printer/shop#prices-speeds",
+        "products": "/printer/shop#prices-speeds",
     }
-    return mapping.get(step, "/dashboard/shop")
+    return mapping.get(step, "/printer/shop")
 
 
 def _has_real_text(value: str | None, placeholder: str | None = None) -> bool:
@@ -118,7 +162,7 @@ def _build_steps_payload(*, shop: Shop | None, state: dict, next_step: str) -> l
                 "done": False,
                 "accessible": True,
                 "cta_label": "Create shop",
-                "cta_url": "/dashboard/shops/create",
+                "cta_url": "/printer/shop",
                 "blocking_reason": "Create your shop first so Printy can track pricing readiness.",
             },
         ]
@@ -161,6 +205,160 @@ def _build_steps_payload(*, shop: Shop | None, state: dict, next_step: str) -> l
     return steps
 
 
+def _onboarding_item_done(shop: Shop | None, code: str) -> bool:
+    if shop is None:
+        return False
+    if code == "shop_name":
+        return _has_real_text(shop.name)
+    if code == "whatsapp_number":
+        return _has_real_text(shop.public_whatsapp_number) or _has_real_text(
+            shop.phone_number, PROFILE_PLACEHOLDERS["phone_number"]
+        )
+    if code == "location_area":
+        return _has_real_text(shop.service_area) or _has_real_text(shop.city)
+    if code == "machine":
+        return Machine.objects.filter(shop=shop, is_active=True).exists()
+    if code == "paper":
+        return Paper.objects.filter(
+            shop=shop, is_active=True, selling_price__gt=0
+        ).exists()
+    if code == "printing_rate":
+        return PrintingRate.objects.filter(
+            machine__shop=shop, machine__is_active=True, is_active=True
+        ).exists()
+    if code == "standard_turnaround":
+        return bool(getattr(shop, "standard_turnaround_hours", None))
+    return False
+
+
+def onboarding_readiness_for_shop(shop: Shop | None) -> dict:
+    """Computed three-stage onboarding readiness for one shop (row 9).
+
+    Shape (documented in docs/handover-2026-12-28.md):
+      score                0-100, weighted over the required items + go-live
+      current_stage        shop_details | pricing_speed | review_go_live | live
+      stages[]             the three stages with done flags
+      can_submit_for_review  True when every required item is done and the
+                           shop has not been confirmed yet
+      missing_items[]      code, label, field, owner="printer", stage, route, hint
+      review_status        draft | ready_to_submit | live | live_needs_attention
+      review_eta           {hours, label, note}
+
+    Read-only: derived from the live canonical rows on every call, so a
+    checklist item can never stay ticked after its data is removed.
+    """
+    is_confirmed = False
+    if shop is not None:
+        setup = ShopRateCardSetup.objects.filter(shop=shop).only("is_confirmed").first()
+        is_confirmed = bool(setup.is_confirmed) if setup else False
+
+    missing_items: list[dict] = []
+    done_codes: set[str] = set()
+    earned = 0
+    for code, label, field, stage, route, hint, weight in ONBOARDING_ITEM_DEFINITIONS:
+        if _onboarding_item_done(shop, code):
+            done_codes.add(code)
+            earned += weight
+        else:
+            missing_items.append(
+                {
+                    "code": code,
+                    "label": label,
+                    "field": field,
+                    "owner": "printer",
+                    "stage": stage,
+                    "route": route,
+                    "hint": hint,
+                }
+            )
+
+    if is_confirmed:
+        earned += GO_LIVE_WEIGHT
+    score = max(0, min(100, earned))
+
+    missing_stages = {item["stage"] for item in missing_items}
+    can_submit_for_review = bool(not is_confirmed and not missing_items)
+
+    if is_confirmed and not missing_items:
+        review_status, review_status_label, current_stage = "live", "Live", "live"
+    elif is_confirmed:
+        review_status, review_status_label = (
+            "live_needs_attention",
+            "Live — missing details",
+        )
+        current_stage = next(
+            (stage["key"] for stage in ONBOARDING_STAGES if stage["key"] in missing_stages),
+            "shop_details",
+        )
+    elif not missing_items:
+        review_status, review_status_label, current_stage = (
+            "ready_to_submit",
+            "Ready to submit",
+            "review_go_live",
+        )
+    else:
+        review_status, review_status_label = "draft", "In progress"
+        current_stage = next(
+            (stage["key"] for stage in ONBOARDING_STAGES if stage["key"] in missing_stages),
+            "shop_details",
+        )
+
+    stages = []
+    for stage in ONBOARDING_STAGES:
+        key = stage["key"]
+        if key == "review_go_live":
+            stage_done = bool(is_confirmed and not missing_items)
+        else:
+            stage_done = shop is not None and key not in missing_stages
+        stages.append(
+            {
+                "key": key,
+                "index": stage["index"],
+                "label": stage["label"],
+                "summary": stage["summary"],
+                "done": stage_done,
+                "missing_count": sum(1 for item in missing_items if item["stage"] == key),
+            }
+        )
+
+    return {
+        "score": score,
+        "current_stage": current_stage,
+        "stages": stages,
+        "can_submit_for_review": can_submit_for_review,
+        "missing_items": missing_items,
+        "review_status": review_status,
+        "review_status_label": review_status_label,
+        "review_eta": {
+            "hours": REVIEW_ETA_HOURS,
+            "label": REVIEW_ETA_LABEL,
+            "note": REVIEW_ETA_NOTE,
+        },
+    }
+
+
+def onboarding_shop_detail_missing_steps(shop: Shop) -> list[dict]:
+    """Shop-detail missing items in the legacy missing_steps shape.
+
+    Used by the go-live gate so the confirm action and the readiness checklist
+    agree on what is still missing.
+    """
+    readiness = onboarding_readiness_for_shop(shop)
+    return [
+        {
+            "code": item["code"],
+            "title": item["label"],
+            "hint": item["hint"],
+            "field": item["field"],
+            "owner": item["owner"],
+            "stage": item["stage"],
+            "route": item["route"],
+        }
+        for item in readiness["missing_items"]
+        if item["stage"] == "shop_details"
+    ]
+
+
 def _build_status_for_shop(shop: Shop | None) -> dict:
     if not shop:
         recommendations = [
@@ -187,7 +385,7 @@ def _build_status_for_shop(shop: Shop | None) -> dict:
             "rate_card_completeness": 0,
             "setup_percent": 0,
             "next_step": "shop",
-            "next_url": "/dashboard/shops/create",
+            "next_url": "/printer/shop",
             "warnings": [],
             "recommendations": recommendations,
             "blocking_reason": recommendations[0],
@@ -196,6 +394,7 @@ def _build_status_for_shop(shop: Shop | None) -> dict:
             "steps": _build_steps_payload(shop=None, state={}, next_step="shop"),
             "missing_steps": [],
             "setup_status": build_rate_card_setup_status(None),
+            "onboarding_readiness": onboarding_readiness_for_shop(None),
         }
 
     machine_count = Machine.objects.filter(shop=shop, is_active=True).count()
@@ -326,6 +525,7 @@ def _build_status_for_shop(shop: Shop | None) -> dict:
         "steps": steps,
         "missing_steps": rate_card_status["missing_steps"],
         "setup_status": rate_card_status,
+        "onboarding_readiness": onboarding_readiness_for_shop(shop),
     }
 
 
@@ -333,16 +533,16 @@ def _build_status_for_shop(shop: Shop | None) -> dict:
 # and hints are short plain English. Routes point at the real frontend pages
 # that already exist (printer shop setup + printer rate card).
 RATE_CARD_STEP_DEFINITIONS = [
-    ("machine", "Add your first machine", "Tell us which press you print on so we can price jobs.", "/app/printer/shop"),
-    ("paper", "Add priced paper stock", "Add at least one paper with a selling price so we can quote jobs.", "/app/printer/shop"),
-    ("printing_rate", "Set a printing rate", "Set your per-sheet price so jobs can be matched to you.", "/app/printer/rates"),
+    ("machine", "Add your first machine", "Tell us which press you print on so we can price jobs.", "/printer/shop#prices-speeds"),
+    ("paper", "Add priced paper stock", "Add at least one paper with a selling price so we can quote jobs.", "/printer/shop#prices-speeds"),
+    ("printing_rate", "Set a printing rate", "Set your per-sheet price so jobs can be matched to you.", "/printer/shop#prices-speeds"),
     (
         "standard_turnaround",
         "Set your standard turnaround",
         "Set how many business hours a standard job takes; Faster and Fastest are calculated from it.",
-        "/app/printer/rates#shop-profile",
+        "/printer/shop#prices-speeds",
     ),
-    ("confirm", "Confirm and go live", "Confirm your rate card so managers can find and pick your shop.", "/app/printer/rates"),
+    ("confirm", "Confirm and go live", "Confirm your rate card so managers can find and pick your shop.", "/printer/shop#review-go-live"),
 ]
 
 
