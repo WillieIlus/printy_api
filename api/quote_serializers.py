@@ -23,7 +23,7 @@ from quotes.models import (
     QuoteAttachment,
 )
 from quotes.request_brief import build_quote_request_whatsapp_handoff
-from quotes.speed_offer import buyer_speed_from_snapshot
+from quotes.speed_offer import buyer_speed_from_snapshot, buyer_speed_options_from_snapshot
 from quotes.status_normalization import (
     normalize_quote_request_status,
     normalize_quote_response_status,
@@ -1252,6 +1252,8 @@ class QuoteDetailSerializer(serializers.ModelSerializer):
     raw_status = serializers.CharField(source="status", read_only=True)
     status = serializers.SerializerMethodField()
     status_label = serializers.SerializerMethodField()
+    speed = serializers.SerializerMethodField()
+    speed_options = serializers.SerializerMethodField()
 
     class Meta:
         model = Quote
@@ -1274,6 +1276,8 @@ class QuoteDetailSerializer(serializers.ModelSerializer):
             "human_ready_text",
             "turnaround_label",
             "turnaround_text",
+            "speed",
+            "speed_options",
             "revision_number",
             "pricing_locked_at",
             "sent_at",
@@ -1352,6 +1356,18 @@ class QuoteDetailSerializer(serializers.ModelSerializer):
     def get_status_label(self, obj):
         return quote_response_status_label(self.get_status(obj))
 
+    def get_speed(self, obj):
+        """Buyer-safe chosen speed: label/time only, never cost or uplift."""
+        return buyer_speed_from_snapshot(obj.response_snapshot)
+
+    def get_speed_options(self, obj):
+        # Option prices are client prices. A production shop must never see
+        # the manager's margin, so the price-bearing list is buyer/ops only.
+        request = self.context.get("request")
+        if resolve_actor(getattr(request, "user", None)) == SHOP_ACTOR:
+            return []
+        return buyer_speed_options_from_snapshot(obj.response_snapshot)
+
 
 # ---------------------------------------------------------------------------
 # Quote share (public)
@@ -1411,6 +1427,8 @@ class QuoteSharePublicSerializer(serializers.Serializer):
             "estimated_ready_at": instance.estimated_ready_at,
             "human_ready_text": instance.human_ready_text,
             "turnaround_label": instance.turnaround_label,
+            # Buyer-safe selected speed (label/time only); never cost/uplift.
+            "speed": buyer_speed_from_snapshot(instance.response_snapshot),
             "note": instance.note or "",
             "items": QuoteShareItemPublicSerializer(items, many=True).data,
         }

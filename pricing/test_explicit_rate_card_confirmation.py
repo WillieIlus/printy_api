@@ -44,6 +44,7 @@ class ExplicitRateCardConfirmationTests(TestCase):
             is_public=True,
             city="Nairobi",
             service_area="Westlands",
+            phone_number="+254700000124",
             # LAW 17: a priced shop is still incomplete without a standard turnaround.
             standard_turnaround_hours=48 if with_pricing else None,
         )

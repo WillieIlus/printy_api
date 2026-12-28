@@ -40,6 +40,9 @@ class RateCardSetupStatusTests(TestCase):
             slug=slug,
             is_active=True,
             is_public=True,
+            # Row 9: onboarding shop details (WhatsApp + location) are required to go live.
+            phone_number="+254700000123",
+            service_area="Westlands",
             # LAW 17: a complete shop also declares its standard turnaround.
             standard_turnaround_hours=48 if (paper and rate) else None,
         )
@@ -117,7 +120,7 @@ class RateCardSetupStatusTests(TestCase):
             step for step in status["steps"] if step["code"] == "standard_turnaround"
         )
         self.assertFalse(turnaround_step["done"])
-        self.assertTrue(turnaround_step["route"].startswith("/app/printer/rates"))
+        self.assertTrue(turnaround_step["route"].startswith("/printer/shop"))
 
     def test_confirmed_shop_reports_confirmed(self):
         shop = self._shop("b-status-confirmed", paper=True, rate=True)

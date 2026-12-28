@@ -294,7 +294,7 @@ class CustodyTests(AdminOpsBase):
         self.job.save(update_fields=["status", "updated_at"])
         response = self.admin_post(f"/api/admin/custody/{self.job.id}/release/", {})
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["code"], "not_completed")
+        self.assertEqual(response.json()["code"], "job_not_completed")
 
     def test_custody_release_blocks_ineligible_job(self):
         # No usable M-Pesa number blocks custody release: Daraja cannot pay "".

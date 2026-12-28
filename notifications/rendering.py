@@ -78,6 +78,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "view_request.action": "Angalia ombi",
         "review_request.action": "Kagua ombi",
         "reply.action": "Jibu",
+        "event_quote_speed_changed.title": "Chaguo za kasi zimebadilika",
     },
 }
 
@@ -754,6 +755,12 @@ _EVENT_COPY: dict[str, dict[str, tuple[str, str]]] = {
         "manager": ("Request cancelled", "The quote request was cancelled."),
         "buyer": ("Request cancelled", "Your quote request was cancelled."),
     },
+    "quote_speed_changed": {
+        "buyer": (
+            "Speed options changed",
+            "Your print manager changed the turnaround options for this quote. Review the new timeline and price before you pay.",
+        ),
+    },
 }
 
 _ACTION_COPY_LABELS = {
@@ -807,6 +814,30 @@ def _render_fanout_event(ctx: RenderContext) -> dict[str, Any] | None:
         body = f"{body} Reason: {ctx.param('reason')}"
     if event_key == "artwork_changes_requested" and ctx.param("reason"):
         body = f"{body} Note: {ctx.param('reason')}"
+    if event_key == "quote_speed_changed" and role in {"buyer", "manager", "admin"}:
+        # Only the buyer-safe timeline values (label + hours) are rendered;
+        # shop identity, contact details and margins never enter the copy.
+        details: list[str] = []
+        standard_hours = ctx.param("standard_turnaround_hours")
+        if standard_hours:
+            details.append(f"Standard turnaround is now {standard_hours} working hours.")
+        tiers = ctx.param("tiers")
+        if isinstance(tiers, list):
+            enabled = [
+                tier
+                for tier in tiers
+                if isinstance(tier, dict) and tier.get("enabled") and tier.get("hours")
+            ]
+            if enabled:
+                labels = ", ".join(
+                    f"{tier.get('label') or tier.get('key')} ({tier.get('hours')} working hours)"
+                    for tier in enabled
+                )
+                details.append(f"Faster options available: {labels}.")
+            else:
+                details.append("No faster options are offered on this quote right now.")
+        if details:
+            body = f"{body} {' '.join(details)}"
     action_key = str(getattr(ctx.notification, "action_key", "") or "").strip()
     action_label = _ACTION_COPY_LABELS.get(action_key) if action_key else None
     return {

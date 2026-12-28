@@ -13,11 +13,34 @@ from jobs.audit_services import EVENT_PAYOUT_RELEASED, record_job_status_event
 from jobs.choices import ManagedJobPaymentStatus, ManagedJobStatus
 from jobs.models import ManagedJob, ManagedJobPayout
 from jobs.payout_rollup import all_expected_payouts_released
-from jobs.payout_state import SOURCE_MANUAL, assert_manual_release_allowed, transition
+from jobs.payout_state import (
+    MANUAL_RELEASE_BLOCKED_CODES,
+    PayoutTransitionError,
+    SOURCE_MANUAL,
+    assert_manual_release_allowed,
+    transition,
+)
 from payments.models import Payment
 
 
-RELEASE_ALLOWED_JOB_STATUSES = {ManagedJobStatus.READY, ManagedJobStatus.COMPLETED}
+class PayoutReleaseError(ValidationError):
+    """Refusal to release escrow payouts, with a stable machine-readable code.
+
+    Subclasses Django's ``ValidationError`` so existing callers and Django
+    admin code that catch ``ValidationError`` keep working. API views return
+    ``{"detail": ..., "code": exc.code}``.
+    """
+
+    def __init__(self, message, *, code: str = "release_blocked"):
+        super().__init__(message)
+        self.code = code
+
+
+# Escrow is released only after the job is COMPLETED (buyer handover
+# confirmation, GPS/no-code confirmation where offered, or an admin dispute
+# decision that leaves the job completed). READY/DELIVERED/IN_PRODUCTION jobs
+# are never paid out; those return the structured code ``job_not_completed``.
+RELEASE_ALLOWED_JOB_STATUSES = {ManagedJobStatus.COMPLETED}
 PAYMENT_CONFIRMED_STATUSES = {
     ManagedJobPaymentStatus.CONFIRMED,
     ManagedJobPaymentStatus.RELEASE_READY,
@@ -87,7 +110,11 @@ def _release_payout(*, managed_job: ManagedJob, released_by, role: str, recipien
         )
     if payout.status == ManagedJobPayout.STATUS_RELEASED:
         return payout, False
-    assert_manual_release_allowed(payout)
+    blocked_code = MANUAL_RELEASE_BLOCKED_CODES.get(payout.status, "release_blocked")
+    try:
+        assert_manual_release_allowed(payout)
+    except PayoutTransitionError as exc:
+        raise PayoutReleaseError("; ".join(exc.messages), code=blocked_code) from exc
     previous_status = payout.status
     payout.assignment = assignment or payout.assignment
     payout.recipient = recipient or payout.recipient
@@ -109,15 +136,18 @@ def _release_payout(*, managed_job: ManagedJob, released_by, role: str, recipien
         metadata["retried_at"] = released_at.isoformat()
         metadata["retried_by"] = getattr(released_by, "id", None)
         payout.metadata = metadata
-    transition(
-        payout,
-        ManagedJobPayout.STATUS_RELEASED,
-        source=SOURCE_MANUAL,
-        actor=released_by,
-        reason="manual release",
-        amount=str(amount),
-        previous=previous_status if not created else None,
-    )
+    try:
+        transition(
+            payout,
+            ManagedJobPayout.STATUS_RELEASED,
+            source=SOURCE_MANUAL,
+            actor=released_by,
+            reason="manual release",
+            amount=str(amount),
+            previous=previous_status if not created else None,
+        )
+    except PayoutTransitionError as exc:
+        raise PayoutReleaseError("; ".join(exc.messages), code=blocked_code) from exc
     payout.save()
     return payout, True
 
@@ -173,11 +203,19 @@ def release_managed_job_payouts(*, managed_job: ManagedJob, released_by) -> dict
         .get(pk=managed_job.pk)
     )
     if managed_job.payout_hold:
-        raise ValidationError("Payout is on hold for this job.")
+        raise PayoutReleaseError("Payout is on hold for this job.", code="payout_hold")
     if str(managed_job.status) not in RELEASE_ALLOWED_JOB_STATUSES:
-        raise ValidationError("Payout can only be released after the job is ready or completed.")
+        raise PayoutReleaseError(
+            "Payout can only be released after the job is completed. "
+            "The buyer must confirm handover (or an admin must resolve a dispute "
+            "with the job completed) before escrow is released.",
+            code="job_not_completed",
+        )
     if not _has_confirmed_payment(managed_job):
-        raise ValidationError("Client payment must be confirmed before payout release.")
+        raise PayoutReleaseError(
+            "Client payment must be confirmed before payout release.",
+            code="payment_not_confirmed",
+        )
 
     active_assignment = (
         managed_job.assignments.select_related("assigned_shop", "assigned_shop__owner")
@@ -195,11 +233,12 @@ def release_managed_job_payouts(*, managed_job: ManagedJob, released_by) -> dict
         # the job never received the value, or it has no manager recipient at
         # all. Releasing only the shop would silently swallow the manager's
         # share, so refuse the whole release and surface the discrepancy.
-        raise ValidationError(
+        raise PayoutReleaseError(
             "Manager payout is owed but this job cannot pay it"
             + (" (no broker on the job)." if not managed_job.broker_id else " (the job carries no broker_payout).")
             + f" Authoritative split promises {promised_manager_amount}. "
-            "Re-derive the job from its QuoteFinancialSplit before releasing."
+            "Re-derive the job from its QuoteFinancialSplit before releasing.",
+            code="payout_split_mismatch",
         )
     if manager_amount > 0 and managed_job.broker_id:
         payout, changed = _release_payout(
@@ -219,16 +258,18 @@ def release_managed_job_payouts(*, managed_job: ManagedJob, released_by) -> dict
     split = _promised_split(managed_job)
     promised_shop_amount = _money(split.get("shop_payout") if split else 0)
     if shop_amount > 0 and shop_owner is None:
-        raise ValidationError(
+        raise PayoutReleaseError(
             "Shop payout is owed but this job has no active shop owner "
-            "(the active assignment is missing or its shop has no owner)."
+            "(the active assignment is missing or its shop has no owner).",
+            code="payout_split_mismatch",
         )
     if promised_shop_amount > 0 and (active_assignment is None or shop_amount <= 0 or shop_owner is None):
-        raise ValidationError(
+        raise PayoutReleaseError(
             "Shop payout is owed but this job cannot pay it"
             + (" (no active assignment)." if active_assignment is None else " (the assignment carries no shop_payout).")
             + f" Authoritative split promises {promised_shop_amount}. "
-            "Re-derive the job from its QuoteFinancialSplit before releasing."
+            "Re-derive the job from its QuoteFinancialSplit before releasing.",
+            code="payout_split_mismatch",
         )
     if shop_amount > 0 and shop_owner is not None:
         payout, changed = _release_payout(
@@ -245,7 +286,7 @@ def release_managed_job_payouts(*, managed_job: ManagedJob, released_by) -> dict
         changed_any = changed_any or changed
 
     if not released:
-        raise ValidationError("No payout records could be released for this job.")
+        raise PayoutReleaseError("No payout records could be released for this job.", code="no_payouts")
 
     # Reconciliation: the money that leaves Printy (payouts) plus the money
     # Printy keeps (printy_fee) must equal what the client paid. Printy's fee

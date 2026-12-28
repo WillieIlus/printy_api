@@ -364,7 +364,10 @@ class AdminCustodyReleaseView(APIView):
         )
         if str(job.status) != ManagedJobStatus.COMPLETED:
             return Response(
-                {"detail": "Custody can only be released for a completed job.", "code": "not_completed"},
+                {
+                    "detail": "Escrow can only be released after the job is completed.",
+                    "code": "job_not_completed",
+                },
                 status=status.HTTP_400_BAD_REQUEST,
             )
         if job.payout_hold:
@@ -391,7 +394,10 @@ class AdminCustodyReleaseView(APIView):
                 detail = "; ".join(exc.messages)
             else:
                 detail = str(exc)
-            return Response({"detail": detail}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"detail": detail, "code": getattr(exc, "code", "release_blocked")},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         record_admin_audit(
             user=request.user,
             obj=job,
@@ -552,11 +558,15 @@ class AdminDisputeResolveView(APIView):
                 try:
                     result = release_managed_job_payouts(managed_job=job, released_by=request.user)
                 except ValidationError as exc:
-                    # e.g. a payout is in flight or awaiting review; undo the
-                    # resolution so nothing is half-applied.
+                    # e.g. a payout is in flight or awaiting review, or the job
+                    # was never delivered/completed so escrow cannot be released.
+                    # Undo the resolution so nothing is half-applied.
                     transaction.set_rollback(True)
                     return Response(
-                        {"detail": "; ".join(exc.messages), "code": "release_blocked"},
+                        {
+                            "detail": "; ".join(exc.messages),
+                            "code": getattr(exc, "code", "release_blocked"),
+                        },
                         status=status.HTTP_400_BAD_REQUEST,
                     )
                 released = [

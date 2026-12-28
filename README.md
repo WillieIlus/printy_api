@@ -103,10 +103,18 @@ receives the full uplift; manager margin and Printy fee are then computed on the
    case/space/dash-insensitively, are never returned by the API, and lock after 5 wrong tries
    (Printy support then resolves it through dispute resolution). Nothing else completes a job:
    the shop's assignment "mark-completed" no longer does, and the Django admin cannot edit status.
-10. **Settlement.** Payment status advances to `release_ready`, then
-    `release_managed_job_payouts()` creates the manager and shop payout rows **from the frozen split**.
-    Settlement states: `pending → held → release_ready → released`, with `refunded` / `cancelled`
-    branches. Failed releases are recorded via `record_payout_failure()` rather than swallowed.
+10. **Settlement (escrow release).** Escrow is released **only after the job is `completed`** —
+    buyer handover confirmation (or, where offered, the no-code confirmation), or an admin dispute
+    resolution that leaves the job completed. `ready` and `delivered` jobs are never paid out.
+    `release_managed_job_payouts()` creates the manager and shop payout rows **from the frozen split**
+    and marks them released (manual transfer) or hands them to the B2C runner when
+    `AUTO_PAYOUTS_ENABLED` is on. Refusals raise `PayoutReleaseError` (a `ValidationError` subclass)
+    with a stable `code`: `job_not_completed`, `payout_hold`, `payment_not_confirmed`,
+    `payout_processing`, `payout_needs_review`, `payout_cancelled`, `payout_split_mismatch`,
+    `no_payouts`, or `release_blocked`. The admin/dispute JSON endpoints return
+    `400 {"detail": "...", "code": "..."}`. Settlement states: `pending → held → release_ready`
+    → `released`, with `refunded` / `cancelled` branches. Failed releases are recorded via
+    `record_payout_failure()` rather than swallowed.
 
 ---
 
@@ -348,14 +356,48 @@ python manage.py seed_demo_accounts       # accounts: demo users per role
 python manage.py seed_workflow            # workflow app state-machine demo data
 ```
 
+### Demo accounts and password policy
+
+`seed_demo_accounts` creates four verified local demo accounts:
+
+| Role | Email |
+| --- | --- |
+| Client | `ava@studionorth.co.ke` |
+| Print manager | `dale@printy.ke` |
+| Printer | `jon@northpress.co.ke` |
+| Printy ops (`super_admin`) | `admin@printy.ke` |
+
+All four share the demo password **`Printy-Demo-2026`** (override at creation time with
+`--password=...`). Existing accounts keep their current password; the command only sets the password
+on rows it creates. Because these are well-known credentials, including a super-admin login, the
+command **refuses to run when `DEBUG=False`** unless `--allow-production` is passed explicitly for a
+staging/demo environment (never for production).
+
+The demo password is chosen to satisfy the same policy the public API enforces. The single source of
+truth is `AUTH_PASSWORD_VALIDATORS` in `config/settings.py`:
+
+- at least **8 characters**;
+- **not entirely numeric**;
+- **not a common password** (Django's 20,000-password list);
+- **not too similar** to the account's username, name, or email address.
+
+Every path that lets a user choose a password runs those validators through
+`accounts/services/password_policy.py`: sign-up (`POST /api/auth/register/`), client-invite claim
+(`POST /api/auth/client-invites/claim/`), password reset (`/api/auth/password-reset/`), password
+change (`/api/auth/password-change/`) and `seed_demo_accounts`. Registration errors are returned as
+`400 {"field_errors": {"password": ["..."]}}`; the demo password `Printy-Demo-2026` passes for all
+four demo accounts, while the old `printy123` would now be rejected as too similar to
+`dale@printy.ke` and `admin@printy.ke`.
+
 Seeds never confirm a rate card: confirmation is the owner's explicit "Confirm and go live" action
 (D1). `seed_paper_catalog` writes a rate-card setup row with `is_confirmed=False`, which hides that
 shop from manager find-printer results until the owner confirms it. A shop with **no** rate-card setup
 row (for example after `seed_shop_pricing --shop <slug>`) stays visible and usable, because it never
 opened the rate-card screen.
 
-To get a visible, confirmed shop locally, seed pricing and then confirm it (the
-`/app/printer/rates` "Confirm and go live" button does the same):
+To get a visible, confirmed shop locally, seed pricing and then complete the three-stage printer
+onboarding in the app (Shop details → Prices & speeds → Review & go live at `/printer/shop`), or do
+the same through the API:
 
 ```bash
 python manage.py seed_shop_pricing --shop <slug>

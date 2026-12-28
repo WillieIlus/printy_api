@@ -27,6 +27,7 @@ NON_DEDUPED_TYPES = {
     Notification.SHOP_QUESTION_ASKED,
     Notification.BUYER_CLARIFICATION_SENT,
     Notification.JOB_STATUS_UPDATED,
+    Notification.QUOTE_SPEED_CHANGED,
 }
 
 ACTION_REQUIRED_TYPES = {

@@ -591,7 +591,13 @@ class ManagedJobPayoutReleaseView(APIView):
         try:
             result = release_managed_job_payouts(managed_job=managed_job, released_by=request.user)
         except ValidationError as exc:
-            return Response({"detail": _validation_detail(exc)}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {
+                    "detail": _validation_detail(exc),
+                    "code": getattr(exc, "code", "release_blocked"),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         payouts = [
             {
                 "id": payout.id,

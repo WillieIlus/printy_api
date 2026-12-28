@@ -1152,7 +1152,7 @@ class PublicQuoteTokenView(APIView):
         from accounts.services.roles import is_broker
         from jobs.job_codes import job_code as _job_code
         from quotes.choices import QuoteOfferStatus
-        from quotes.speed_offer import buyer_speed_from_snapshot
+        from quotes.speed_offer import buyer_speed_from_snapshot, buyer_speed_options_from_snapshot
         from quotes.traffic_source import apply_traffic_source, traffic_source_from_request
 
         generic_invalid = {"state": "invalid", "detail": "This link is not valid."}
@@ -1306,6 +1306,9 @@ class PublicQuoteTokenView(APIView):
             "price": {"amount": str(total) if total is not None else None, "currency": "KES"},
             "ready_at": ready_at.isoformat() if hasattr(ready_at, "isoformat") else (ready_at or None),
             "ready_label": ready_label or "",
+            # Buyer-safe speed timeline: label/time only, never cost or uplift.
+            "speed": speed or None,
+            "speed_options": buyer_speed_options_from_snapshot(quote.response_snapshot) if quote.response_snapshot else [],
             "expires_at": expires_at.isoformat() if expires_at else None,
             "job_code": _job_code(job) if job is not None else "",
             "payment_id": payment_id,
@@ -1324,6 +1327,8 @@ class PublicQuoteTokenView(APIView):
             payload["price"] = {"amount": None, "currency": "KES"}
             payload["ready_at"] = None
             payload["ready_label"] = ""
+            payload["speed"] = None
+            payload["speed_options"] = []
             payload["job_code"] = ""
         if state == "updated" and newest is not None and newest.pk != quote.pk:
             newest_link = newest.share_links.order_by("-id").first()

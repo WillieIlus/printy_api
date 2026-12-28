@@ -1833,7 +1833,27 @@ def build_shop_rate_card_setup(shop, *, activate_defaults: bool = False) -> dict
         "master_settings": master,
         "version": _rate_card_version(stored_setup),
         "pricing_settings": _pricing_settings_payload(pricing_settings),
+        "onboarding_readiness": _onboarding_readiness(shop),
     }
+
+
+def _onboarding_readiness(shop) -> dict[str, Any]:
+    """Row 9: computed three-stage onboarding readiness (never raises)."""
+    try:
+        from setup.services import onboarding_readiness_for_shop
+
+        return onboarding_readiness_for_shop(shop)
+    except (OperationalError, ProgrammingError):  # pragma: no cover - pre-migration
+        return {
+            "score": 0,
+            "current_stage": "shop_details",
+            "stages": [],
+            "can_submit_for_review": False,
+            "missing_items": [],
+            "review_status": "draft",
+            "review_status_label": "In progress",
+            "review_eta": {"hours": 24, "label": "Within 24 hours", "note": ""},
+        }
 
 
 def save_shop_rate_card_setup(
@@ -1911,6 +1931,7 @@ def save_shop_rate_card_setup(
 
         _persist_paper_rows(shop, normalized_papers)
         _persist_finishing_rows(shop, normalized_finishings, master=master)
+        from setup.services import onboarding_shop_detail_missing_steps
         from shops.services import (
             rate_card_missing_steps,
             refresh_shop_pricing_ready,
@@ -1919,12 +1940,14 @@ def save_shop_rate_card_setup(
 
         # Phase 3A / D1: confirmation is the visibility gate, but it is only
         # granted by the owner's explicit confirm action AND only once the live
-        # pricing is usable. A plain draft save never confirms (and never
-        # downgrades an already-confirmed setup).
+        # pricing is usable. Row 9: the same 3-stage onboarding checklist gates
+        # go-live, so shop details (name, WhatsApp, location) are required too.
+        # A plain draft save never confirms (and never downgrades an already-
+        # confirmed setup).
         is_confirmed = bool(stored_setup.is_confirmed) if stored_setup else False
         if confirm:
-            if not shop_rate_card_is_usable(shop):
-                missing = rate_card_missing_steps(shop)
+            missing = list(rate_card_missing_steps(shop)) + onboarding_shop_detail_missing_steps(shop)
+            if not shop_rate_card_is_usable(shop) or missing:
                 # Name the missing fields in the message itself, not just in
                 # the structured list: owners see the detail text first.
                 field_labels = {
@@ -1932,13 +1955,16 @@ def save_shop_rate_card_setup(
                     "paper": "paper stock with a selling price",
                     "printing_rate": "a printing rate (your per-sheet price)",
                     "standard_turnaround": "standard turnaround hours",
+                    "shop_name": "a shop name",
+                    "whatsapp_number": "a WhatsApp or phone number",
+                    "location_area": "your location",
                 }
                 named = [
                     field_labels.get(step.get("code", ""), (step.get("title") or "").strip())
                     for step in missing
                 ]
                 named = [label for label in named if label]
-                detail = "Add the missing pricing details before you can go live."
+                detail = "Add the missing details before you can go live."
                 if named:
                     detail += f" Still needed: {', '.join(named)}."
                 raise RateCardNotUsable(
@@ -1964,6 +1990,7 @@ def save_shop_rate_card_setup(
                 "rate_card_version": payload["version"],
             },
         )
+    payload["onboarding_readiness"] = _onboarding_readiness(shop)
     return payload
 
 
@@ -1983,6 +2010,7 @@ def complete_shop_rate_card_setup(shop) -> dict[str, Any]:
         "summary": payload["summary"],
         "shop_details": payload["shop_details"],
         "version": payload.get("version", "0"),
+        "onboarding_readiness": payload.get("onboarding_readiness"),
     }
 
 

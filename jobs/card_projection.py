@@ -40,6 +40,7 @@ from jobs.messaging import (
     visible_messages,
 )
 from jobs.problems import open_problem
+from jobs.speed_projection import job_quality_check_payload, job_speed_payload
 from jobs.stage_mapping import canonical_stage_for_job, STAGE_LABELS
 from jobs.timing import timing_fields
 from jobs.workflow_projection import build_workflow
@@ -653,6 +654,7 @@ def build_job_card(job, *, viewer_role: str, user) -> dict[str, Any]:
     except Exception:
         ticket = None
 
+    problem_payload = open_problem(job, viewer_role=viewer_role)
     item: dict[str, Any] = {
         "id": job.id,
         "code": job_code(job),
@@ -674,7 +676,13 @@ def build_job_card(job, *, viewer_role: str, user) -> dict[str, Any]:
         "secondary_actions": SECONDARY_ACTIONS[viewer_role],
         "intake_path": _intake_path(job),
         "delivery": _delivery_payload(job),
-        "problem": open_problem(job, viewer_role=viewer_role),
+        "problem": problem_payload,
+        # Server-computed manager quality gate (state, waiting_on, blockers).
+        "qc": job_quality_check_payload(
+            job, viewer_role=viewer_role, problem=problem_payload
+        ),
+        # Frozen speed choice carried from quote -> job (label/time only).
+        "speed": job_speed_payload(job),
         "ticket": ticket,
         "attention": attention,
     }
