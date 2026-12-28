@@ -1441,8 +1441,12 @@ class GuestQuoteByPhoneView(APIView):
         request_details_snapshot["customer_name"] = validated.get("name") or ""
         request_details_snapshot["customer_email"] = validated.get("email") or ""
         request_details_snapshot["customer_phone"] = phone
-        if validated.get("referral_code"):
-            request_details_snapshot["referral_code"] = validated["referral_code"]
+        referral_code = (validated.get("referral_code") or "").strip().upper()
+        if referral_code:
+            # Kept on the draft as well, so referral_stats can count the requests this link brought in.
+            request_details_snapshot["referral_code"] = referral_code
+            draft.request_details_snapshot = {**(draft.request_details_snapshot or {}), "referral_code": referral_code}
+            draft.save(update_fields=["request_details_snapshot", "updated_at"])
 
         try:
             quote_requests = send_calculator_draft_to_shops(

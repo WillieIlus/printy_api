@@ -994,6 +994,7 @@ class ShopSerializer(serializers.ModelSerializer):
     """CRUD for seller's own shop. Owner set by view on create."""
 
     schedule_summary = serializers.SerializerMethodField()
+    onboarding_readiness = serializers.SerializerMethodField()
 
     class Meta:
         model = Shop
@@ -1030,6 +1031,7 @@ class ShopSerializer(serializers.ModelSerializer):
             "same_day_cutoff_time",
             "is_public",
             "schedule_summary",
+            "onboarding_readiness",
         ]
         read_only_fields = ["slug", "owner"]
         extra_kwargs = {
@@ -1108,6 +1110,11 @@ class ShopSerializer(serializers.ModelSerializer):
 
     def get_schedule_summary(self, obj):
         return schedule_summary(obj)
+
+    def get_onboarding_readiness(self, obj):
+        from setup.services import onboarding_readiness_for_shop
+
+        return onboarding_readiness_for_shop(obj)
 
 
 class MachineSerializer(serializers.ModelSerializer):

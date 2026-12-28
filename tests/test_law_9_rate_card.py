@@ -157,6 +157,7 @@ class Law9EngineConsistencyTests(TestCase):
         self.shop = Shop.objects.create(
             owner=self.owner, name="Law9 Press", slug="law9-press",
             is_active=True, is_public=True, city="Nairobi", service_area="Westlands",
+            phone_number="+254700000126",
             # LAW 17: confirmation requires a declared standard turnaround.
             standard_turnaround_hours=48,
         )
@@ -394,6 +395,7 @@ class Law9ConfirmationGateTests(TestCase):
         self.shop = Shop.objects.create(
             owner=self.owner, name="Law95 Press", slug="law95-press",
             is_active=True, is_public=True, city="Nairobi", service_area="Westlands",
+            phone_number="+254700000127",
             # LAW 17: confirmation requires a declared standard turnaround.
             standard_turnaround_hours=48,
         )

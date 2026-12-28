@@ -45,11 +45,14 @@ class ManualPayoutReleaseTestCase(TestCase):
             client=self.client_user,
             broker=self.manager,
             assigned_shop=self.shop,
-            status=ManagedJobStatus.READY,
+            status=ManagedJobStatus.COMPLETED,
             payment_status=ManagedJobPaymentStatus.CONFIRMED,
             client_total=Decimal("1500.00"),
             broker_payout=Decimal("300.00"),
             ready_at=timezone.now(),
+            delivered_at=timezone.now(),
+            completed_at=timezone.now(),
+            completion_method=ManagedJob.COMPLETION_BUYER_HANDOVER,
         )
         self.assignment = JobAssignment.objects.create(
             managed_job=self.managed_job,
@@ -74,17 +77,54 @@ class ManualPayoutReleaseTestCase(TestCase):
         self.client.force_authenticate(user=user or self.admin_user)
         return self.client.post(reverse("managed-job-payout-release", kwargs={"pk": self.managed_job.id}), {})
 
-    def test_cannot_release_before_ready_or_completion(self):
-        self.managed_job.status = ManagedJobStatus.IN_PRODUCTION
-        self.managed_job.ready_at = None
-        self.managed_job.save(update_fields=["status", "ready_at", "updated_at"])
+    def test_cannot_release_until_job_is_completed(self):
+        # READY, DELIVERED and IN_PRODUCTION are all refused: escrow releases
+        # only after the buyer (or an admin dispute decision) completes the job.
+        for status in (
+            ManagedJobStatus.IN_PRODUCTION,
+            ManagedJobStatus.READY,
+            ManagedJobStatus.DELIVERED,
+        ):
+            with self.subTest(status=status):
+                self.managed_job.status = status
+                self.managed_job.completed_at = None
+                self.managed_job.save(update_fields=["status", "completed_at", "updated_at"])
+
+                response = self._release()
+
+                self.assertEqual(response.status_code, 400)
+                payload = response.json()
+                self.assertEqual(payload["code"], "job_not_completed")
+                self.assertIn("completed", payload["detail"])
+                self.assertNotIn("ready or completed", payload["detail"])
+                self.assertEqual(ManagedJobPayout.objects.count(), 0)
+                self.assertEqual(JobStatusEvent.objects.filter(event_type=EVENT_PAYOUT_RELEASED).count(), 0)
+
+    def test_payout_hold_returns_structured_code(self):
+        self.managed_job.payout_hold = True
+        self.managed_job.save(update_fields=["payout_hold", "updated_at"])
 
         response = self._release()
 
         self.assertEqual(response.status_code, 400)
-        self.assertIn("ready or completed", response.json()["detail"])
+        payload = response.json()
+        self.assertEqual(payload["code"], "payout_hold")
+        self.assertIn("hold", payload["detail"])
         self.assertEqual(ManagedJobPayout.objects.count(), 0)
-        self.assertEqual(JobStatusEvent.objects.filter(event_type=EVENT_PAYOUT_RELEASED).count(), 0)
+
+    def test_unconfirmed_payment_returns_structured_code(self):
+        self.managed_job.payment_status = ManagedJobPaymentStatus.PENDING
+        self.managed_job.save(update_fields=["payment_status", "updated_at"])
+        self.payment.status = Payment.STATUS_PENDING
+        self.payment.save(update_fields=["status"])
+
+        response = self._release()
+
+        self.assertEqual(response.status_code, 400)
+        payload = response.json()
+        self.assertEqual(payload["code"], "payment_not_confirmed")
+        self.assertIn("payment", payload["detail"].lower())
+        self.assertEqual(ManagedJobPayout.objects.count(), 0)
 
     def test_authorized_admin_releases_payouts_and_audit_once(self):
         response = self._release()

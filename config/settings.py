@@ -1347,10 +1347,18 @@ def check_shared_cache(app_configs=None, **kwargs):
 # =============================================================================
 
 AUTH_PASSWORD_VALIDATORS = [
-    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+    {
+        "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator",
+        # Include the account's display name as well as Django's defaults.
+        "OPTIONS": {
+            "user_attributes": ["username", "first_name", "last_name", "name", "email"],
+        },
+    },
     # Explicit 8 (the Django default) so the policy is visible in one place.
-    # Registration enforces the same minimum; the demo seed password
-    # ("printy123") satisfies it.
+    # Every password-setting path (sign-up, client-invite claim, reset, change,
+    # and the demo seed) enforces this validator list; see
+    # accounts/services/password_policy.py. The demo seed password
+    # ("Printy-Demo-2026") satisfies it for all seeded accounts.
     {
         "NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
         "OPTIONS": {"min_length": 8},

@@ -21,6 +21,7 @@ from jobs.file_services import managed_job_artwork_state
 from jobs.finishing import finishing_labels
 from jobs.job_codes import job_code
 from jobs.models import ManagedJob
+from jobs.speed_projection import job_speed_payload
 from jobs.timing_config import STAGES_BY_KEY
 from services.pricing.spec_title import build_job_title
 
@@ -73,7 +74,7 @@ def tracked_jobs_queryset(*, user):
             payment_status__in=PAID_PAYMENT_STATUSES,
         )
         .exclude(status=ManagedJobStatus.CANCELLED)
-        .select_related("source_quote_request")
+        .select_related("source_quote_request", "source_quote")
         .prefetch_related(
             "assignments",
             "job_events",
@@ -221,6 +222,8 @@ def build_tracked_job(job: ManagedJob, *, now: datetime | None = None) -> dict[s
         "next_step": next_step,
         "attention": build_attention(job, "buyer", next_step),
         "short_title": build_job_title(job, long_form=False),
+        # Chosen speed carried from the accepted quote (label/time only).
+        "speed": job_speed_payload(job),
         "ticket": ticket,
         "_due_sort": due_at or datetime.max.replace(tzinfo=dt_timezone.utc),
         "_delivered_sort": _iso(milestones["delivered_at"]),

@@ -168,17 +168,16 @@ class GuestQuoteByPhoneTests(TestCase):
             intent="save_draft",
         )
 
-    def _submit(self, *, phone=PHONE, code=None, session_key="growth-guest-1", name="Guest Buyer"):
-        return self.api.post(
-            "/api/quote-requests/guest-by-phone/",
-            {
-                "session_key": session_key,
-                "phone": phone,
-                "phone_code": code or _request_signup_code(self.api, phone),
-                "name": name,
-            },
-            format="json",
-        )
+    def _submit(self, *, phone=PHONE, code=None, session_key="growth-guest-1", name="Guest Buyer", referral_code=""):
+        payload = {
+            "session_key": session_key,
+            "phone": phone,
+            "phone_code": code or _request_signup_code(self.api, phone),
+            "name": name,
+        }
+        if referral_code:
+            payload["referral_code"] = referral_code
+        return self.api.post("/api/quote-requests/guest-by-phone/", payload, format="json")
 
     def test_guest_submits_quote_by_phone(self):
         response = self._submit()
@@ -237,6 +236,28 @@ class GuestQuoteByPhoneTests(TestCase):
         response = self._submit()
         self.assertEqual(response.status_code, 409, response.content)
         self.assertEqual(QuoteRequest.objects.count(), 0)
+
+    def test_request_through_a_friends_link_is_counted_for_them(self):
+        from accounts.services.referrals import referral_stats
+
+        referrer = _make_user("guest-referrer@test.com", name="Guest Referrer")
+        code = ensure_referral_code(referrer)
+        response = self._submit(referral_code=code.lower())
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(referral_stats(referrer)["requests"], 1)
+        self.api.force_authenticate(user=referrer)
+        me = self.api.get("/api/auth/me/")
+        self.api.force_authenticate(user=None)
+        self.assertEqual(me.json()["referral_requests"], 1)
+
+    def test_unknown_referral_code_credits_nobody_and_does_not_block_the_request(self):
+        from accounts.services.referrals import referral_stats
+
+        referrer = _make_user("guest-referrer-2@test.com", name="Other Referrer")
+        ensure_referral_code(referrer)
+        response = self._submit(referral_code="ZZZZZZ")
+        self.assertEqual(response.status_code, 201, response.content)
+        self.assertEqual(referral_stats(referrer)["requests"], 0)
 
 
 class SpeedChangeNotifyTests(TestCase):
