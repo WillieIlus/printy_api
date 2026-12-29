@@ -1043,6 +1043,8 @@ class BaseRoleDetailView(BaseDashboardHomeView):
             "print_sides": _pick(overrides.get("print_sides"), nested.get("print_sides"), calculator_inputs.get("print_sides")),
             "color_mode": _pick(overrides.get("color_mode"), nested.get("color_mode"), calculator_inputs.get("color_mode")),
             "lamination": _pick(overrides.get("lamination"), nested.get("lamination"), calculator_inputs.get("lamination")),
+            "corner_rounding": _pick(overrides.get("corner_rounding"), nested.get("corner_rounding"), calculator_inputs.get("corner_rounding")),
+            "finishings": _pick(overrides.get("finishings"), nested.get("finishings"), calculator_inputs.get("finishings")),
             "urgency_type": _pick(overrides.get("urgency_type"), nested.get("urgency_type"), calculator_inputs.get("urgency_type")),
             "requested_paper_category": _pick(overrides.get("requested_paper_category"), nested.get("requested_paper_category"), calculator_inputs.get("requested_paper_category")),
             "requested_gsm": _pick(overrides.get("requested_gsm"), nested.get("requested_gsm"), calculator_inputs.get("requested_gsm")),

@@ -238,6 +238,16 @@ def _imply_paper_defaults(payload: dict[str, Any]) -> dict[str, Any]:
     return implied
 
 
+def _is_truthy_flag(value: Any) -> bool:
+    """Bool-ish flag reader for specs that travel as booleans in one payload
+    shape and as "true"/"1" strings in another (stored request snapshots)."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    return str(value or "").strip().lower() in {"1", "true", "yes", "on", "t", "y"}
+
+
 def _explicit_finishing_requirements(payload: dict[str, Any]) -> list[str]:
     """Finishings the caller has explicitly asked for (lamination plus any
     finishing rows in the request). These must be available or the shop is
@@ -246,6 +256,13 @@ def _explicit_finishing_requirements(payload: dict[str, Any]) -> list[str]:
     lamination = normalize_finishing_slug(payload.get("lamination") or payload.get("cover_lamination"))
     if lamination and not is_empty_finishing(lamination):
         keys.append(lamination)
+    # Round corners travel as a boolean flag (``corner_rounding``) on the
+    # manager workspace, not as a finishing row. Map a truthy flag to the
+    # canonical requirement so it goes through the same capability gate and
+    # ``round_corner_piece`` family resolution as an explicit
+    # ``finishings: [{slug: "corner-rounding"}]`` entry (deduped below).
+    if _is_truthy_flag(payload.get("corner_rounding")) and "corner-rounding" not in keys:
+        keys.append("corner-rounding")
     # Brochures/booklets carry their structural finishing in ``binding_type``
     # (saddle stitch, perfect bind, wire-o). Without it the binding was silently
     # dropped and the shop priced a brochure as if it needed no binding at all.
