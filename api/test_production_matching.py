@@ -563,6 +563,187 @@ class ProductionMatchingPhaseD1TestCase(TestCase):
             self.assertIn(key, breakdown)
         self.assertEqual(breakdown["broker_payout"], breakdown["manager_payout"])
 
+    # --- Round corners in the unified manager pricing workspace ----------
+    # Frontend PR #19 (printy_remake) sends ``corner_rounding`` (bool) and/or
+    # ``finishings: [{slug: "corner-rounding"}]`` on shop-options and
+    # preview-pricing. These tests pin the backend handover contract: the
+    # flag must reach the matcher, price a round-corners line for shops with
+    # an active rate, and gate shops without one.
+
+    def _add_round_corner_rate(self, shop, *, price="1.00", minimum="50.00"):
+        return FinishingRate.objects.create(
+            shop=shop,
+            name="Round Cornering Piece",
+            slug=f"round-corner-piece-{shop.slug}",
+            charge_unit=ChargeUnit.PER_PIECE,
+            billing_basis=FinishingBillingBasis.PER_PIECE,
+            side_mode=FinishingSideMode.IGNORE_SIDES,
+            price=Decimal(price),
+            minimum_charge=Decimal(minimum),
+            is_active=True,
+        )
+
+    def _shop_options_with(self, body):
+        self.client.force_authenticate(user=self.manager)
+        return self.client.post(
+            f"/api/dashboard/partner/quotes/{self.quote_request.id}/shop-options/",
+            body,
+            format="json",
+        )
+
+    @staticmethod
+    def _round_corner_lines(row):
+        lines = (row.get("production_breakdown") or {}).get("breakdown") or row.get("cost_lines") or []
+        return [
+            line for line in lines
+            if "round corner" in str(line.get("label") or "").lower()
+            or "corner" in str(line.get("label") or "").lower()
+        ]
+
+    def test_shop_options_price_round_corners_and_gate_shops_without_rate(self):
+        self._add_round_corner_rate(self.cheapest_shop)
+
+        baseline = self._shop_options_with({}).json()
+        baseline_row = next(r for r in baseline["results"] if r["shop_id"] == self.cheapest_shop.id)
+        baseline_cost = Decimal(str(baseline_row["production_cost"]))
+
+        response = self._shop_options_with(
+            {
+                "quantity": 100,
+                "corner_rounding": True,
+                "finishings": [{"slug": "corner-rounding"}],
+            }
+        )
+
+        self.assertEqual(response.status_code, 200, response.content)
+        payload = response.json()
+        rows = {row["shop_id"]: row for row in payload["results"]}
+
+        cheapest = rows[self.cheapest_shop.id]
+        self.assertTrue(cheapest["can_produce"], cheapest)
+        self.assertEqual(cheapest["price_status"], "priced", cheapest)
+        corner_lines = self._round_corner_lines(cheapest)
+        self.assertEqual(len(corner_lines), 1, cheapest.get("production_breakdown"))
+        # 100 pieces at 1.00/piece (above the 50.00 minimum), charged once
+        # even though both the bool flag and the finishings slug were sent.
+        self.assertEqual(corner_lines[0]["total_kes"], "100.00")
+        self.assertEqual(
+            Decimal(str(cheapest["production_cost"])),
+            baseline_cost + Decimal("100.00"),
+        )
+        self.assertTrue(cheapest["production_breakdown"]["breakdown_reconciles"])
+
+        # The expensive shop has no corner-rounding rate: with corners
+        # requested (and offered somewhere on the platform) it cannot produce.
+        expensive = rows[self.expensive_shop.id]
+        self.assertFalse(expensive["can_produce"], expensive)
+        self.assertNotEqual(expensive["price_status"], "priced", expensive)
+        self.assertIn("corner-rounding", expensive["missing_requirements"], expensive)
+
+    def test_preview_pricing_round_corners_reconcile_with_shop_options(self):
+        self._add_round_corner_rate(self.cheapest_shop)
+        specs = {
+            "quantity": 100,
+            "lamination": "matt-lamination",
+            "corner_rounding": True,
+            "finishings": [{"slug": "corner-rounding"}],
+        }
+
+        options = self._shop_options_with(specs).json()
+        option_row = next(r for r in options["results"] if r["shop_id"] == self.cheapest_shop.id)
+        self.assertEqual(option_row["price_status"], "priced", option_row)
+
+        self.client.force_authenticate(user=self.manager)
+        response = self.client.post(
+            f"/api/dashboard/manager/quote-requests/{self.quote_request.id}/preview-pricing/",
+            {"shop_id": self.cheapest_shop.id, "markup_pct": "75", "specs": specs},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200, response.content)
+        breakdown = response.json()["breakdown"]
+        self.assertIsNotNone(breakdown)
+        # Same inputs -> same production number on both endpoints.
+        self.assertEqual(Decimal(breakdown["printer_total"]), Decimal(str(option_row["production_cost"])))
+        # Breakdown lines (including round corners) sum to the printer total.
+        line_total = sum(Decimal(line["total_kes"]) for line in breakdown["breakdown"])
+        self.assertEqual(line_total, Decimal(breakdown["printer_total"]))
+        self.assertTrue(
+            any("round corner" in str(line.get("label") or "").lower() for line in breakdown["breakdown"]),
+            breakdown["breakdown"],
+        )
+        # Whole-KES split identity: payouts + Printy fee == client total.
+        split_total = (
+            Decimal(breakdown["printer_payout"])
+            + Decimal(breakdown["manager_payout"])
+            + Decimal(breakdown["printy_fee"])
+        )
+        self.assertEqual(split_total, Decimal(breakdown["client_total"]))
+        self.assertEqual(breakdown["client_total"], breakdown["manager_total_to_client"])
+
+        eligible = next(
+            shop for shop in response.json()["eligible_shops"] if shop["id"] == self.cheapest_shop.id
+        )
+        self.assertTrue(eligible["eligible"], eligible)
+        self.assertEqual(Decimal(str(eligible["production_cost"])), Decimal(breakdown["printer_total"]))
+
+    def test_corner_rounding_toggle_off_overrides_stored_request_preference(self):
+        """A stored request that asked for corners prices with corners by
+        default, but the manager workspace toggle-off (``false``) wins."""
+        self._add_round_corner_rate(self.cheapest_shop)
+        self.quote_request.request_snapshot["calculator_inputs"]["corner_rounding"] = True
+        self.quote_request.save(update_fields=["request_snapshot"])
+
+        stored = self._shop_options_with({}).json()
+        stored_expensive = next(
+            r for r in stored["results"] if r["shop_id"] == self.expensive_shop.id
+        )
+        self.assertFalse(stored_expensive["can_produce"], stored_expensive)
+
+        toggled_off = self._shop_options_with(
+            {"corner_rounding": False, "finishings": []}
+        ).json()
+        rows = {row["shop_id"]: row for row in toggled_off["results"]}
+        self.assertTrue(rows[self.expensive_shop.id]["can_produce"], rows[self.expensive_shop.id])
+        self.assertEqual(self._round_corner_lines(rows[self.cheapest_shop.id]), [])
+
+    def test_round_corners_are_a_preference_when_no_shop_offers_them(self):
+        """Nobody has a corner rate yet: requesting corners must not hide
+        every price — matching proceeds without the finishing line."""
+        response = self._shop_options_with({"corner_rounding": True})
+
+        self.assertEqual(response.status_code, 200, response.content)
+        rows = {row["shop_id"]: row for row in response.json()["results"]}
+        cheapest = rows[self.cheapest_shop.id]
+        self.assertTrue(cheapest["can_produce"], cheapest)
+        self.assertEqual(self._round_corner_lines(cheapest), [])
+
+    def test_explicit_finishing_requirements_corner_flag_variants(self):
+        from services.production_matching import _explicit_finishing_requirements
+
+        self.assertEqual(_explicit_finishing_requirements({}), [])
+        self.assertEqual(_explicit_finishing_requirements({"corner_rounding": False}), [])
+        self.assertEqual(_explicit_finishing_requirements({"corner_rounding": "false"}), [])
+        self.assertEqual(_explicit_finishing_requirements({"corner_rounding": "0"}), [])
+        self.assertEqual(
+            _explicit_finishing_requirements({"corner_rounding": True}),
+            ["corner-rounding"],
+        )
+        self.assertEqual(
+            _explicit_finishing_requirements({"corner_rounding": "true"}),
+            ["corner-rounding"],
+        )
+        # Bool flag + finishings slug for the same finishing dedupe to one line.
+        self.assertEqual(
+            _explicit_finishing_requirements(
+                {
+                    "corner_rounding": True,
+                    "finishings": [{"slug": "corner-rounding"}],
+                }
+            ),
+            ["corner-rounding"],
+        )
+
     def test_shop_options_still_reject_unknown_side_or_colour_codes(self):
         """Garbage codes must keep failing validation instead of silently no-op'ing."""
         self.client.force_authenticate(user=self.manager)

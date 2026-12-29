@@ -824,6 +824,8 @@ class PartnerAssignedRequestShopOptionsSerializer(serializers.Serializer):
     print_sides = PrintSidesField(required=False, allow_null=True)
     color_mode = ColorModeField(required=False, allow_null=True)
     lamination = serializers.CharField(required=False, allow_blank=True, allow_null=True)
+    corner_rounding = serializers.BooleanField(required=False, allow_null=True)
+    finishings = serializers.JSONField(required=False, allow_null=True)
     urgency_type = serializers.ChoiceField(
         choices=["standard", "same_day", "express", "after_hours", "emergency"],
         required=False,
