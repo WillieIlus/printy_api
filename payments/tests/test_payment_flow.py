@@ -310,7 +310,7 @@ class CanonicalPaymentFlowTestCase(TestCase):
 
         self.assertEqual(payload["managed_reference"], "MJ-10")
         self.assertEqual(payload["job_reference"], "MJ-10")
-        self.assertEqual(payload["quote_request_reference"], f"QR-{self.quote_request.id}")
+        self.assertEqual(payload["quote_request_reference"], self.quote_request.ticket_reference)
         self.assertEqual(payload["quote_reference"], f"Q-{self.quote.id}")
 
     @override_settings(MPESA_ENVIRONMENT="test")

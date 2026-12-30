@@ -621,12 +621,14 @@ class JobTrackView(APIView):
 
 
 def _resolve_managed_job_by_code(queryset, code):
-    """Law 10.1: one identity for the quote reference and the job code.
+    """Law 10.1: one identity for the Job Ticket reference and the job code.
 
-    The managed reference (MJ-...) and the source quote reference (QR-...) both
-    resolve to the same job. A quote request with no stored reference falls back
-    to QR-<id>. Shared by the public tracking endpoints so a buyer's
+    The managed reference (MJ-...), the canonical ticket reference (JT-...)
+    and every preserved legacy QR-... alias all resolve to the same canonical
+    job. A ticket with no stored reference falls back to JT-<id>/QR-<id>.
+    Shared by the public tracking endpoints so a buyer's
     ``/track/{job_code}`` link never points at a code one endpoint rejects.
+    Resolution stays inside the caller's queryset scoping.
     """
     code = str(code or "").strip()
     if not code:
@@ -641,8 +643,20 @@ def _resolve_managed_job_by_code(queryset, code):
     )
     if by_reference is not None:
         return by_reference
+    # Job Ticket: canonical JT-... and preserved legacy QR-... aliases resolve
+    # through the one ticket resolver to the canonical ManagedJob.
+    from jobs.canonical_job import canonical_managed_job_for_request
+    from quotes.ticket_references import resolve_job_ticket_request
+
+    ticket_request = resolve_job_ticket_request(code)
+    if ticket_request is not None:
+        canonical_job = canonical_managed_job_for_request(ticket_request)
+        if canonical_job is not None:
+            scoped = queryset.filter(pk=canonical_job.pk).first()
+            if scoped is not None:
+                return scoped
     normalized = code.upper()
-    if normalized.startswith("QR-") and normalized[3:].isdigit():
+    if (normalized.startswith("QR-") or normalized.startswith("JT-")) and normalized[3:].isdigit():
         return (
             queryset.filter(source_quote_request_id=int(normalized[3:]))
             .order_by("-id")

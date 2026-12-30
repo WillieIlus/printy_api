@@ -186,8 +186,13 @@ class QuoteRequest(TimeStampedModel):
         max_length=50,
         blank=True,
         default="",
+        db_index=True,
         verbose_name=_("request reference"),
-        help_text=_("Stable reference for customer-facing quote requests."),
+        help_text=_(
+            "Canonical Job Ticket reference (JT-...). Former QR-... values are "
+            "preserved as aliases in JobTicketReferenceAlias and keep resolving "
+            "to this ticket."
+        ),
     )
     source_draft = models.ForeignKey(
         "CalculatorDraft",
@@ -349,6 +354,29 @@ class QuoteRequest(TimeStampedModel):
             or (self.MANAGER_SELECTION_CLIENT_SELECTED if self.assigned_manager_id else "")
         )
 
+    @property
+    def ticket_reference(self) -> str:
+        """Canonical customer-facing Job Ticket reference (``JT-...``).
+
+        Derived from the stored reference/id without writing; legacy ``QR-...``
+        values stay resolvable through :class:`JobTicketReferenceAlias`.
+        """
+        from quotes.ticket_references import public_reference_for_request
+
+        return public_reference_for_request(self)
+
+    @property
+    def ticket_id(self) -> str:
+        """Alias of :attr:`ticket_reference` (the public ticket identifier)."""
+        return self.ticket_reference
+
+    @property
+    def legacy_references(self) -> list[str]:
+        """Former public references (``QR-...``) preserved as aliases."""
+        from quotes.ticket_references import ticket_aliases_for_request
+
+        return ticket_aliases_for_request(self)
+
     def get_latest_quote(self):
         """Return the most recent sent/accepted Quote, or None."""
         return self.quotes.filter(
@@ -357,6 +385,52 @@ class QuoteRequest(TimeStampedModel):
 
     def get_latest_response(self):
         return self.quotes.exclude(status=Quote.PENDING).order_by("-created_at", "-id").first()
+
+
+class JobTicketReferenceAlias(TimeStampedModel):
+    """A former public reference for a Job Ticket, preserved forever.
+
+    Canonical references are ``JT-...`` (stored on
+    ``QuoteRequest.request_reference``); every legacy ``QR-...`` value issued
+    before the rename lives here so old links, SMS, email and printed parcels
+    keep resolving to exactly the same ticket. ``reference_key`` is the
+    upper-cased reference used for case-insensitive lookup.
+    """
+
+    quote_request = models.ForeignKey(
+        QuoteRequest,
+        on_delete=models.CASCADE,
+        related_name="reference_aliases",
+        verbose_name=_("job ticket"),
+        help_text=_("The Job Ticket this former reference still resolves to."),
+    )
+    reference = models.CharField(
+        max_length=50,
+        verbose_name=_("alias reference"),
+        help_text=_("Former public reference (e.g. QR-20260101-0001) preserved as an alias."),
+    )
+    reference_key = models.CharField(
+        max_length=50,
+        unique=True,
+        verbose_name=_("alias reference key"),
+        help_text=_("Upper-cased alias reference used for case-insensitive lookup."),
+    )
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        verbose_name = _("job ticket reference alias")
+        verbose_name_plural = _("job ticket reference aliases")
+        indexes = [
+            models.Index(fields=["quote_request"], name="jt_alias_request_idx"),
+        ]
+
+    def save(self, *args, **kwargs):
+        self.reference = (self.reference or "").strip()
+        self.reference_key = (self.reference_key or self.reference or "").strip().upper()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"{self.reference} -> job ticket #{self.quote_request_id}"
 
 
 class Quote(TimeStampedModel):

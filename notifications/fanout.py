@@ -398,7 +398,7 @@ def _build_params(*, event_key: str, role: str, job, request, extra: dict[str, A
     if request is not None:
         params["quote_request_id"] = request.id
         if not params.get("reference"):
-            reference = getattr(request, "request_reference", "") or f"QR-{request.id}"
+            reference = getattr(request, "ticket_reference", "") or getattr(request, "request_reference", "") or f"JT-{request.id}"
             params["reference"] = reference
     if isinstance(extra, dict):
         for key, value in extra.items():

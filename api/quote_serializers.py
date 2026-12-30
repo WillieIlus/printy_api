@@ -560,8 +560,11 @@ class QuoteRequestCustomerListSerializer(serializers.ModelSerializer):
     status = serializers.SerializerMethodField()
     status_label = serializers.SerializerMethodField()
 
-    # P10 (C04): one server-computed ticket (7 stages).
+    # P10 (C04): one server-computed ticket (customer five stages).
     ticket = serializers.SerializerMethodField()
+    # Job Ticket canonical reference (JT-...; legacy QR-... stays resolvable).
+    ticket_reference = serializers.SerializerMethodField()
+    ticket_id = serializers.SerializerMethodField()
 
     class Meta:
         model = QuoteRequest
@@ -576,6 +579,8 @@ class QuoteRequestCustomerListSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
             "ticket",
+            "ticket_reference",
+            "ticket_id",
         ]
 
     def get_shop_name(self, obj):
@@ -604,8 +609,14 @@ class QuoteRequestCustomerListSerializer(serializers.ModelSerializer):
         return quote_request_status_label(self.get_status(obj))
 
 
+    def get_ticket_reference(self, obj):
+        return getattr(obj, "ticket_reference", "") or ""
+
+    def get_ticket_id(self, obj):
+        return getattr(obj, "ticket_reference", "") or ""
+
     def get_ticket(self, obj):
-        # P10 (C04): one server-computed ticket (7 stages).
+        # P10 (C04): one server-computed ticket (customer five stages).
         try:
             from jobs.ticket_projection import build_ticket
             request = self.context.get("request")
@@ -641,8 +652,11 @@ class QuoteRequestCustomerDetailSerializer(serializers.ModelSerializer):
     status = serializers.SerializerMethodField()
     status_label = serializers.SerializerMethodField()
 
-    # P10 (C04): one server-computed ticket (7 stages).
+    # P10 (C04): one server-computed ticket (customer five stages).
     ticket = serializers.SerializerMethodField()
+    # Job Ticket canonical reference (JT-...; legacy QR-... stays resolvable).
+    ticket_reference = serializers.SerializerMethodField()
+    ticket_id = serializers.SerializerMethodField()
 
     class Meta:
         model = QuoteRequest
@@ -672,6 +686,8 @@ class QuoteRequestCustomerDetailSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
             "ticket",
+            "ticket_reference",
+            "ticket_id",
         ]
 
     def get_shop_name(self, obj):
@@ -695,8 +711,14 @@ class QuoteRequestCustomerDetailSerializer(serializers.ModelSerializer):
         return text
 
 
+    def get_ticket_reference(self, obj):
+        return getattr(obj, "ticket_reference", "") or ""
+
+    def get_ticket_id(self, obj):
+        return getattr(obj, "ticket_reference", "") or ""
+
     def get_ticket(self, obj):
-        # P10 (C04): one server-computed ticket (7 stages).
+        # P10 (C04): one server-computed ticket (customer five stages).
         try:
             from jobs.ticket_projection import build_ticket
             request = self.context.get("request")
@@ -741,8 +763,11 @@ class QuoteRequestShopListSerializer(serializers.ModelSerializer):
     status = serializers.SerializerMethodField()
     status_label = serializers.SerializerMethodField()
 
-    # P10 (C04): one server-computed ticket (7 stages).
+    # P10 (C04): one server-computed ticket (customer five stages).
     ticket = serializers.SerializerMethodField()
+    # Job Ticket canonical reference (JT-...; legacy QR-... stays resolvable).
+    ticket_reference = serializers.SerializerMethodField()
+    ticket_id = serializers.SerializerMethodField()
 
     class Meta:
         model = QuoteRequest
@@ -762,14 +787,22 @@ class QuoteRequestShopListSerializer(serializers.ModelSerializer):
             "has_sent_quote",
             "created_at",
             "ticket",
+            "ticket_reference",
+            "ticket_id",
         ]
 
     def get_items_count(self, obj):
         return obj.items.count()
 
 
+    def get_ticket_reference(self, obj):
+        return getattr(obj, "ticket_reference", "") or ""
+
+    def get_ticket_id(self, obj):
+        return getattr(obj, "ticket_reference", "") or ""
+
     def get_ticket(self, obj):
-        # P10 (C04): one server-computed ticket (7 stages).
+        # P10 (C04): one server-computed ticket (customer five stages).
         try:
             from jobs.ticket_projection import build_ticket
             request = self.context.get("request")
@@ -813,8 +846,11 @@ class QuoteRequestShopDetailSerializer(serializers.ModelSerializer):
     status = serializers.SerializerMethodField()
     status_label = serializers.SerializerMethodField()
 
-    # P10 (C04): one server-computed ticket (7 stages).
+    # P10 (C04): one server-computed ticket (customer five stages).
     ticket = serializers.SerializerMethodField()
+    # Job Ticket canonical reference (JT-...; legacy QR-... stays resolvable).
+    ticket_reference = serializers.SerializerMethodField()
+    ticket_id = serializers.SerializerMethodField()
 
     class Meta:
         model = QuoteRequest
@@ -847,6 +883,8 @@ class QuoteRequestShopDetailSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
             "ticket",
+            "ticket_reference",
+            "ticket_id",
         ]
 
     def get_whatsapp_summary(self, obj):
@@ -860,8 +898,14 @@ class QuoteRequestShopDetailSerializer(serializers.ModelSerializer):
         return text
 
 
+    def get_ticket_reference(self, obj):
+        return getattr(obj, "ticket_reference", "") or ""
+
+    def get_ticket_id(self, obj):
+        return getattr(obj, "ticket_reference", "") or ""
+
     def get_ticket(self, obj):
-        # P10 (C04): one server-computed ticket (7 stages).
+        # P10 (C04): one server-computed ticket (customer five stages).
         try:
             from jobs.ticket_projection import build_ticket
             request = self.context.get("request")

@@ -433,7 +433,7 @@ def create_partner_quote(
             client_user=client_user,
         ),
     )
-    quote_request.request_reference = _build_reference("QR", quote_request.id)
+    quote_request.request_reference = _build_reference("JT", quote_request.id)
     quote_request.save(update_fields=["request_reference", "updated_at"])
 
     response_snapshot = _public_response_snapshot(

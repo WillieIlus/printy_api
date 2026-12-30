@@ -143,7 +143,7 @@ class ManagedJobSerializer(serializers.ModelSerializer):
         quote_request = getattr(obj, "source_quote_request", None)
         if quote_request is None:
             return ""
-        return quote_request.request_reference or f"QR-{quote_request.id}"
+        return getattr(quote_request, "ticket_reference", "") or quote_request.request_reference or f"JT-{quote_request.id}"
 
     def get_quote_reference(self, obj):
         quote = getattr(obj, "source_quote", None)
@@ -389,7 +389,7 @@ class JobAssignmentSerializer(serializers.ModelSerializer):
         quote_request = getattr(obj.managed_job, "source_quote_request", None)
         if quote_request is None:
             return ""
-        return quote_request.request_reference or f"QR-{quote_request.id}"
+        return getattr(quote_request, "ticket_reference", "") or quote_request.request_reference or f"JT-{quote_request.id}"
 
     def get_quote_reference(self, obj):
         quote = getattr(obj.managed_job, "source_quote", None) or getattr(obj, "source_quote", None)

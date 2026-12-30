@@ -261,7 +261,7 @@ class ManagerAssignmentAlertTests(TestCase):
         self.assertEqual(len(calls), 1)
         body = calls[0]["body"]
         self.assertLessEqual(len(body), 160)
-        self.assertIn("QR-TEST-42", body)
+        self.assertIn(quote_request.ticket_reference, body)  # canonical JT in new SMS; QR-TEST-42 remains an alias
         self.assertIn(f"/app/manager?quote_request={quote_request.id}", body)
         assert_no_client_contact(self, body)
         sms_row = quote_request.assignment_deliveries.get(channel="sms")

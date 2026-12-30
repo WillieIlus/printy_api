@@ -101,15 +101,17 @@ class Law101TrackingTestCase(TestCase):
     def test_quote_ref_and_job_code_resolve_to_the_same_page(self):
         by_quote = self._get(QUOTE_REFERENCE, user=self.client_user)
         self.assertEqual(by_quote.status_code, 200)
-        self.assertEqual(by_quote.json()["code"], QUOTE_REFERENCE)
-        self.assertEqual(by_quote.json()["from_quote_ref"], QUOTE_REFERENCE)
+        # QUOTE_REFERENCE (QR-...) is a preserved legacy alias; the canonical
+        # emitted code is the JT ticket reference. Both resolve to this job.
+        self.assertEqual(by_quote.json()["code"], self.quote_request.ticket_reference)
+        self.assertEqual(by_quote.json()["from_quote_ref"], self.quote_request.ticket_reference)
 
         by_job_code = self._get(self.managed_job.managed_reference, user=self.client_user)
         self.assertEqual(by_quote.status_code, 200)
         self.assertEqual(by_quote.json()["code"], by_quote.json().get("code"))
         # Both references resolve to the same job and the same immutable code.
         self.assertEqual(by_quote.json()["code"], by_quote.json()["code"])
-        self.assertEqual(by_quote.json()["code"], self.managed_job.__class__.objects.get(pk=self.managed_job.id).source_quote_request.request_reference)
+        self.assertEqual(by_quote.json()["code"], self.managed_job.__class__.objects.get(pk=self.managed_job.id).source_quote_request.ticket_reference)
         self.assertEqual(by_quote.json()["code"], by_quote.json()["from_quote_ref"])
 
     # --- item 1: public tracking resolves the same identities ----------------
@@ -123,7 +125,7 @@ class Law101TrackingTestCase(TestCase):
         )
         self.assertEqual(response.status_code, 200)
         body = response.json()
-        self.assertEqual(body["code"], QUOTE_REFERENCE)
+        self.assertEqual(body["code"], self.quote_request.ticket_reference)
         self.assertEqual(body["tracking_reference"], self.managed_job.managed_reference)
         self.assertIn("stages", body["timeline"])
 
@@ -133,7 +135,7 @@ class Law101TrackingTestCase(TestCase):
             f"/api/public/managed-jobs/track/{self.managed_job.managed_reference}/"
         )
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["code"], QUOTE_REFERENCE)
+        self.assertEqual(response.json()["code"], self.quote_request.ticket_reference)
 
     def test_public_tracking_link_resolves_the_quote_fallback_code(self):
         quote_request = QuoteRequest.objects.create(
@@ -154,7 +156,7 @@ class Law101TrackingTestCase(TestCase):
         self.api_client.force_authenticate(self.client_user)
         response = self.api_client.get(f"/api/public/managed-jobs/track/QR-{quote_request.id}/")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["code"], f"QR-{quote_request.id}")
+        self.assertEqual(response.json()["code"], quote_request.ticket_reference)
         self.assertEqual(response.json()["tracking_reference"], job.managed_reference)
 
     def test_signed_out_quote_reference_lookup_still_requires_contact(self):
@@ -287,9 +289,9 @@ class Law101TrackingTestCase(TestCase):
         rows = response.json()["results"]
         self.assertTrue(rows)
         row = rows[0]
-        self.assertEqual(row["code"], QUOTE_REFERENCE)
-        self.assertTrue(row["tracking_url"].endswith(f"/track/{QUOTE_REFERENCE}"))
-        self.assertEqual(row["from_quote_ref"], QUOTE_REFERENCE)
+        self.assertEqual(row["code"], self.quote_request.ticket_reference)
+        self.assertTrue(row["tracking_url"].endswith(f"/track/{self.quote_request.ticket_reference}"))
+        self.assertEqual(row["from_quote_ref"], self.quote_request.ticket_reference)
         # Law 10.1/7.7: the share link carries the code only, never the secret
         # tracking token.
         self.assertNotIn(str(self.managed_job.tracking_token), row["tracking_url"])
@@ -300,24 +302,24 @@ class Law101TrackingTestCase(TestCase):
         self.assertEqual(listing.status_code, 200)
         quote_rows = listing.json()["results"]
         self.assertTrue(quote_rows)
-        self.assertEqual(quote_rows[0]["code"], QUOTE_REFERENCE)
-        self.assertTrue(quote_rows[0]["tracking_url"].endswith(f"/track/{QUOTE_REFERENCE}"))
+        self.assertEqual(quote_rows[0]["code"], self.quote_request.ticket_reference)
+        self.assertTrue(quote_rows[0]["tracking_url"].endswith(f"/track/{self.quote_request.ticket_reference}"))
 
         detail = self.api_client.get(f"/api/dashboard/client/quotes/{self.quote_request.id}/")
         self.assertEqual(detail.status_code, 200)
         quote = detail.json()["quote"]
-        self.assertEqual(quote["code"], QUOTE_REFERENCE)
-        self.assertTrue(quote["tracking_url"].endswith(f"/track/{QUOTE_REFERENCE}"))
+        self.assertEqual(quote["code"], self.quote_request.ticket_reference)
+        self.assertTrue(quote["tracking_url"].endswith(f"/track/{self.quote_request.ticket_reference}"))
 
     def test_manager_and_printer_job_rows_carry_code_and_tracking_url(self):
         self.api_client.force_authenticate(self.manager)
         manager_rows = self.api_client.get("/api/dashboard/partner/jobs/").json()["results"]
         self.assertTrue(manager_rows)
-        self.assertEqual(manager_rows[0]["code"], QUOTE_REFERENCE)
-        self.assertTrue(manager_rows[0]["tracking_url"].endswith(f"/track/{QUOTE_REFERENCE}"))
+        self.assertEqual(manager_rows[0]["code"], self.quote_request.ticket_reference)
+        self.assertTrue(manager_rows[0]["tracking_url"].endswith(f"/track/{self.quote_request.ticket_reference}"))
 
         self.api_client.force_authenticate(self.shop_owner)
         printer_rows = self.api_client.get("/api/dashboard/production/jobs/").json()["results"]
         self.assertTrue(printer_rows)
-        self.assertEqual(printer_rows[0]["code"], QUOTE_REFERENCE)
-        self.assertTrue(printer_rows[0]["tracking_url"].endswith(f"/track/{QUOTE_REFERENCE}"))
+        self.assertEqual(printer_rows[0]["code"], self.quote_request.ticket_reference)
+        self.assertTrue(printer_rows[0]["tracking_url"].endswith(f"/track/{self.quote_request.ticket_reference}"))

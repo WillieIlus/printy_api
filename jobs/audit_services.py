@@ -22,6 +22,12 @@ EVENT_PAYOUT_RELEASED = "payout_released_manual"
 EVENT_ISSUE_RAISED = "issue_raised"
 EVENT_JOB_DELIVERED = "job_delivered"
 EVENT_JOB_COMPLETED = "job_completed"
+# Formalised dispatch authority chain (Job Ticket): manager QC approval, the
+# dispatch authorisation it grants, and the printer's physical dispatch are
+# three separately attributable facts on the append-only audit trail.
+EVENT_QC_APPROVED = "qc_approved_by_manager"
+EVENT_DISPATCH_AUTHORIZED = "dispatch_authorized"
+EVENT_PHYSICAL_DISPATCH = "physical_dispatch_marked"
 
 
 def record_job_status_event(

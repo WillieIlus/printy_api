@@ -75,7 +75,7 @@ def _job_summary(quote_request) -> str:
 
 
 def _request_reference(quote_request) -> str:
-    return getattr(quote_request, "request_reference", "") or f"QR-{quote_request.pk}"
+    return getattr(quote_request, "ticket_reference", "") or getattr(quote_request, "request_reference", "") or f"JT-{quote_request.pk}"
 
 
 def manager_desk_link(quote_request) -> str:

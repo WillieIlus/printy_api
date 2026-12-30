@@ -164,7 +164,7 @@ def build_tracked_job(job: ManagedJob, *, now: datetime | None = None) -> dict[s
     last_updated_at = _last_updated_at(job=job, stages=stages)
     artwork_state = managed_job_artwork_state(managed_job=job)
 
-    # P10 (C04): one server-computed ticket (7 stages). Legacy 7-milestone fields kept.
+    # P10 (C04): one server-computed ticket (customer five stages). Legacy 7-milestone fields kept.
     try:
         from jobs.ticket_projection import build_ticket
         ticket = build_ticket(job, viewer_role="buyer", now=now, events=events)

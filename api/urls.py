@@ -4,7 +4,7 @@ API URL configuration with DRF routers.
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 
-from . import account_admin_views, admin_desk_views, admin_ops_views, attention_views, changes_views, chat_views, dashboard_views, job_messaging_views, manager_assignment_views, manager_money_views, manager_quote_views, manager_views, payment_views, phone_views, pricing_views, public_matching_views, quote_views, speed_views, timeline_views, views, workflow_views
+from . import account_admin_views, admin_desk_views, admin_ops_views, attention_views, changes_views, chat_views, dashboard_views, job_messaging_views, manager_assignment_views, manager_money_views, manager_quote_views, manager_views, payment_views, phone_views, pricing_views, public_matching_views, quote_views, speed_views, ticket_views, timeline_views, views, workflow_views
 from .workflow_views import GuestQuoteRequestView
 from realtime import views as realtime_views
 from .seo_views import (
@@ -137,6 +137,11 @@ urlpatterns = [
         "quote-cards/<str:legacy_type>/<int:pk>/",
         QuoteCardView.as_view(),
         name="quote-card",
+    ),
+    path(
+        "tickets/<str:reference>/",
+        ticket_views.JobTicketView.as_view(),
+        name="job-ticket",
     ),
     path("partner/quotes/", workflow_views.PartnerQuoteListView.as_view(), name="partner-quote-list"),
     path("partner/quotes/preview/", workflow_views.PartnerQuotePreviewView.as_view(), name="partner-quote-preview"),

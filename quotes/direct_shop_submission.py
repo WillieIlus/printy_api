@@ -144,7 +144,7 @@ def _create_direct_shop_submission(*, draft: CalculatorDraft, client: User, traf
         ),
         request_snapshot=_quote_snapshot(draft=draft, shop_row=shop_row, details=details, client_price=client_price),
     )
-    quote_request.request_reference = _build_reference("QR", quote_request.id)
+    quote_request.request_reference = _build_reference("JT", quote_request.id)
     quote_request.save(update_fields=["request_reference", "updated_at"])
 
     production_option = ProductionOption.objects.create(

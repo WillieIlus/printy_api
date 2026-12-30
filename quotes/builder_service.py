@@ -124,7 +124,7 @@ def send_quote_request_item_to_shop(*, draft: QuoteRequest, item: QuoteItem, use
                 "source_item_id": item.id,
             },
         )
-        single_request.request_reference = _build_reference("QR", single_request.id)
+        single_request.request_reference = _build_reference("JT", single_request.id)
         single_request.save(update_fields=["request_reference", "updated_at"])
         _clone_quote_item_to_request(source_item=item, quote_request=single_request)
         QuoteRequestMessage.objects.create(

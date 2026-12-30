@@ -260,10 +260,15 @@ def create_managed_job_from_accepted_quote(
     quote: Quote,
     accepted_by=None,
 ) -> ManagedJob:
+    from jobs.canonical_job import existing_managed_job_for_quote
+
+    existing_job = existing_managed_job_for_quote(quote)
     managed_job = (
         ManagedJob.objects.select_related("source_production_order")
-        .filter(source_quote=quote)
+        .filter(pk=existing_job.pk)
         .first()
+        if existing_job is not None
+        else None
     )
     if managed_job:
         import_legacy_files_to_managed_job(

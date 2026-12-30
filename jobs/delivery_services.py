@@ -12,7 +12,12 @@ from django.db import transaction
 from django.utils import timezone
 
 from jobs.assignment_services import mark_assignment_completed
-from jobs.audit_services import EVENT_JOB_COMPLETED, EVENT_JOB_DELIVERED, record_job_status_event
+from jobs.audit_services import (
+    EVENT_JOB_COMPLETED,
+    EVENT_JOB_DELIVERED,
+    EVENT_PHYSICAL_DISPATCH,
+    record_job_status_event,
+)
 from jobs.choices import (
     JobAssignmentStatus,
     ManagedJobExceptionStatus,
@@ -57,6 +62,32 @@ def _sync_production_order_delivery(*, managed_job: ManagedJob, delivered: bool 
         production_order.save(update_fields=update_fields)
 
 
+def _manager_dispatch_authorisation(
+    managed_job: ManagedJob, assignment: JobAssignment | None
+) -> tuple[bool, str]:
+    """Formalised dispatch authority for a managed job.
+
+    The manager owns the customer relationship: with a manager on the job,
+    physical dispatch requires evidence of that manager's QC approval —
+    either the job reached ``ready`` (only reachable via manager QC in the
+    printer workflow) or the active assignment shows manager QC passed.
+    Jobs approved before these audit events existed pass on the same
+    evidence. Without a manager there is no manager gate. Returns
+    ``(authorised, evidence)``; the evidence is written to the append-only
+    audit trail at physical dispatch. Dispatch never marks a job delivered
+    to the buyer or completed — buyer receipt confirmation stays separate.
+    """
+    if not managed_job.broker_id:
+        return True, "no_manager_on_job"
+    if managed_job.status == ManagedJobStatus.READY:
+        return True, "manager_qc_ready"
+    from jobs.printer_workflow import quality_check_passed
+
+    if quality_check_passed(assignment):
+        return True, "manager_qc_passed"
+    return False, "missing_manager_qc"
+
+
 def _delivery_message(managed_job: ManagedJob) -> str:
     return f"Order {managed_job.managed_reference or 'MJ'} has been delivered."
 
@@ -89,11 +120,11 @@ def mark_managed_job_delivered(*, managed_job: ManagedJob, actor=None, note: str
         raise ValueError(
             f"Cannot mark delivery from '{managed_job.status}'. Allowed states: in_production, finishing, ready."
         )
-    if managed_job.broker_id and managed_job.status != ManagedJobStatus.READY:
-        from jobs.printer_workflow import quality_check_passed
-
-        if not quality_check_passed(_active_assignment(managed_job)):
-            raise ValueError("The print manager has to approve the quality check before this job can be sent.")
+    _dispatch_authorised, _authorisation_evidence = _manager_dispatch_authorisation(
+        managed_job, _active_assignment(managed_job)
+    )
+    if managed_job.broker_id and not _dispatch_authorised:
+        raise ValueError("The print manager has to approve the quality check before this job can be sent.")
     if str(handover_code or "").strip():
         code = validate_new_handover_code(handover_code)
     else:
@@ -130,6 +161,20 @@ def mark_managed_job_delivered(*, managed_job: ManagedJob, actor=None, note: str
         event_type=EVENT_JOB_DELIVERED,
         summary=_delivery_message(managed_job),
         metadata={"status": managed_job.status, "delivered_at": managed_job.delivered_at.isoformat(), "note": note},
+    )
+    # Physical dispatch is its own attributable fact, distinct from the
+    # manager's QC approval/dispatch authorisation above. The handover code
+    # value is a private buyer receipt credential and is never written here.
+    record_job_status_event(
+        managed_job=managed_job,
+        actor=actor,
+        event_type=EVENT_PHYSICAL_DISPATCH,
+        summary="Job physically dispatched.",
+        metadata={
+            "status": managed_job.status,
+            "authorisation_evidence": _authorisation_evidence,
+            "handover_code_present": bool(code),
+        },
     )
     from jobs.order_events import record_order_event
 

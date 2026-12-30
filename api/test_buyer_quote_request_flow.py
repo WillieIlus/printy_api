@@ -64,7 +64,7 @@ class BuyerQuoteRequestFlowTests(TestCase):
         requests = sent.json()
         self.assertEqual(len(requests), 1)
         request = requests[0]
-        self.assertTrue(request["request_reference"].startswith("QR-"))
+        self.assertTrue(request["request_reference"].startswith("JT-"))
         self.assertEqual(request["status"], "sent")
         self.assertEqual(request["raw_status"], "submitted")
         self.assertEqual(request["assigned_manager"]["id"], self.manager.id)

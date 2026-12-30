@@ -99,7 +99,7 @@ class BuyerTrackedJobsTestCase(TestCase):
         )
         self._job(source_quote_request=quote_request)
         row = self._get().json()["results"][0]
-        self.assertEqual(row["job_code"], "QR-TRACK-0001")
+        self.assertEqual(row["job_code"], quote_request.ticket_reference)  # canonical JT; QR-TRACK-0001 remains a resolvable alias
 
     def test_dashboard_job_code_opens_the_public_full_timeline(self):
         quote_request = QuoteRequest.objects.create(
@@ -111,7 +111,7 @@ class BuyerTrackedJobsTestCase(TestCase):
         )
         self._job(source_quote_request=quote_request)
         row = self._get().json()["results"][0]
-        self.assertEqual(row["job_code"], "QR-TRACK-0002")
+        self.assertEqual(row["job_code"], quote_request.ticket_reference)
 
         # What the dashboard's "Full timeline" NuxtLink does: /track/{job_code}
         # becomes a public-tracking request with the code lowercased.
@@ -162,9 +162,9 @@ class BuyerTrackedJobsTestCase(TestCase):
         response = self.api_client.get(f"/api/dashboard/client/tracked-jobs/{job.id}/")
         self.assertEqual(response.status_code, 200)
         body = response.json()
-        self.assertEqual(body["job"]["job_code"], "QR-TRACK-0003")
-        self.assertEqual(body["tracking_reference"], "QR-TRACK-0003")
-        self.assertTrue(body["tracking_url"].endswith("/track/QR-TRACK-0003"))
+        self.assertEqual(body["job"]["job_code"], quote_request.ticket_reference)
+        self.assertEqual(body["tracking_reference"], quote_request.ticket_reference)
+        self.assertTrue(body["tracking_url"].endswith(f"/track/{quote_request.ticket_reference}"))
 
     def test_full_timeline_detail_is_scoped_to_the_owner(self):
         job = self._job()

@@ -954,7 +954,11 @@ def approve_quality_check(*, job_id: int, actor, note: str = "") -> bool:
         assignment=assignment, job=job, stages=build_printer_progress(assignment, now=now)["stages"]
     )
 
-    from jobs.audit_services import record_job_status_event
+    from jobs.audit_services import (
+        EVENT_DISPATCH_AUTHORIZED,
+        EVENT_QC_APPROVED,
+        record_job_status_event,
+    )
     from jobs.order_events import record_order_event
     from notifications.fanout import emit_event, resolve_actions
 
@@ -973,6 +977,39 @@ def approve_quality_check(*, job_id: int, actor, note: str = "") -> bool:
         event_type="quality_check_passed",
         summary="The manager approved the quality of the work.",
         metadata={"note": note},
+    )
+    # Formalised authority chain: manager QC approval and the dispatch
+    # authorisation it grants are recorded separately from each other and
+    # from the printer's later physical dispatch. Platform staff covering
+    # for an absent manager is explicit per-job delegation — the events name
+    # both the acting user and the manager covered for. The printer can
+    # never be this actor (enforced at the top of this function).
+    delegated_for_manager_id = (
+        job.broker_id if job.broker_id and getattr(actor, "id", None) != job.broker_id else None
+    )
+    record_job_status_event(
+        managed_job=job,
+        assignment=assignment,
+        actor=actor,
+        event_type=EVENT_QC_APPROVED,
+        summary="Manager approved the quality check.",
+        metadata={
+            "assignment_id": assignment.id,
+            "note": note,
+            "delegated_for_manager_id": delegated_for_manager_id,
+        },
+    )
+    record_job_status_event(
+        managed_job=job,
+        assignment=assignment,
+        actor=actor,
+        event_type=EVENT_DISPATCH_AUTHORIZED,
+        summary="Dispatch authorised after manager QC approval.",
+        metadata={
+            "assignment_id": assignment.id,
+            "delegated_for_manager_id": delegated_for_manager_id,
+            "delegation": "ops_cover" if delegated_for_manager_id else "manager_self",
+        },
     )
     extra = {"assignment_id": assignment.id, "stage": QUALITY_CHECK, "cycle": group_id}
     emit_event("qc_passed", managed_job=job, actor=actor, extra=extra)
