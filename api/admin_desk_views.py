@@ -146,7 +146,7 @@ def _job_brief(job: ManagedJob) -> dict:
 def _quote_request_brief(qr: QuoteRequest) -> dict:
     return {
         "id": qr.id,
-        "reference": qr.request_reference or f"QR-{qr.id}",
+        "reference": getattr(qr, "ticket_reference", "") or qr.request_reference or f"JT-{qr.id}",
         "status": qr.status,
         "status_label": qr.get_status_display(),
         "customer_name": qr.customer_name,

@@ -820,7 +820,7 @@ def send_calculator_draft_to_shops(*, draft: CalculatorDraft, shops: list[Shop],
                     assigned_manager=assigned_manager,
                 ),
             )
-            quote_request.request_reference = _build_reference("QR", quote_request.id)
+            quote_request.request_reference = _build_reference("JT", quote_request.id)
             quote_request.save(update_fields=["request_reference", "updated_at"])
             _build_manager_intake_quote_item(
                 quote_request=quote_request,
@@ -915,7 +915,7 @@ def send_calculator_draft_to_shops(*, draft: CalculatorDraft, shops: list[Shop],
                     merged_request_details=merged_request_details,
                 ),
             )
-            quote_request.request_reference = _build_reference("QR", quote_request.id)
+            quote_request.request_reference = _build_reference("JT", quote_request.id)
             quote_request.save(update_fields=["request_reference", "updated_at"])
             _build_quote_item(
                 quote_request=quote_request,

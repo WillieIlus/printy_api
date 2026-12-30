@@ -27,6 +27,7 @@ notifications: Notification
 - pricing.PlatformFeePolicy exists and owns active platform fee rates and markup caps.
 - quotes.ProductionOption exists for manager/broker/admin sourced production options before a client quote is sent.
 - quotes.QuoteFinancialSplit exists as the immutable financial snapshot attached to a Quote.
+- quotes.JobTicketReferenceAlias exists to preserve every legacy QR-... public reference after the canonical Job Ticket reference became JT-... (stored on QuoteRequest.request_reference); aliases keep resolving to the same ticket forever. See docs/job-ticket-architecture.md.
 - Quote.production_option exists as a nullable backward-compatible link to the selected ProductionOption.
 - payments.PaymentTransaction remains optional and postponed unless raw gateway logs require it.
 

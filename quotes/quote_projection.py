@@ -409,7 +409,7 @@ def _base_item(source, viewer_role: str, user=None) -> dict[str, Any]:
         raw_status = source.status
     elif isinstance(source, QuoteRequest):
         kind, pk = "request", source.pk
-        code = source.request_reference or f"QR-{source.pk}"
+        code = getattr(source, "ticket_reference", "") or source.request_reference or f"JT-{source.pk}"
         params = {"request_id": source.pk}
         status = canonical_status_for_request(source)
         raw_status = source.status

@@ -19,14 +19,21 @@ from django.conf import settings
 
 
 def quote_request_code(quote_request: Any | None) -> str:
-    """Return the ``QR-...`` code for a quote request (law 10.1)."""
+    """Return the canonical ``JT-...`` Job Ticket code for a quote request (law 10.1).
+
+    Legacy ``QR-...`` values remain resolvable aliases (see
+    ``quotes.ticket_references``) but are no longer emitted as canonical.
+    """
     if quote_request is None:
         return ""
+    ticket_reference = str(getattr(quote_request, "ticket_reference", "") or "").strip()
+    if ticket_reference:
+        return ticket_reference
     reference = str(getattr(quote_request, "request_reference", "") or "").strip()
     if reference:
         return reference
     pk = getattr(quote_request, "pk", None) or getattr(quote_request, "id", None)
-    return f"QR-{pk}" if pk else ""
+    return f"JT-{pk}" if pk else ""
 
 
 def quote_code(quote: Any | None) -> str:

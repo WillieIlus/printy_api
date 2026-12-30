@@ -5,7 +5,10 @@ P10 (C04): every endpoint that describes a job or quote request returns the same
 progress. Existing response fields remain; callers ADD ``ticket``.
 
 Rules:
-- 7 stages everywhere (quote, artwork, payment, production, finishing, qc, delivery).
+- Exactly five customer-facing stages everywhere (quote, payment, artwork,
+  production, delivery). The internal workflow still tracks seven steps;
+  finishing and QC roll into Production and are exposed as Production
+  overlays, never as customer stages.
 - Timestamps are real or null. No invented timestamps.
 - Progress is server-computed. D10 default (approved): promised clock starts when
   payment is confirmed AND artwork is approved. Before start, mode="stage".
@@ -53,6 +56,28 @@ STAGE_EVENT_KEYS: dict[str, tuple[str, ...]] = {
     "production": ("production",),
     "finishing": ("finishing", "production"),
     "qc": ("qc", "quality_check"),
+    "delivery": ("delivery",),
+}
+
+# Customer-facing stage model (Job Ticket): exactly five stages. The internal
+# 7-stage workflow (quote, artwork, payment, production, finishing, qc,
+# delivery) is collapsed at emission; evidence always wins over position
+# (payment/artwork can complete out of order, see _stage_states).
+CUSTOMER_STAGE_KEYS: tuple[str, ...] = ("quote", "payment", "artwork", "production", "delivery")
+LEGACY_STAGE_TO_CUSTOMER: dict[str, str] = {
+    "quote": "quote",
+    "artwork": "artwork",
+    "payment": "payment",
+    "production": "production",
+    "finishing": "production",
+    "qc": "production",
+    "delivery": "delivery",
+}
+CUSTOMER_STAGE_MEMBERS: dict[str, tuple[str, ...]] = {
+    "quote": ("quote",),
+    "payment": ("payment",),
+    "artwork": ("artwork",),
+    "production": ("production", "finishing", "qc"),
     "delivery": ("delivery",),
 }
 
@@ -622,6 +647,83 @@ def _progress(
     }
 
 
+def _customer_stage_state(member_states: list[str]) -> str:
+    """Collapse member states truthfully: done only when every member is done."""
+    if member_states and all(state == "done" for state in member_states):
+        return "done"
+    if any(state == "current" for state in member_states):
+        return "current"
+    if any(state == "done" for state in member_states):
+        return "current"
+    return "upcoming"
+
+
+def _collapse_customer_stages(stages: list[dict[str, Any]] | None):
+    """Map internal 7-stage dicts to the customer five plus Production overlays."""
+    by_key = {str(stage.get("key")): stage for stage in (stages or [])}
+    customer: list[dict[str, Any]] = []
+    for key in CUSTOMER_STAGE_KEYS:
+        members = [by_key[name] for name in CUSTOMER_STAGE_MEMBERS[key] if name in by_key]
+        if not members:
+            continue
+        state = _customer_stage_state(
+            [str(member.get("state") or "upcoming") for member in members]
+        )
+        entered_values = sorted(
+            str(member["entered_at"]) for member in members if member.get("entered_at")
+        )
+        exited_values = sorted(
+            str(member["exited_at"]) for member in members if member.get("exited_at")
+        )
+        entered_at = entered_values[0] if entered_values else None
+        exited_at = exited_values[-1] if (exited_values and state == "done") else None
+        customer.append(
+            {
+                "key": key,
+                "label": WORKFLOW_STAGE_LABELS.get(str(members[0].get("key")), key.title()),
+                "state": state,
+                "entered_at": entered_at,
+                "exited_at": exited_at,
+                "duration_seconds": _seconds(_dt(entered_at), _dt(exited_at)),
+            }
+        )
+    overlays = {
+        "finishing": by_key.get("finishing"),
+        "qc": by_key.get("qc"),
+    }
+    return customer, overlays
+
+
+def _apply_customer_stages(ticket: dict[str, Any]) -> dict[str, Any]:
+    """Collapse a built internal 7-stage ticket dict to the customer five stages."""
+    if not isinstance(ticket, dict):
+        return ticket
+    customer, overlays = _collapse_customer_stages(ticket.get("stages") or [])
+    if not customer:
+        return ticket
+    ticket = dict(ticket)
+    ticket["stages"] = customer
+    ticket["stage_count"] = len(customer)
+    current = next((stage["key"] for stage in customer if stage["state"] == "current"), None)
+    if current is None:
+        current = LEGACY_STAGE_TO_CUSTOMER.get(
+            str(ticket.get("current_stage_key") or ""), "quote"
+        )
+    ticket["current_stage_key"] = current
+    ticket["stage_index"] = (
+        CUSTOMER_STAGE_KEYS.index(current) + 1 if current in CUSTOMER_STAGE_KEYS else 1
+    )
+    ticket["overlays"] = overlays
+    progress = dict(ticket.get("progress") or {})
+    if progress.get("mode") == "stage":
+        done_count = sum(1 for stage in customer if stage["state"] == "done")
+        current_bonus = 0.5 if any(stage["state"] == "current" for stage in customer) else 0.0
+        percent = int(round(((done_count + current_bonus) / max(len(customer), 1)) * 100))
+        progress["percent"] = min(max(percent, 0), 100)
+        ticket["progress"] = progress
+    return ticket
+
+
 def build_ticket(
     job_or_request: Any,
     *,
@@ -630,7 +732,12 @@ def build_ticket(
     now: datetime | None = None,
     events: list[Any] | None = None,
 ) -> dict[str, Any]:
-    """Build the canonical 7-stage ticket for a ManagedJob or QuoteRequest."""
+    """Build the Job Ticket for a ManagedJob or QuoteRequest.
+
+    Exactly five customer stages (quote, payment, artwork, production,
+    delivery); the internal seven-step workflow is collapsed with finishing/QC
+    as Production overlays.
+    """
     now = _dt(now) or timezone.now()
     viewer_role = _safe_role_label(viewer_role)
 
@@ -648,8 +755,12 @@ def build_ticket(
         job = None
 
     if job is not None:
-        return _build_job_ticket(job, quote_request=quote_request, viewer_role=viewer_role, viewer_user=viewer_user, now=now, events=events)
-    return _build_quote_request_ticket(quote_request, viewer_role=viewer_role, viewer_user=viewer_user, now=now)
+        return _apply_customer_stages(
+            _build_job_ticket(job, quote_request=quote_request, viewer_role=viewer_role, viewer_user=viewer_user, now=now, events=events)
+        )
+    return _apply_customer_stages(
+        _build_quote_request_ticket(quote_request, viewer_role=viewer_role, viewer_user=viewer_user, now=now)
+    )
 
 
 def _build_job_ticket(

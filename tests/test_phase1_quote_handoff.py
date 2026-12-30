@@ -153,7 +153,7 @@ class DraftSendTestCase(TestCase):
         self.assertIsInstance(data, list)
         self.assertTrue(len(data) >= 1)
         qr_ref = data[0]["request_reference"]
-        self.assertTrue(qr_ref.startswith("QR-"))
+        self.assertTrue(qr_ref.startswith("JT-"))
 
         self.draft.refresh_from_db()
         self.assertEqual(self.draft.status, "sent")
@@ -195,7 +195,7 @@ class DraftSendTestCase(TestCase):
             format="json",
         )
         qr_ref = resp.json()[0]["request_reference"]
-        self.assertRegex(qr_ref, r"^QR-\d{8}-\d{4}$")
+        self.assertRegex(qr_ref, r"^JT-\d{8}-\d{4}$")
 
 
 # ── Guest draft → claim ──────────────────────────────────────────────────

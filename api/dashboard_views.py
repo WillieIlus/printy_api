@@ -307,7 +307,7 @@ def _manager_quote_client_name(quote_request, manager) -> str:
 def _quote_request_reference(quote_request: QuoteRequest | None) -> str:
     if quote_request is None:
         return ""
-    return quote_request.request_reference or f"QR-{quote_request.id}"
+    return getattr(quote_request, "ticket_reference", "") or quote_request.request_reference or f"JT-{quote_request.id}"
 
 
 def _quote_reference(quote: Quote | None) -> str:
@@ -1158,10 +1158,15 @@ class BaseRoleDetailView(BaseDashboardHomeView):
         )
 
     def _latest_job_for(self, quote_request):
+        # Job Ticket canonical resolution: paid-payment job, then
+        # accepted-quote job, then latest-by-(created_at, id). Prefetched rows
+        # are resolved in-memory; see jobs.canonical_job.
+        from jobs.canonical_job import canonical_managed_job_for_request
+
         cached = getattr(quote_request, "_prefetched_objects_cache", {}).get("managed_jobs")
         if cached is not None:
-            return max(cached, key=lambda row: int(getattr(row, "id", 0) or 0)) if cached else None
-        return quote_request.managed_jobs.order_by("-id").first()
+            return canonical_managed_job_for_request(quote_request, jobs=list(cached))
+        return canonical_managed_job_for_request(quote_request)
 
     def _quote_row(self, quote_request: QuoteRequest, *, request=None, viewer_read_at=None, client_view: bool = False) -> dict[str, object]:
         serialized = QuoteRequestReadSerializer(quote_request, context={"request": request}).data

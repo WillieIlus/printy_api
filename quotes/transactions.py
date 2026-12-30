@@ -70,9 +70,9 @@ def record_verified_payment_transaction(payment) -> PriceTransaction | None:
     )
     managed_job = getattr(payment, "managed_job", None)
     if managed_job is None and quote is not None:
-        from jobs.models import ManagedJob
+        from jobs.canonical_job import existing_managed_job_for_quote
 
-        managed_job = ManagedJob.objects.filter(source_quote=quote).first()
+        managed_job = existing_managed_job_for_quote(quote)
 
     printer = getattr(version, "printer", None) or getattr(quote, "shop", None)
     if printer is None and managed_job is not None:

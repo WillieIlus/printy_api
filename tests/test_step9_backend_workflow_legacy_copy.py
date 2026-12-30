@@ -217,7 +217,7 @@ class Step9BackendWorkflowTestCase(TestCase):
         self.assertEqual(len(requests), 1)
         self.assertIsNone(requests[0].shop)
         self.assertEqual(requests[0].status, QuoteStatus.SUBMITTED)
-        self.assertRegex(requests[0].request_reference, r"^QR-\d{8}-\d{4}$")
+        self.assertRegex(requests[0].request_reference, r"^JT-\d{8}-\d{4}$")
 
     def test_calculator_routing_api_endpoints_do_not_allow_client_shop_routing(self):
         api_client = APIClient()

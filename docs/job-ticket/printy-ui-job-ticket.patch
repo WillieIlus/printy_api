@@ -1,0 +1,629 @@
+diff --git a/app/components/job/JobTicket.vue b/app/components/job/JobTicket.vue
+index c023041..6761671 100644
+--- a/app/components/job/JobTicket.vue
++++ b/app/components/job/JobTicket.vue
+@@ -68,6 +68,12 @@ const props = withDefaults(defineProps<{
+ 
+ const emit = defineEmits<{ (event: 'read'): void }>()
+ 
++// Internal workflow keys (finishing/qc) roll into the customer Production stage.
++const fallbackStageKey = computed(() => {
++  const key = String(props.fallbackStageKey || '')
++  return key === 'finishing' || key === 'qc' ? 'production' : key
++})
++
+ const expanded = ref(false)
+ const touched = ref(false)
+ const clock = useJobClock()
+@@ -102,8 +108,8 @@ function onCardClick(event: MouseEvent) {
+ const FALLBACK_STAGES = JOB_STAGES.map((stage, index) => ({
+   key: stage.key,
+   label: stage.label,
+-  state: props.fallbackStageKey
+-    ? stage.key === props.fallbackStageKey ? 'current' : index < JOB_STAGES.findIndex(item => item.key === props.fallbackStageKey) ? 'done' : 'upcoming'
++  state: fallbackStageKey.value
++    ? stage.key === fallbackStageKey.value ? 'current' : index < JOB_STAGES.findIndex(item => item.key === fallbackStageKey.value) ? 'done' : 'upcoming'
+     : index === 0 ? 'current' : 'upcoming',
+   entered_at: null,
+   exited_at: null,
+@@ -113,9 +119,9 @@ const FALLBACK_STAGES = JOB_STAGES.map((stage, index) => ({
+ const attentionView = computed<AttentionProjection | null>(() => props.attention ?? props.ticket?.attention ?? null)
+ 
+ const view = computed<JobTicketProjection>(() => props.ticket ?? {
+-  stage_count: 7,
+-  current_stage_key: props.fallbackStageKey || 'quote',
+-  stage_index: Math.max(1, JOB_STAGES.findIndex(stage => stage.key === (props.fallbackStageKey || 'quote')) + 1),
++  stage_count: 5,
++  current_stage_key: fallbackStageKey.value || 'quote',
++  stage_index: Math.max(1, JOB_STAGES.findIndex(stage => stage.key === (fallbackStageKey.value || 'quote')) + 1),
+   stages: FALLBACK_STAGES,
+   started_at: null,
+   due_at: null,
+diff --git a/app/constants/buyer-stages.ts b/app/constants/buyer-stages.ts
+index 0471318..5191287 100644
+--- a/app/constants/buyer-stages.ts
++++ b/app/constants/buyer-stages.ts
+@@ -4,6 +4,12 @@
+  * The dashboard tracker renders whatever labels the API sends (the API owns
+  * state). The homepage demo uses this same list so the demo and the real
+  * tracker can never drift apart in wording.
++ *
++ * Job Ticket: exactly five customer stages (quote, payment, artwork,
++ * production, delivery), matching the server ticket's stage keys. Finishing
++ * and quality check are internal steps inside Production, never stages.
++ * `buyerStageRows` still accepts the legacy seven-milestone keys and folds
++ * them into these five, so older payloads keep rendering honestly.
+  */
+ export interface BuyerStageDefinition {
+   key: string
+@@ -12,11 +18,9 @@ export interface BuyerStageDefinition {
+ }
+ 
+ export const BUYER_STAGES: BuyerStageDefinition[] = [
+-  { key: 'payment_received', label: 'Payment received', note: 'Payment received' },
+-  { key: 'artwork_check', label: 'Artwork check', note: 'Checking your artwork' },
+-  { key: 'printing', label: 'Printing', note: 'Printing' },
+-  { key: 'finishing', label: 'Finishing', note: 'Being laminated' },
+-  { key: 'quality_check', label: 'Quality check', note: 'Quality check' },
+-  { key: 'out_for_delivery', label: 'Out for delivery', note: 'Out for delivery' },
+-  { key: 'delivered', label: 'Delivered', note: 'Delivered' },
++  { key: 'quote', label: 'Quote', note: 'Quote accepted' },
++  { key: 'payment', label: 'Payment', note: 'Payment received' },
++  { key: 'artwork', label: 'Artwork', note: 'Artwork approved' },
++  { key: 'production', label: 'Production', note: 'In production' },
++  { key: 'delivery', label: 'Delivery', note: 'Delivered to you' },
+ ]
+diff --git a/app/pages/app/buyer/orders/[slug].vue b/app/pages/app/buyer/orders/[slug].vue
+index f1f6883..3edfc64 100644
+--- a/app/pages/app/buyer/orders/[slug].vue
++++ b/app/pages/app/buyer/orders/[slug].vue
+@@ -100,7 +100,7 @@ const trackedTimeline = ref<JobStageTimeline | null>(null)
+ const receiptError = ref('')
+ const receiptNote = ref('')
+ const now = ref(new Date())
+-const stageRows = computed(() => buyerStageRows(tracked.value?.stages, { now: now.value, completed: completed.value }))
++const stageRows = computed(() => buyerStageRows(tracked.value?.ticket?.stages ?? tracked.value?.stages, { now: now.value, completed: completed.value }))
+ const buyerStages = computed(() => stageRows.value.map(row => ({
+   key: row.key,
+   label: row.label,
+diff --git a/app/pages/index.vue b/app/pages/index.vue
+index 3c9c1ec..3b799f3 100644
+--- a/app/pages/index.vue
++++ b/app/pages/index.vue
+@@ -33,7 +33,7 @@ const stages = [
+ 
+ /** QA BUG-041: the hero ticket is a clearly labelled example, not blanks. */
+ const HERO_EXAMPLE = {
+-  code: 'QR-20261204-0001',
++  code: 'JT-20261204-0001',
+   title: '500 business cards',
+   detail: '90 x 55 mm · double-sided · matt lamination',
+ } as const
+@@ -44,18 +44,20 @@ const HERO_EXAMPLE = {
+  * promise). No customer data is involved and the example stamp is explicit.
+  */
+ const HERO_TICKET: JobTicketProjection = {
+-  stage_count: 7,
++  stage_count: 5,
+   current_stage_key: 'delivery',
+-  stage_index: 7,
++  stage_index: 5,
+   stages: [
+     { key: 'quote', label: 'Quote', state: 'done', entered_at: null, exited_at: null, duration_seconds: 30 },
+-    { key: 'artwork', label: 'Artwork', state: 'done', entered_at: null, exited_at: null, duration_seconds: 46 },
+     { key: 'payment', label: 'Payment', state: 'done', entered_at: null, exited_at: null, duration_seconds: 55 },
+-    { key: 'production', label: 'Production', state: 'done', entered_at: null, exited_at: null, duration_seconds: 1800 },
+-    { key: 'finishing', label: 'Finishing', state: 'done', entered_at: null, exited_at: null, duration_seconds: 5220 },
+-    { key: 'qc', label: 'Quality check', state: 'done', entered_at: null, exited_at: null, duration_seconds: 180 },
++    { key: 'artwork', label: 'Artwork', state: 'done', entered_at: null, exited_at: null, duration_seconds: 46 },
++    { key: 'production', label: 'Production', state: 'done', entered_at: null, exited_at: null, duration_seconds: 7200 },
+     { key: 'delivery', label: 'Delivery', state: 'current', entered_at: null, exited_at: null, duration_seconds: 50 },
+   ],
++  overlays: {
++    finishing: { key: 'finishing', label: 'Finishing', state: 'done', entered_at: null, exited_at: null, duration_seconds: 5220 },
++    qc: { key: 'qc', label: 'Quality check', state: 'done', entered_at: null, exited_at: null, duration_seconds: 180 },
++  },
+   started_at: null,
+   due_at: null,
+   server_now: null,
+diff --git a/app/shared/job-progress.ts b/app/shared/job-progress.ts
+index a742a2f..cdfbfde 100644
+--- a/app/shared/job-progress.ts
++++ b/app/shared/job-progress.ts
+@@ -66,14 +66,58 @@ export function stampLabel(value: unknown): string {
+   return new Date(time).toLocaleString('en-KE', { timeZone: 'Africa/Nairobi', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+ }
+ 
+-/* ── 7-stage buyer timeline (law 7.12) ─────────────────────────────────── */
++/* ── buyer timeline: the five customer stages (legacy milestones fold in) ── */
+ 
+ export interface BuyerStageInput {
+   key: string
+   label?: string | null
++  /** Legacy milestone payloads. */
+   status?: string | null
+   started_at?: string | null
+   completed_at?: string | null
++  /** Server ticket stages (JobTicketProjection). */
++  state?: string | null
++  entered_at?: string | null
++  exited_at?: string | null
++}
++
++/** Legacy seven-milestone keys folded onto the customer five. */
++const LEGACY_STAGE_TO_CUSTOMER: Record<string, string> = {
++  payment_received: 'payment',
++  artwork_check: 'artwork',
++  printing: 'production',
++  finishing: 'production',
++  quality_check: 'production',
++  out_for_delivery: 'delivery',
++  delivered: 'delivery',
++}
++
++interface NormalizedStageInput {
++  key: string
++  label: string | null
++  status: string
++  started_at: string | null
++  completed_at: string | null
++  merged: boolean
++}
++
++function normalizeStageInput(stage: BuyerStageInput, merged: boolean): NormalizedStageInput {
++  return {
++    key: LEGACY_STAGE_TO_CUSTOMER[stage.key] || stage.key,
++    label: stage.label ?? null,
++    status: String(stage.status || stage.state || '').toLowerCase(),
++    started_at: stage.started_at ?? stage.entered_at ?? null,
++    completed_at: stage.completed_at ?? stage.exited_at ?? null,
++    merged,
++  }
++}
++
++/** Truth over position when milestones fold together: done only if every part is done. */
++function mergedStatus(statuses: string[]): BuyerStageRow['status'] {
++  if (statuses.length && statuses.every(status => status === 'done')) return 'done'
++  if (statuses.some(status => status === 'current')) return 'current'
++  if (statuses.some(status => status === 'done')) return 'current'
++  return 'upcoming'
+ }
+ 
+ export interface BuyerStageRow {
+@@ -89,28 +133,40 @@ export interface BuyerStageRow {
+ export const BUYER_STAGE_KEYS = BUYER_STAGES.map(stage => stage.key)
+ 
+ /**
+- * Always render the seven buyer stages in the agreed order, filling labels
++ * Always render the five customer stages in the agreed order, filling labels
+  * from the API (falling back to the shared wording) and attaching the time
+- * each stage took from the recorded timestamps. A completed job shows every
++ * each stage took from the recorded timestamps. Accepts server ticket stages
++ * directly, and folds legacy seven-milestone payloads onto the five (earliest
++ * start, latest finish, truth-wins status). A completed job shows every
+  * stage done.
+  */
+ export function buyerStageRows(stages: BuyerStageInput[] | null | undefined, options: { now?: Date, completed?: boolean } = {}): BuyerStageRow[] {
+-  const byKey = new Map((stages ?? []).map(stage => [stage.key, stage]))
+   const now = options.now ?? new Date()
++  const byKey = new Map<string, NormalizedStageInput[]>()
++  for (const stage of stages ?? []) {
++    const normalized = normalizeStageInput(stage, Boolean(LEGACY_STAGE_TO_CUSTOMER[stage.key]))
++    const group = byKey.get(normalized.key) ?? []
++    group.push(normalized)
++    byKey.set(normalized.key, group)
++  }
+   return BUYER_STAGES.map((definition) => {
+-    const source = byKey.get(definition.key)
+-    const raw = String(source?.status || '').toLowerCase()
+-    const status: BuyerStageRow['status'] = options.completed || raw === 'done'
++    const members = byKey.get(definition.key) ?? []
++    const memberStatus = mergedStatus(members.map(member => member.status))
++    const status: BuyerStageRow['status'] = options.completed || memberStatus === 'done'
+       ? 'done'
+-      : raw === 'current' ? 'current' : 'upcoming'
+-    const started = source?.started_at ?? null
+-    const finished = source?.completed_at ?? null
++      : memberStatus === 'current' ? 'current' : 'upcoming'
++    const starts = members.map(member => member.started_at).filter((value): value is string => Boolean(value)).sort()
++    const finishes = members.map(member => member.completed_at).filter((value): value is string => Boolean(value)).sort()
++    const started = starts[0] ?? null
++    const finished = finishes[finishes.length - 1] ?? null
+     const taken = status === 'done'
+       ? minutesBetween(started, finished)
+       : status === 'current' ? minutesBetween(started, now.toISOString()) : null
++    const mergedLegacy = members.length > 1 || members.some(member => member.merged)
++    const sourceLabel = members.find(member => member.label)?.label || ''
+     return {
+       key: definition.key,
+-      label: source?.label || definition.label,
++      label: !mergedLegacy && sourceLabel ? sourceLabel : definition.label,
+       status,
+       started_at: started,
+       completed_at: finished,
+diff --git a/app/shared/job-status.ts b/app/shared/job-status.ts
+index 734ceb4..fdeb0da 100644
+--- a/app/shared/job-status.ts
++++ b/app/shared/job-status.ts
+@@ -15,33 +15,39 @@
+  * returns the same label, owner and code for the same job, whoever looks.
+  *
+  * Sources of truth (backend, read-only here):
+- * - Stage + sub-state: the seven-stage `workflow` projection
+- *   (jobs/workflow_projection.py, law 23-24). Rows that carry `workflow.current`
+- *   use it as-is. Printer assignment rows do not carry it, so the same rules
+- *   (`_current_stage_key` / `_substate_label`) are applied to the managed-job
+- *   status and the printer's own stage, which is exactly what the server uses.
++ * - Stage + sub-state: the server ticket's five customer stages (quote,
++ *   payment, artwork, production, delivery). The internal workflow still
++ *   tracks finishing/QC separately; those roll into Production here and stay
++ *   visible as the detail ("Finishing · …", "Production · Quality check").
++ *   Rows that carry `workflow.current` use it as-is (mapped onto the five).
++ *   Printer assignment rows do not carry it, so the same rules
+  * - Owner: jobs/action_resolver.py `_status_owner`. The server hides the
+  *   printer from the buyer by reporting "manager" (`_role_for_owner`), so the
+  *   true holder is re-derived from the status and the production sub-state.
+  *   The buyer sees "the printer" as a role only, never the shop's identity.
+- * - Code: law 10.1 (jobs/job_codes.py) — the QR- quote reference *is* the job
+- *   code; the MJ- managed reference is only a fallback for jobs without one.
++ * - Code: law 10.1 (jobs/job_codes.py) — the JT- Job Ticket reference *is* the
++ *   job code (legacy QR- references remain resolvable aliases); the MJ-
++ *   managed reference is only a fallback for jobs without a ticket.
+  */
+ 
+ export type JobParty = 'buyer' | 'manager' | 'printer' | 'none'
+ export type JobViewer = 'buyer' | 'manager' | 'printer' | 'public'
+ 
+-/** The seven canonical stages, in order (workflow_projection.STAGES). */
++/** The five customer-facing stages, in order (Job Ticket ticket.stages). */
+ export const JOB_STAGES = [
+   { key: 'quote', label: 'Quote' },
+-  { key: 'artwork', label: 'Artwork' },
+   { key: 'payment', label: 'Payment' },
++  { key: 'artwork', label: 'Artwork' },
+   { key: 'production', label: 'Production' },
+-  { key: 'finishing', label: 'Finishing' },
+-  { key: 'qc', label: 'Quality check' },
+   { key: 'delivery', label: 'Delivery' },
+ ] as const
+ 
++/** Internal workflow keys that roll into a customer stage (never shown as stages). */
++const INTERNAL_STAGE_ALIASES: Record<string, JobStageKey> = {
++  finishing: 'production',
++  qc: 'production',
++}
++
+ export type JobStageKey = (typeof JOB_STAGES)[number]['key']
+ 
+ /** The delivered (dispatched, not yet confirmed) sub-state on every desk. */
+@@ -88,24 +94,27 @@ const PARTIES = new Set<string>(['buyer', 'manager', 'printer'])
+ 
+ /**
+  * The one reference for a job, whichever payload it came from (law 10.1).
+- * Prefers a QR- code; never returns a Q- shop quote or PA- assignment
+- * reference while a job code is available.
++ * Prefers the canonical JT- ticket reference, then a legacy QR- alias; never
++ * returns a Q- shop quote or PA- assignment reference while a job code exists.
+  */
+ export function jobCode(payload: unknown): string {
+   const source = obj(payload)
+   if (!source) return ''
+   const job = obj(source.job)
+   const candidates = [
+-    source.code, source.from_quote_ref, source.quote_request_reference, source.job_code,
+-    job?.from_quote_ref, job?.code, job?.job_code,
++    source.ticket_reference, source.code, source.from_quote_ref, source.quote_request_reference, source.job_code,
++    job?.ticket_reference, job?.from_quote_ref, job?.code, job?.job_code,
+     source.job_reference, source.managed_reference, source.reference, source.tracking_reference,
+     job?.job_reference, job?.reference,
+   ].map(str).filter(Boolean)
+-  return candidates.find(code => /^QR-/i.test(code)) || candidates.find(code => !/^(Q|PA)-/i.test(code)) || ''
++  return candidates.find(code => /^JT-/i.test(code))
++    || candidates.find(code => /^QR-/i.test(code))
++    || candidates.find(code => !/^(Q|PA)-/i.test(code))
++    || ''
+ }
+ 
+-/** "QR-2026…" codes look like this; MJ- is accepted too (both resolve, law 10.1). */
+-export const JOB_CODE_PATTERN = /^(QR|MJ)-?\d{4,}(-\d+)?$/i
++/** "JT-2026…" codes look like this; QR- aliases and MJ- are accepted too (all resolve, law 10.1). */
++export const JOB_CODE_PATTERN = /^(JT|QR|MJ)-?\d{4,}(-\d+)?$/i
+ 
+ export function normalizeJobCode(value: string): string {
+   return String(value || '').trim().toUpperCase().replace(/\s+/g, '')
+@@ -132,9 +141,8 @@ function stageFromStatus(status: string, printerStage: string): JobStageKey {
+   if (status === 'awaiting_payment') return 'payment'
+   if (status === 'payment_confirmed' || status === 'assigned' || status === 'in_production') return 'production'
+   if (status === 'finishing') {
+-    if (printerStage === 'quality_check') return 'qc'
+     if (printerStage === 'ready_for_dispatch') return 'delivery'
+-    return 'finishing'
++    return 'production'
+   }
+   if (status === 'ready' || status === 'delivered' || status === 'completed') return 'delivery'
+   return 'production'
+@@ -150,10 +158,9 @@ function detailFromStatus(stage: JobStageKey, status: string, printerStage: stri
+     if (printerStage === 'artwork_check') return 'Artwork check'
+     if (printerStage === 'printing') return 'Printing'
+     if (printerStage.startsWith('finishing:')) return finishingLabel(printerStage)
++    if (printerStage === 'quality_check') return 'Quality check'
+     return 'In production'
+   }
+-  if (stage === 'finishing') return printerStage.startsWith('finishing:') ? finishingLabel(printerStage) : 'Finishing'
+-  if (stage === 'qc') return 'Quality check'
+   if (stage === 'delivery') {
+     if (status === 'completed') return 'Completed'
+     if (status === 'delivered') return 'Delivered'
+@@ -164,12 +171,12 @@ function detailFromStatus(stage: JobStageKey, status: string, printerStage: stri
+   return ''
+ }
+ 
+-/** The legacy law 7.6 track keys mapped onto the seven canonical stages. */
++/** The legacy law 7.6 track keys mapped onto the five customer stages. */
+ const TRACK_STAGE: Record<string, JobStageKey> = {
+   quote_accepted: 'payment',
+   artwork_approval: 'artwork',
+   production: 'production',
+-  qc: 'qc',
++  qc: 'production',
+   delivery: 'delivery',
+ }
+ 
+@@ -195,7 +202,8 @@ export function readJobFacts(payload: unknown): Facts {
+   const status = (str(source.managed_job_status) || str(source.raw_status) || str(source.internal_status)
+     || (isAssignmentRow ? '' : str(source.status))).toLowerCase()
+   const printerStage = str(printerWorkflow?.current_stage).toLowerCase()
+-  const currentKey = str(current?.key)
++  const rawCurrentKey = str(current?.key)
++  const currentKey = INTERNAL_STAGE_ALIASES[rawCurrentKey] || rawCurrentKey
+   let stageKey: Facts['stageKey'] = STAGE_KEYS.has(currentKey) ? currentKey as JobStageKey : ''
+   let detail = str(current?.substate)
+   if (!stageKey && !status) {
+@@ -244,7 +252,7 @@ export function trueOwner(facts: Facts): JobParty {
+     if (facts.hasAssignment || PRINTER_SUBSTATES.has(detail)) return 'printer'
+     return 'manager'
+   }
+-  if (!status && stageKey && ['production', 'finishing', 'qc'].includes(stageKey) && PRINTER_SUBSTATES.has(detail)) return 'printer'
++  if (!status && stageKey === 'production' && PRINTER_SUBSTATES.has(detail)) return 'printer'
+   if (status === 'payment_confirmed' || status === 'ready') return apiOwner === 'printer' ? 'printer' : 'manager'
+   if (status === 'draft' || status === 'quoted' || status === 'awaiting_payment') return 'buyer'
+   return PARTIES.has(apiOwner) ? apiOwner as JobParty : 'none'
+diff --git a/app/shared/types/index.ts b/app/shared/types/index.ts
+index 9c2c7db..97d3472 100644
+--- a/app/shared/types/index.ts
++++ b/app/shared/types/index.ts
+@@ -1387,7 +1387,7 @@ export interface NextStep {
+ 
+ /** P10/P23: the one server-computed ticket shape for jobs and quote requests. */
+ export interface JobTicketStage {
+-  key: 'quote' | 'artwork' | 'payment' | 'production' | 'finishing' | 'qc' | 'delivery' | string
++  key: 'quote' | 'payment' | 'artwork' | 'production' | 'delivery' | string
+   label: string
+   state: 'done' | 'current' | 'upcoming' | string
+   entered_at: string | null
+@@ -1400,6 +1400,11 @@ export interface JobTicketProjection {
+   current_stage_key: JobTicketStage['key']
+   stage_index: number
+   stages: JobTicketStage[]
++  /** Internal finishing/QC states, shown inside Production — never customer stages. */
++  overlays?: {
++    finishing?: JobTicketStage | null
++    qc?: JobTicketStage | null
++  }
+   started_at: string | null
+   due_at: string | null
+   server_now: string | null
+diff --git a/tests/batch5-landing-auth.test.ts b/tests/batch5-landing-auth.test.ts
+index ccffa7c..60671d2 100644
+--- a/tests/batch5-landing-auth.test.ts
++++ b/tests/batch5-landing-auth.test.ts
+@@ -235,11 +235,11 @@ describe('BUG-041 / BUG-042 landing chrome', () => {
+     expect(text).not.toContain('Your job code')
+     expect(text).not.toContain('Your print job')
+     expect(text).not.toMatch(/\bYm\b/)
+-    expect(page.find('[data-testid="ticket-code"]').text()).toMatch(/^QR-\d{8}-\d{4}$/)
++    expect(page.find('[data-testid="ticket-code"]').text()).toMatch(/^JT-\d{8}-\d{4}$/)
+     expect(page.find('[data-testid="job-ticket"]').exists()).toBe(true)
+     expect(page.find('[data-testid="ticket-example"]').text()).toContain('Example job')
+-    // A determinate progress bar under the seven chips, not an indeterminate spinner.
+-    expect(page.findAll('[data-testid="stage-duration"]')).toHaveLength(7)
++    // A determinate progress bar under the five chips, not an indeterminate spinner.
++    expect(page.findAll('[data-testid="stage-duration"]')).toHaveLength(5)
+     const bar = page.find('[data-testid="ticket-progress"]')
+     expect(bar.attributes('role')).toBe('progressbar')
+     expect(bar.attributes('aria-valuenow')).toBe('80')
+diff --git a/tests/buyer-job.test.ts b/tests/buyer-job.test.ts
+index b6f692e..ba598c2 100644
+--- a/tests/buyer-job.test.ts
++++ b/tests/buyer-job.test.ts
+@@ -3,7 +3,7 @@
+  *  - BUG-006: "I received it" with the handover code at status delivered
+  *    (POST /managed-jobs/<id>/delivery/confirm/), attempts-left and locked
+  *    errors from the server; "delivered" is no longer shown as complete.
+- *  - item 6 (law 7.12): the seven buyer stages with recorded times and a total.
++ *  - item 6 (law 7.12): the five customer stages with recorded times and a total.
+  */
+ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+ import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
+@@ -62,14 +62,14 @@ async function mountPage() {
+   return wrapper
+ }
+ 
+-describe('buyer job page — seven stages with time (item 6)', () => {
+-  it('renders the seven buyer stages with recorded times and a running total', async () => {
++describe('buyer job page — five stages with time (item 6)', () => {
++  it('renders the five customer stages with recorded times and a running total', async () => {
+     vi.useFakeTimers({ toFake: ['Date'] })
+     vi.setSystemTime(new Date('2026-12-04T08:15:17Z'))
+     const wrapper = await mountPage()
+     const timeline = wrapper.find('[data-testid="buyer-timeline"]')
+     expect(timeline.exists()).toBe(true)
+-    for (const label of ['Payment received', 'Artwork check', 'Printing', 'Finishing', 'Quality check', 'Out for delivery', 'Delivered']) {
++    for (const label of ['Quote', 'Payment', 'Artwork', 'Production', 'Delivery']) {
+       expect(timeline.text()).toContain(label)
+     }
+     const recorded = wrapper.findAll('[data-testid="stage-recorded"]').map(line => line.text())
+diff --git a/tests/cross-role-status.test.ts b/tests/cross-role-status.test.ts
+index 345f19c..242878c 100644
+--- a/tests/cross-role-status.test.ts
++++ b/tests/cross-role-status.test.ts
+@@ -39,7 +39,7 @@ describe('jobStatusView: same job, same words on every desk', () => {
+       expect(view.label).toBe('Production · Artwork check')
+       expect(view.stageKey).toBe('production')
+       expect(view.stageIndex).toBe(4)
+-      expect(view.stageCount).toBe(7)
++      expect(view.stageCount).toBe(5)
+     }
+   })
+ 
+@@ -94,12 +94,12 @@ function pair(status: string, printerStage: string, workflowKey: string, substat
+   }
+ }
+ 
+-describe('printer rows (no workflow) map onto the same seven stages as the server', () => {
++describe('printer rows (no workflow) map onto the same five customer stages as the server', () => {
+   const cases: Array<[string, string, string, string, string]> = [
+     ['assigned', 'accept', 'production', 'Printer accepted', 'Production · Printer accepted'],
+     ['in_production', 'printing', 'production', 'Printing', 'Production · Printing'],
+-    ['finishing', 'finishing:gloss-lamination', 'finishing', 'Gloss Lamination', 'Finishing · Gloss Lamination'],
+-    ['finishing', 'quality_check', 'qc', 'Quality check', 'Quality check'],
++    ['finishing', 'finishing:gloss-lamination', 'production', 'Gloss Lamination', 'Production · Gloss Lamination'],
++    ['finishing', 'quality_check', 'production', 'Quality check', 'Production · Quality check'],
+     ['finishing', 'ready_for_dispatch', 'delivery', 'Ready for dispatch', 'Delivery · Ready for dispatch'],
+   ]
+   it('a pending assignment says it is waiting for the printer to accept', () => {
+@@ -147,12 +147,13 @@ describe('printer rows (no workflow) map onto the same seven stages as the serve
+ })
+ 
+ describe('small helpers', () => {
+-  it('seven stages, owner phrasing, code recognition, track link', () => {
+-    expect(JOB_STAGES.map(stage => stage.key)).toEqual(['quote', 'artwork', 'payment', 'production', 'finishing', 'qc', 'delivery'])
++  it('five customer stages, owner phrasing, code recognition, track link', () => {
++    expect(JOB_STAGES.map(stage => stage.key)).toEqual(['quote', 'payment', 'artwork', 'production', 'delivery'])
+     expect(ownerLabel('manager', 'buyer')).toBe('Waiting on your manager')
+     expect(ownerLabel('manager', 'printer')).toBe('Waiting on the manager')
+     expect(ownerLabel('none', 'buyer', true)).toBe('Nobody · job complete')
+-    expect(looksLikeJobCode(' qr-20261204-0004 ')).toBe(true)
++    expect(looksLikeJobCode(' qr-20261204-0004 ')).toBe(true) // legacy QR alias still recognised
++    expect(looksLikeJobCode('JT-20261204-0004')).toBe(true)
+     expect(looksLikeJobCode('MJ-20261204-0004')).toBe(true)
+     expect(looksLikeJobCode('hello')).toBe(false)
+     expect(trackHref(MID)).toBe('/track?code=QR-20261204-0004')
+diff --git a/tests/job-ticket.test.ts b/tests/job-ticket.test.ts
+index 97e216c..8923672 100644
+--- a/tests/job-ticket.test.ts
++++ b/tests/job-ticket.test.ts
+@@ -1,5 +1,5 @@
+ /**
+- * P23: the shared JobTicket renders the server's seven-stage ticket, a real
++ * P23: the shared JobTicket renders the server's five-stage ticket, a real
+  * determinate bar, ownership colours and an accessible expand/collapse.
+  */
+ import { describe, expect, it } from 'vitest'
+@@ -12,18 +12,20 @@ const iso = (ms: number) => new Date(ms).toISOString()
+ 
+ function ticket(overrides: Partial<JobTicketProjection> = {}): JobTicketProjection {
+   return {
+-    stage_count: 7,
+-    current_stage_key: 'finishing',
+-    stage_index: 5,
++    stage_count: 5,
++    current_stage_key: 'production',
++    stage_index: 4,
+     stages: [
+       { key: 'quote', label: 'Quote', state: 'done', entered_at: iso(NOW - 7_200_000), exited_at: iso(NOW - 7_170_000), duration_seconds: 30 },
+-      { key: 'artwork', label: 'Artwork', state: 'done', entered_at: iso(NOW - 7_170_000), exited_at: iso(NOW - 7_124_000), duration_seconds: 46 },
+       { key: 'payment', label: 'Payment', state: 'done', entered_at: iso(NOW - 7_124_000), exited_at: iso(NOW - 7_069_000), duration_seconds: 55 },
+-      { key: 'production', label: 'Production', state: 'done', entered_at: iso(NOW - 7_069_000), exited_at: iso(NOW - 5_269_000), duration_seconds: 1800 },
+-      { key: 'finishing', label: 'Finishing', state: 'current', entered_at: iso(NOW - 5_269_000), exited_at: null, duration_seconds: null },
+-      { key: 'qc', label: 'Quality check', state: 'upcoming', entered_at: null, exited_at: null, duration_seconds: null },
++      { key: 'artwork', label: 'Artwork', state: 'done', entered_at: iso(NOW - 7_170_000), exited_at: iso(NOW - 7_124_000), duration_seconds: 46 },
++      { key: 'production', label: 'Production', state: 'current', entered_at: iso(NOW - 5_269_000), exited_at: null, duration_seconds: null },
+       { key: 'delivery', label: 'Delivery', state: 'upcoming', entered_at: null, exited_at: null, duration_seconds: null },
+     ],
++    overlays: {
++      finishing: { key: 'finishing', label: 'Finishing', state: 'current', entered_at: iso(NOW - 5_269_000), exited_at: null, duration_seconds: null },
++      qc: { key: 'qc', label: 'Quality check', state: 'upcoming', entered_at: null, exited_at: null, duration_seconds: null },
++    },
+     started_at: iso(NOW - 7_200_000),
+     due_at: iso(NOW + 1_800_000),
+     server_now: iso(NOW),
+@@ -37,13 +39,13 @@ function ticket(overrides: Partial<JobTicketProjection> = {}): JobTicketProjecti
+ }
+ 
+ describe('P23 JobTicket', () => {
+-  it('shows seven stages, exactly one current stage and the determinate 80% bar', async () => {
++  it('shows five stages, exactly one current stage and the determinate 80% bar', async () => {
+     const wrapper = await mountSuspended(JobTicket, {
+-      props: { ticket: ticket(), title: '500 business cards', code: 'QR-20261204-0001', viewerRole: 'buyer' },
++      props: { ticket: ticket(), title: '500 business cards', code: 'JT-20261204-0001', viewerRole: 'buyer' },
+     })
+-    expect(wrapper.findAll('[data-testid="stage-duration"]')).toHaveLength(7)
++    expect(wrapper.findAll('[data-testid="stage-duration"]')).toHaveLength(5)
+     expect(wrapper.findAll('[data-state="current"]')).toHaveLength(1)
+-    expect(wrapper.find('[data-testid="stage-position"]').text()).toContain('Stage 5 of 7')
++    expect(wrapper.find('[data-testid="stage-position"]').text()).toContain('Stage 4 of 5')
+     const bar = wrapper.find('[data-testid="ticket-progress"]')
+     expect(bar.attributes('role')).toBe('progressbar')
+     expect(bar.attributes('aria-valuenow')).toBe('80')
+@@ -51,7 +53,7 @@ describe('P23 JobTicket', () => {
+     expect(wrapper.text()).toContain('Started 2 hours ago')
+     expect(wrapper.text()).toContain('Remaining 30 min')
+     expect(wrapper.findAll('[data-testid="stage-duration"]').map(node => node.text())).toEqual([
+-      '30 secs', '46 secs', '55 secs', '30 min', '1 hr, 27 min', '', '',
++      '30 secs', '55 secs', '46 secs', '1 hr, 27 min', '',
+     ])
+   })
+ 
+@@ -81,7 +83,7 @@ describe('P23 JobTicket', () => {
+   it('marks a completed job done, with no current stage and a full bar', async () => {
+     const done = ticket({
+       current_stage_key: 'delivery',
+-      stage_index: 7,
++      stage_index: 5,
+       stages: ticket().stages.map(stage => ({ ...stage, state: 'done', duration_seconds: stage.duration_seconds ?? 60 })),
+       progress: { mode: 'time', percent: 100, elapsed_seconds: 9000, remaining_seconds: 0, overdue_seconds: 0, paused: false },
+       owner: { role: 'none', label: 'No one', is_mine: false },
+@@ -220,6 +222,6 @@ describe('P23 JobTicket', () => {
+         viewerRole: 'buyer',
+       },
+     })
+-    expect(wrapper.findAll('[data-testid="stage-duration"]').map(node => node.text())).toEqual(['', '', '', '', '', '', ''])
++    expect(wrapper.findAll('[data-testid="stage-duration"]').map(node => node.text())).toEqual(['', '', '', '', ''])
+   })
+ })
+diff --git a/tests/production-helpers.test.ts b/tests/production-helpers.test.ts
+index 7386304..0dc9807 100644
+--- a/tests/production-helpers.test.ts
++++ b/tests/production-helpers.test.ts
+@@ -101,12 +101,12 @@ describe('time taken (items 5 and 6)', () => {
+     expect(minutesBetween('2026-12-04T08:00:00Z', '2026-12-04T07:00:00Z')).toBeNull()
+   })
+ 
+-  it('always gives the seven buyer stages with time per finished stage and elapsed for the current one', () => {
++  it('always gives the five customer stages (legacy milestones folded in) with time per finished stage and elapsed for the current one', () => {
+     const rows = buyerStageRows(trackedJob('printing').job.stages, { now: new Date('2026-12-04T08:15:17Z') })
+-    expect(rows.map(row => row.key)).toEqual(['payment_received', 'artwork_check', 'printing', 'finishing', 'quality_check', 'out_for_delivery', 'delivered'])
+-    expect(rows[1]).toMatchObject({ status: 'done', time_taken_minutes: 14 })
+-    expect(rows[2]).toMatchObject({ status: 'current', time_taken_minutes: 20 })
+-    expect(rows[3]).toMatchObject({ status: 'upcoming', time_taken_minutes: null })
++    expect(rows.map(row => row.key)).toEqual(['quote', 'payment', 'artwork', 'production', 'delivery'])
++    expect(rows[2]).toMatchObject({ label: 'Artwork', status: 'done', time_taken_minutes: 14 })
++    expect(rows[3]).toMatchObject({ label: 'Production', status: 'current', time_taken_minutes: 20 })
++    expect(rows[4]).toMatchObject({ label: 'Delivery', status: 'upcoming', time_taken_minutes: null })
+     expect(buyerTotalMinutes(rows, new Date('2026-12-04T08:15:17Z'))).toBe(34)
+   })
+ 
+diff --git a/tests/tap-to-open.test.ts b/tests/tap-to-open.test.ts
+index dc85338..607b636 100644
+--- a/tests/tap-to-open.test.ts
++++ b/tests/tap-to-open.test.ts
+@@ -54,7 +54,7 @@ function buyer() {
+ 
+ function ticket(overrides: Partial<JobTicketProjection> = {}): JobTicketProjection {
+   return {
+-    stage_count: 7,
++    stage_count: 5,
+     current_stage_key: 'production',
+     stage_index: 4,
+     stages: [],

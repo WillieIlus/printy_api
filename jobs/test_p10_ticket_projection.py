@@ -1,4 +1,4 @@
-"""P10 (C04) - one server-computed ticket projection (7 stages, D10 clock)."""
+"""P10 (C04) - one server-computed ticket projection (customer five stages, D10 clock)."""
 
 from __future__ import annotations
 
@@ -60,12 +60,15 @@ class P10TicketProjectionTests(Stage1ABase):
             "clock_rule",
         ]:
             self.assertIn(key, ticket)
-        self.assertEqual(ticket["stage_count"], 7)
-        self.assertEqual(len(ticket["stages"]), 7)
+        self.assertEqual(ticket["stage_count"], 5)
+        self.assertEqual(len(ticket["stages"]), 5)
         self.assertEqual(
             [s["key"] for s in ticket["stages"]],
-            ["quote", "artwork", "payment", "production", "finishing", "qc", "delivery"],
+            ["quote", "payment", "artwork", "production", "delivery"],
         )
+        # Finishing/QC are Production overlays, never customer stages.
+        self.assertIn("overlays", ticket)
+        self.assertEqual(set(ticket["overlays"]), {"finishing", "qc"})
         for s in ticket["stages"]:
             self.assertIn("key", s)
             self.assertIn("label", s)
@@ -78,7 +81,7 @@ class P10TicketProjectionTests(Stage1ABase):
         currents = [s for s in ticket["stages"] if s["state"] == "current"]
         self.assertEqual(len(currents), 1)
         self.assertEqual(ticket["current_stage_key"], currents[0]["key"])
-        self.assertEqual(ticket["stage_index"], ["quote", "artwork", "payment", "production", "finishing", "qc", "delivery"].index(ticket["current_stage_key"]) + 1)
+        self.assertEqual(ticket["stage_index"], ["quote", "payment", "artwork", "production", "delivery"].index(ticket["current_stage_key"]) + 1)
         self.assertIn(ticket["progress"]["mode"], {"stage", "time"})
         self.assertIsInstance(ticket["progress"]["percent"], int)
         self.assertGreaterEqual(ticket["progress"]["percent"], 0)
@@ -89,7 +92,7 @@ class P10TicketProjectionTests(Stage1ABase):
         self.assertIn("is_mine", ticket["owner"])
         self.assertIn("label", ticket["next_action"])
 
-    def test_ticket_shape_and_seven_stages(self):
+    def test_ticket_shape_and_five_stages(self):
         job = self._make_paid_job()
         ticket = build_ticket(job, viewer_role="buyer", viewer_user=self.buyer)
         self._assert_ticket_shape(ticket)
@@ -154,8 +157,9 @@ class P10TicketProjectionTests(Stage1ABase):
         job = self._make_paid_job()
         ticket = build_ticket(job, viewer_role="buyer", viewer_user=self.buyer)
         # Finishing/QC have no real model timestamps in this fixture; must be null.
-        finishing = [s for s in ticket["stages"] if s["key"] == "finishing"][0]
-        qc = [s for s in ticket["stages"] if s["key"] == "qc"][0]
+        # They now live in the Production overlays, not the customer stages.
+        finishing = ticket["overlays"]["finishing"]
+        qc = ticket["overlays"]["qc"]
         self.assertIsNone(finishing["entered_at"])
         self.assertIsNone(finishing["exited_at"])
         self.assertIsNone(qc["entered_at"])
@@ -185,7 +189,7 @@ class P10TicketProjectionTests(Stage1ABase):
         for ticket in [card, tracked, ser, pub]:
             self._assert_ticket_shape(ticket)
             self.assertEqual(ticket["current_stage_key"], direct["current_stage_key"])
-            self.assertEqual(ticket["stage_count"], 7)
+            self.assertEqual(ticket["stage_count"], 5)
             self.assertEqual([s["key"] for s in ticket["stages"]], [s["key"] for s in direct["stages"]])
             self.assertEqual([s["state"] for s in ticket["stages"]], [s["state"] for s in direct["stages"]])
             self.assertEqual(ticket["clock_rule"], direct["clock_rule"])
@@ -273,6 +277,6 @@ class P10TicketProjectionTests(Stage1ABase):
                     viewer_user=self.buyer,
                     events=list(job.job_events.all()),
                 )
-                self.assertEqual(ticket["stage_count"], 7)
+                self.assertEqual(ticket["stage_count"], 5)
         event_queries = [q["sql"] for q in ctx.captured_queries if "job_event" in q["sql"].lower()]
         self.assertEqual(event_queries, [])

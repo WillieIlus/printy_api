@@ -215,7 +215,14 @@ def create_managed_job_from_payment(*, payment: Payment) -> ManagedJob:
     if split is None:
         raise ValidationError("Paid quote must have QuoteFinancialSplit.")
 
-    managed_job = ManagedJob.objects.select_for_update().filter(source_quote=quote).first()
+    from jobs.canonical_job import existing_managed_job_for_quote
+
+    existing_job = existing_managed_job_for_quote(quote)
+    managed_job = (
+        ManagedJob.objects.select_for_update().get(pk=existing_job.pk)
+        if existing_job is not None
+        else None
+    )
     if managed_job is None:
         quote_request = quote.quote_request
         production_option = quote.production_option
