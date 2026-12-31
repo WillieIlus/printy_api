@@ -429,3 +429,39 @@ No test that was not run is claimed as passing.
   resolution, chat continuity, role privacy, five-stage mapping, and
   payment/artwork/QC/dispatch/delivery gates; existing suites kept green
   (2645 backend / 613 frontend). ✔
+
+## 14. Follow-up: dispatch-only action (`record_dispatch`)
+
+PR #44 formalised the audit chain (manager QC approval → separate
+`dispatch_authorized` event → physical-dispatch event) but the only action
+that recorded dispatch was the legacy combined step
+(`mark_dispatched` / `coordinate_delivery` → mark delivered + handover
+code), so the new ticket pages kept every dispatch action blocked.
+
+Follow-up adds the dispatch-only action end to end:
+
+- `record_managed_job_physical_dispatch` (`jobs/delivery_services.py`):
+  requires the manager-QC/dispatch-authorisation evidence, stamps
+  `ManagedJob.physical_dispatched_at/by` (migration `jobs/0015`; distinct
+  from `dispatched_at` = sent-to-shop), ensures the handover code travelling
+  with the parcel, and records `EVENT_PHYSICAL_DISPATCH` with the
+  authorisation evidence (never the code value). Status and `delivered_at`
+  are untouched; idempotent and never changes a recorded code.
+- Resolver offers `record_dispatch` at READY (manager/printer) and at the
+  printer `ready_for_dispatch` stage; the card endpoint accepts the whole
+  dispatch family (`record_dispatch`, `mark_dispatched`,
+  `coordinate_delivery`) when a dispatch step is current, running exactly
+  the service each code names — legacy callers keep legacy semantics.
+  Once dispatch is recorded, ownership passes to the buyer
+  (`confirm_delivery`), and `confirm_managed_job_completed` accepts a
+  ready+dispatched job. Legacy-first dispatch also stamps
+  `physical_dispatched_at` and never duplicates the dispatch audit event
+  or replaces the parcel code.
+- Card/ticket projections expose `physical_dispatched_at` and show the
+  handover code from dispatch onwards; the delivery stage still completes
+  only on buyer-confirmed receipt.
+
+Frontend follow-up (printy_remake): allow `record_dispatch` in
+`ROLE_ACTION_CODES` (manager, and printer for the ready-for-dispatch
+stage) in `app/utils/jobTicket.ts`; the ticket pages then offer dispatch
+natively instead of blocking it.

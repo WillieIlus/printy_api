@@ -592,12 +592,20 @@ def _delivery_payload(job) -> dict[str, Any] | None:
         or details.get("address", "")
         or ""
     )
+    _physical_dispatched_at = getattr(job, "physical_dispatched_at", None)
     payload = {
         "address": str(address or "").strip(),
         "city": str(details.get("city") or "").strip(),
         "method": str(details.get("delivery_method") or details.get("delivery_option") or "").strip(),
+        "physical_dispatched_at": _physical_dispatched_at.isoformat() if _physical_dispatched_at else "",
     }
-    if str(getattr(job, "status", "") or "") in {"delivered", "completed"} and getattr(job, "handover_code", ""):
+    # The code travels with the parcel from physical dispatch onwards, so
+    # the same projection audiences see it once dispatch is recorded — not
+    # only after the legacy delivered step.
+    if (
+        str(getattr(job, "status", "") or "") in {"delivered", "completed"}
+        or getattr(job, "physical_dispatched_at", None)
+    ) and getattr(job, "handover_code", ""):
         payload["handover_code"] = str(job.handover_code)
     return {key: value for key, value in payload.items() if value} or None
 

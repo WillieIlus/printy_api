@@ -31,6 +31,7 @@ TARGET_CASES = {
     "advance_production": r"^/app/printer/jobs/\d+$",
     "pass_qc": r"^/app/printer/jobs/\d+$",
     "mark_dispatched": r"^/app/printer/jobs/\d+$",
+    "record_dispatch": r"^/app/manager/jobs/\d+$",
 }
 
 
@@ -51,6 +52,11 @@ class ActionTargetRouteTests(SimpleTestCase):
                         any(re.match(pattern, target) for pattern in UI_ROUTE_PATTERNS),
                         f"{key} target {target!r} does not match a UI route",
                     )
+
+    def test_record_dispatch_targets_the_acting_roles_own_page(self):
+        with patch("jobs.action_resolver._assignment_id", return_value=99):
+            self.assertEqual(_target_route("record_dispatch", self.job, "manager"), "/app/manager/jobs/42")
+            self.assertEqual(_target_route("record_dispatch", self.job, "printer"), "/app/printer/jobs/99")
 
     def test_the_quality_check_opens_the_managers_own_page(self):
         with patch("jobs.action_resolver._assignment_id", return_value=99):

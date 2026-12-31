@@ -131,6 +131,10 @@ def _status_owner(job: ManagedJob) -> str:
         return MANAGER  # manager checks/forwards or dispatches
     if status == ManagedJobStatus.FINISHING and _waits_for_quality_check(job):
         return MANAGER  # the work is finished; the manager inspects it
+    if status == ManagedJobStatus.READY and getattr(job, "physical_dispatched_at", None):
+        # Physical dispatch is recorded but the job is not delivered: the
+        # buyer now owns receipt confirmation with the handover code.
+        return BUYER
     return owner
 
 
@@ -242,12 +246,13 @@ def _next_action_key(stage_key: str, owner_role: str, job: ManagedJob, viewer_ro
         if printer_stage == "quality_check":
             return "pass_qc"  # only on a job without a manager
         if printer_stage == "ready_for_dispatch":
-            # Trace: the card's mark_dispatched action calls
-            # mark_managed_job_delivered (handover code optional/server-
-            # generated) and moves the job out of the printer's desk. The
-            # legacy assignment.advance path only marks this stage done and
-            # leaves dispatch to the manager; dispatch flow is unchanged.
-            return "mark_dispatched"
+            # Trace: record_dispatch is the dispatch-only action — it records
+            # the parcel handover (and the handover code that travels with
+            # it) WITHOUT marking the job delivered; the buyer completes the
+            # job by entering that code. The legacy mark_dispatched action
+            # (which also marks delivered) remains accepted by the card
+            # endpoint for older callers, but is no longer offered.
+            return "record_dispatch"
         if printer_stage == "artwork_check":
             return "advance_production"
         if printer_stage and printer_step != "none":
@@ -298,12 +303,13 @@ def _next_action_key(stage_key: str, owner_role: str, job: ManagedJob, viewer_ro
     if stage_key == ManagedJobStatus.READY:
         if owner_role == BUYER:
             # Prompt 7: the buyer can only confirm receipt after dispatch,
-            # with the handover code that travels with the parcel.
-            return "none"
+            # with the handover code that travels with the parcel. Ownership
+            # reaches the buyer once physical dispatch is recorded.
+            return "confirm_delivery" if getattr(job, "physical_dispatched_at", None) else "none"
         if owner_role == PRINTER:
-            return "mark_dispatched"
+            return "record_dispatch"
         if owner_role == MANAGER:
-            return "coordinate_delivery"
+            return "record_dispatch"
         return "none"
     if stage_key == ManagedJobStatus.DELIVERED:
         if owner_role == BUYER:
@@ -355,6 +361,7 @@ def _next_action_label(key: str, status: str | None = None, viewer_role: str = "
         "confirm_delivery": "I received it",
         "coordinate_delivery": "Coordinate delivery",
         "mark_dispatched": "Mark dispatched",
+        "record_dispatch": "Mark dispatched",
     }.get(key, "No action needed")
 
 
@@ -366,6 +373,10 @@ def _target_route(key: str, job: ManagedJob, viewer_role: str) -> str | None:
         return f"/app/buyer/orders/{request_id}?type=request" if request_id else "/app/buyer"
     if key in ("upload_artwork", "approve_artwork", "confirm_delivery"):
         return f"/app/buyer/orders/{job_id}"
+    if key == "record_dispatch":
+        if viewer_role == PRINTER:
+            return f"/app/printer/jobs/{assignment_id}" if assignment_id else "/app/printer"
+        return f"/app/manager/jobs/{job_id}"
     if key in (
         "prepare_quote",
         "review_artwork",
@@ -405,6 +416,7 @@ _ACTION_EXPLANATIONS = {
     "confirm_delivery": "Got your print? Enter the handover code that came with it to complete the job.",
     "coordinate_delivery": "Hand to the rider or courier, add the handover code and mark it dispatched.",
     "mark_dispatched": "Add the handover code that goes with the parcel, then mark it dispatched.",
+    "record_dispatch": "Hand the finished parcel to the rider or courier. This records dispatch only — the buyer confirms receipt with the handover code to complete the job.",
 }
 
 
@@ -449,6 +461,7 @@ def _action_params(key: str, job: ManagedJob, owner_role: str) -> dict[str, Any]
         "advance_production",
         "pass_qc",
         "mark_dispatched",
+        "record_dispatch",
     } and assignment_id:
         params["assignment_id"] = assignment_id
     if key == "pass_qc":
@@ -478,9 +491,9 @@ def resolve_next_step(job: ManagedJob, viewer_role: str) -> dict[str, Any]:
     printer_action = _printer_next_action(job) if viewer_role == PRINTER else {}
     label = _next_action_label(key, status, viewer_role)
     if key != "none" and viewer_role == PRINTER:
-        if key == "mark_dispatched":
+        if key in ("mark_dispatched", "record_dispatch"):
             # The next physical step is dispatch, not just advancing a stage.
-            label = _next_action_label("mark_dispatched", status, viewer_role)
+            label = _next_action_label(key, status, viewer_role)
         elif printer_action.get("label"):
             label = str(printer_action["label"])
     headline = ("Your job is complete." if viewer_role == BUYER else "Job completed") if completed else label

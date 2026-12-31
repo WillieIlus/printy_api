@@ -218,7 +218,7 @@ class RoleStageMatrixTests(Stage1ABase):
                 "buyer": "none", "manager": "none", "printer": "advance_production",
             }),
             ("delivery", ManagedJobStatus.READY, JobAssignmentStatus.READY, False, {
-                "buyer": "none", "manager": "coordinate_delivery", "printer": "none",
+                "buyer": "none", "manager": "record_dispatch", "printer": "none",
             }),
         ]
         for stage_key, status, assignment_status, printing_started, expected in cases:

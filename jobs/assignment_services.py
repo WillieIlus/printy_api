@@ -327,7 +327,7 @@ def mark_assignment_ready(*, assignment: JobAssignment, actor=None, note: str = 
         actor=actor,
         extra={"assignment_id": assignment.id, "cycle": f"ready:{assignment.id}"},
     )
-    resolve_actions(assignment.managed_job, ["mark_dispatched"], user=actor)
+    resolve_actions(assignment.managed_job, ["mark_dispatched", "record_dispatch"], user=actor)
     return assignment
 
 

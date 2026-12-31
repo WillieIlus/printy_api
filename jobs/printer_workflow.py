@@ -863,7 +863,7 @@ def undo_printer_advance(*, assignment: JobAssignment, actor) -> tuple[JobAssign
         action_keys = {
             "accept": ["accept_job"],
             "printing": ["start_printing", "advance_production"],
-            "ready_for_dispatch": ["mark_dispatched", "coordinate_delivery", "ready"],
+            "ready_for_dispatch": ["mark_dispatched", "coordinate_delivery", "record_dispatch", "ready"],
         }.get(undone_stage, [])
     # The work is not finished after all, so there is nothing to inspect yet.
     resolve_actions(job, [*action_keys, "pass_qc"])

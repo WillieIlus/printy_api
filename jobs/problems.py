@@ -136,7 +136,7 @@ def handle_problem(*, job_id: int, action: str, actor, note: str = "") -> Manage
         from jobs.printer_workflow import send_back_to_print
 
         send_back_to_print(job=job, assignment=_active_assignment(job), actor=actor, note=note)
-        resolve_actions(job, ["pass_qc", "coordinate_delivery"])
+        resolve_actions(job, ["pass_qc", "coordinate_delivery", "record_dispatch"])
 
     event_type, notification = EVENTS[action]
     record_job_status_event(
