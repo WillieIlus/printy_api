@@ -18,7 +18,12 @@ from accounts.services.client_visibility import (
     client_first_name,
     manager_can_see_client_identity,
 )
-from accounts.services.roles import has_role
+from accounts.services.roles import (
+    ActiveRoleNotHeld,
+    get_request_active_role_raw,
+    has_role,
+    validate_active_role,
+)
 from api.permissions import manager_verification_block
 from api.visibility import CLIENT_ACTOR, OPS_ACTOR, PARTNER_ACTOR, SHOP_ACTOR, resolve_actor
 from common.renderers import ForceJSONNegotiationMixin
@@ -767,31 +772,77 @@ class ManagedJobArtworkUploadView(APIView):
 # DEPRECATED (Stage 1A): legacy managed-job list. New clients use the card
 # envelope at managed-jobs/<pk>/card/.
 class ManagedJobListView(APIView):
+    """Deprecated list scoped by the active role the caller holds."""
+
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        actor = resolve_actor(request.user)
+        user = request.user
+        raw_active_role = get_request_active_role_raw(request)
+        try:
+            active_role = validate_active_role(user, raw_active_role)
+        except ActiveRoleNotHeld as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_403_FORBIDDEN)
+
         queryset = (
-            ManagedJob.objects.select_related("assigned_shop", "client", "broker", "created_by", "source_quote", "source_quote_request")
+            ManagedJob.objects.select_related(
+                "assigned_shop",
+                "client",
+                "broker",
+                "created_by",
+                "source_quote",
+                "source_quote_request",
+                "source_quote__quote_request",
+            )
             .prefetch_related("job_files", "job_events")
         )
-        if actor == OPS_ACTOR:
-            items = queryset.order_by("-operational_priority_level", "-created_at")
-        elif actor == SHOP_ACTOR:
-            items = queryset.filter(Q(assigned_shop__owner=request.user) | Q(broker=request.user)).distinct().order_by("-operational_priority_level", "-created_at")
-        elif actor == PARTNER_ACTOR:
-            items = queryset.filter(broker=request.user).order_by("-operational_priority_level", "-created_at")
-        else:
-            items = queryset.filter(client=request.user).order_by("-operational_priority_level", "-created_at")
-        return Response(
-            [
-                select_actor_serializer("managed_job", request.user, default=ManagedJobSerializer, instance=item)(
-                    item,
-                    context={"request": request},
-                ).data
-                for item in items
-            ]
-        )
+        ordering = ("-operational_priority_level", "-created_at")
+
+        if active_role == "super_admin":
+            items = queryset.order_by(*ordering)
+        elif active_role == "production":
+            items = queryset.filter(
+                Q(assigned_shop__owner=user) | Q(broker=user)
+            ).distinct().order_by(*ordering)
+        elif active_role == "partner":
+            items = queryset.filter(broker=user).order_by(*ordering)
+        else:  # "client" (buyer)
+            items = queryset.filter(client=user).order_by(*ordering)
+
+        rows = []
+        for item in items:
+            serializer = select_actor_serializer(
+                "managed_job",
+                user,
+                default=ManagedJobSerializer,
+                instance=item,
+                # Preserve the legacy object-aware projection when no header
+                # was sent; an explicit active role always wins.
+                active_role=active_role if raw_active_role not in (None, "") else None,
+            )
+            data = serializer(item, context={"request": request}).data
+            code = job_code(item)
+            quote_request = getattr(item, "source_quote_request", None)
+            if quote_request is None:
+                quote_request = getattr(
+                    getattr(item, "source_quote", None), "quote_request", None
+                )
+            data.update(
+                {
+                    "id": item.id,
+                    "code": code,
+                    "ticket_reference": code,
+                    "quote_request_reference": getattr(
+                        quote_request, "request_reference", ""
+                    )
+                    or "",
+                    "managed_reference": item.managed_reference,
+                    "job_reference": item.managed_reference,
+                    "title": item.title,
+                }
+            )
+            rows.append(data)
+        return Response(rows)
 
 
 class ManagedJobReorderView(APIView):

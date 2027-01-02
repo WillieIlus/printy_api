@@ -2979,7 +2979,11 @@ class ShopResponseReplyView(APIView):
             quote=quote,
             sender=request.user,
             recipient=buyer,
-            sender_role=QuoteRequestMessage.SenderRole.SHOP,
+            sender_role=(
+                QuoteRequestMessage.SenderRole.MANAGER
+                if is_manager
+                else QuoteRequestMessage.SenderRole.SHOP
+            ),
             recipient_role=QuoteRequestMessage.RecipientRole.CLIENT,
             subject=serializer.validated_data.get("subject", ""),
             message=serializer.validated_data["message"],

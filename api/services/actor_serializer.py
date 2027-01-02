@@ -1,8 +1,9 @@
 from accounts.services.roles import ActorRole, get_actor_role
 
 
-def select_actor_serializer(model_name, user, default=None, instance=None):
-    role = get_actor_role(user)
+def select_actor_serializer(model_name, user, default=None, instance=None, active_role=None):
+    """Select a serializer for the role the request is actually using."""
+    role = get_actor_role(user, active_role)
 
     if model_name == "quote":
         from quotes.quote_actor_serializers import (
@@ -56,7 +57,11 @@ def select_actor_serializer(model_name, user, default=None, instance=None):
             ManagedJobClientSerializer,
             ManagedJobShopSerializer,
         )
-        if instance is not None and getattr(instance, "broker_id", None) == getattr(user, "id", None):
+        if (
+            active_role is None
+            and instance is not None
+            and getattr(instance, "broker_id", None) == getattr(user, "id", None)
+        ):
             return ManagedJobBrokerSerializer
 
         mapping = {

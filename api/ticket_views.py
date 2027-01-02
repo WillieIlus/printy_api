@@ -44,6 +44,11 @@ from accounts.services.client_visibility import (
     client_user_for_quote_request,
     manager_can_see_client_identity,
 )
+from accounts.services.roles import (
+    ActiveRoleNotHeld,
+    get_request_active_role_raw,
+    validate_active_role,
+)
 from jobs.canonical_job import (
     canonical_managed_job_for_request,
     duplicate_managed_job_count,
@@ -66,45 +71,60 @@ _MESSAGE_ROLE_BY_VIEWER = {
 }
 
 
-def ticket_viewer_role(*, user, quote_request, job) -> str | None:
-    """Return the ticket projection role for this user, or None (no access).
+ACTIVE_ROLE_TO_TICKET_VIEWER = {
+    "client": "buyer",
+    "partner": "manager",
+    "production": "printer",
+    "super_admin": "admin",
+}
+_TICKET_VIEWER_PRECEDENCE = ("admin", "manager", "buyer", "printer")
 
-    Existing access predicates, composed: staff -> admin; the request's/job's
-    manager (including manager-calculator cover) -> manager; the buyer who
-    created/is on behalf of the request (or is the job client) -> buyer; the
-    request/quote/job shop owner -> printer. Manager precedes buyer so a
-    partner who created a request on a client's behalf sees the manager
-    projection of their own work.
-    """
+
+def ticket_viewer_roles(*, user, quote_request, job) -> set[str]:
+    """Return every ticket projection this user legitimately holds."""
+    roles: set[str] = set()
     if not getattr(user, "is_authenticated", False):
-        return None
+        return roles
     if getattr(user, "is_staff", False) or getattr(user, "is_superuser", False):
-        return "admin"
+        roles.add("admin")
     if (
         quote_request.assigned_manager_id == user.id
         or quote_request.created_by_manager_id == user.id
         or (job is not None and job.broker_id == user.id)
     ):
-        return "manager"
+        roles.add("manager")
     try:
         calculator_quote = quote_request.manager_calculator_quote
     except ObjectDoesNotExist:
         calculator_quote = None
     if calculator_quote is not None and calculator_quote.manager_id == user.id:
-        return "manager"
+        roles.add("manager")
     if (
         quote_request.created_by_id == user.id
         or quote_request.on_behalf_of_id == user.id
         or (job is not None and job.client_id == user.id)
     ):
-        return "buyer"
+        roles.add("buyer")
     if quote_request.shop_id and quote_request.shop.owner_id == user.id:
-        return "printer"
+        roles.add("printer")
     if quote_request.quotes.filter(shop__owner=user).exists():
-        return "printer"
+        roles.add("printer")
     if job is not None and job.assigned_shop_id and job.assigned_shop.owner_id == user.id:
-        return "printer"
-    return None
+        roles.add("printer")
+    return roles
+
+
+def ticket_viewer_role(
+    *, user, quote_request, job, requested_role: str | None = None
+) -> str | None:
+    """Select the active projection, or the established precedence."""
+    roles = ticket_viewer_roles(user=user, quote_request=quote_request, job=job)
+    if not roles:
+        return None
+    wanted = ACTIVE_ROLE_TO_TICKET_VIEWER.get(requested_role or "")
+    if wanted in roles:
+        return wanted
+    return next(role for role in _TICKET_VIEWER_PRECEDENCE if role in roles)
 
 
 def _iso(value) -> str | None:
@@ -182,20 +202,22 @@ def _request_message_items(*, quote_request, viewer_role: str, user):
         sender_role = _project_actor_role(
             role_map.get(str(message.sender_role or ""), "system"), viewer_role
         )
-        items.append(
-            _thread_item(
-                item_id=f"message-{message.id}",
-                item_type="message",
-                at=message.created_at,
-                viewer_role=viewer_role,
-                actor_role=sender_role,
-                actor_name=sender_label(message, message_role, user),
-                title="Message",
-                body=message.body,
-                stage=message.stage or None,
-                metadata={},
-            )
+        item = _thread_item(
+            item_id=f"message-{message.id}",
+            item_type="message",
+            at=message.created_at,
+            viewer_role=viewer_role,
+            actor_role=sender_role,
+            actor_name=sender_label(message, message_role, user),
+            title="Message",
+            body=message.body,
+            stage=message.stage or None,
+            metadata={},
         )
+        # Expose the projected role for clients which consume message rows
+        # directly; never expose a legacy raw SHOP value here.
+        item["sender_role"] = sender_role
+        items.append(item)
     return items
 
 
@@ -438,8 +460,19 @@ class JobTicketView(APIView):
         authenticated = bool(user is not None and getattr(user, "is_authenticated", False))
 
         if authenticated:
+            raw_role = get_request_active_role_raw(request)
+            try:
+                validated_role = validate_active_role(user, raw_role)
+            except ActiveRoleNotHeld as exc:
+                return Response(
+                    {"detail": str(exc)}, status=status.HTTP_403_FORBIDDEN
+                )
+            requested_role = validated_role if raw_role not in (None, "") else None
             viewer_role = ticket_viewer_role(
-                user=user, quote_request=quote_request, job=job
+                user=user,
+                quote_request=quote_request,
+                job=job,
+                requested_role=requested_role,
             )
             if viewer_role is None:
                 return Response(
