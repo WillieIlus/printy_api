@@ -19,6 +19,7 @@ from django.conf import settings
 from django.http import Http404, StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -31,15 +32,35 @@ from realtime import events, typing
 logger = logging.getLogger(__name__)
 
 
+class EventStreamRenderer(JSONRenderer):
+    """Negotiation-only renderer with the SSE media type.
+
+    The success path returns a plain ``StreamingHttpResponse`` whose
+    ``Content-Type`` is set explicitly, so this renderer only backs
+    negotiated error/serialized bodies (e.g. a 401 rendered for an
+    ``Accept: text/event-stream`` client). Subclassing JSONRenderer keeps
+    that error rendering valid.
+    """
+
+    media_type = "text/event-stream"
+    format = "sse"
+
+
 class EventStreamView(APIView):
     """The signed-in user's live event stream (SSE).
 
     Opening the stream counts as presence, exactly like a poll did, and a
     heartbeat touch every ``PRINTY_SSE_HEARTBEAT_SECONDS`` keeps it true
     for as long as the tab stays open.
+
+    Both native ``EventSource`` (``Accept: text/event-stream``) and the
+    fetch-based client (``Accept: application/json``) must pass content
+    negotiation; otherwise DRF rejects the stream request with 406 before
+    the permission check runs.
     """
 
     permission_classes = [IsAuthenticated]
+    renderer_classes = [EventStreamRenderer, JSONRenderer]
 
     def get(self, request):
         user = request.user
