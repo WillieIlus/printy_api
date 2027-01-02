@@ -229,6 +229,21 @@ class ManagedJob(TimeStampedModel):
     production_started_at = models.DateTimeField(null=True, blank=True)
     ready_at = models.DateTimeField(null=True, blank=True)
     delivered_at = models.DateTimeField(null=True, blank=True)
+    # --- physical dispatch (Job Ticket dispatch-only action) ----------------
+    # Distinct from `dispatched_at` above (the job was sent to a production
+    # shop) and from `delivered_at` (legacy mark-dispatched step). Recording
+    # physical dispatch means the finished parcel was handed to the
+    # rider/courier; the job stays `ready` — not delivered — until the buyer
+    # confirms receipt with the handover code.
+    physical_dispatched_at = models.DateTimeField(null=True, blank=True)
+    physical_dispatched_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="managed_jobs_physically_dispatched",
+        verbose_name=_("physically dispatched by"),
+    )
     completed_at = models.DateTimeField(null=True, blank=True)
     disputed_at = models.DateTimeField(null=True, blank=True)
     # --- delivery handover (Prompt 7) -------------------------------------

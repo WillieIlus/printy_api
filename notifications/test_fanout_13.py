@@ -276,7 +276,7 @@ class EventMatrixTests(FanoutBase):
         self.make_assignment(job, JobAssignmentStatus.READY)
         self._assert_event(
             "ready", job=job, actor=self.printer, expected_roles={"manager", "buyer"},
-            expected_actions={"manager": "coordinate_delivery"},
+            expected_actions={"manager": "record_dispatch"},
         )
         # issue reported -> manager
         job = self.make_job(status=ManagedJobStatus.IN_PRODUCTION, metadata=accepted)

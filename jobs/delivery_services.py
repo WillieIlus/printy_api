@@ -125,26 +125,38 @@ def mark_managed_job_delivered(*, managed_job: ManagedJob, actor=None, note: str
     )
     if managed_job.broker_id and not _dispatch_authorised:
         raise ValueError("The print manager has to approve the quality check before this job can be sent.")
-    if str(handover_code or "").strip():
+    _code_supplied = bool(str(handover_code or "").strip())
+    _code_existing = bool(managed_job.handover_code) and not _code_supplied
+    if _code_supplied:
         code = validate_new_handover_code(handover_code)
+    elif _code_existing:
+        # A dispatch-only record already put this code with the parcel; the
+        # legacy step must not silently replace it.
+        code = managed_job.handover_code
     else:
         code = generate_handover_code()
 
+    _first_physical_dispatch = managed_job.physical_dispatched_at is None
     managed_job.status = ManagedJobStatus.DELIVERED
     managed_job.delivered_at = timezone.now()
-    managed_job.handover_code = code
-    managed_job.handover_code_set_at = managed_job.delivered_at
-    managed_job.handover_code_set_by = actor if getattr(actor, "pk", None) else None
-    managed_job.handover_failed_attempts = 0
-    update_fields = [
-        "status",
-        "delivered_at",
-        "handover_code",
-        "handover_code_set_at",
-        "handover_code_set_by",
-        "handover_failed_attempts",
-        "updated_at",
-    ]
+    update_fields = ["status", "delivered_at", "updated_at"]
+    if not _code_existing:
+        managed_job.handover_code = code
+        managed_job.handover_code_set_at = managed_job.delivered_at
+        managed_job.handover_code_set_by = actor if getattr(actor, "pk", None) else None
+        managed_job.handover_failed_attempts = 0
+        update_fields += [
+            "handover_code",
+            "handover_code_set_at",
+            "handover_code_set_by",
+            "handover_failed_attempts",
+        ]
+    if _first_physical_dispatch:
+        # The legacy step is also a physical dispatch: stamp it so the field
+        # stays authoritative whichever path recorded the dispatch.
+        managed_job.physical_dispatched_at = managed_job.delivered_at
+        managed_job.physical_dispatched_by = actor if getattr(actor, "pk", None) else None
+        update_fields += ["physical_dispatched_at", "physical_dispatched_by"]
     if note:
         managed_job.operational_snapshot = {
             **managed_job.operational_snapshot,
@@ -165,17 +177,20 @@ def mark_managed_job_delivered(*, managed_job: ManagedJob, actor=None, note: str
     # Physical dispatch is its own attributable fact, distinct from the
     # manager's QC approval/dispatch authorisation above. The handover code
     # value is a private buyer receipt credential and is never written here.
-    record_job_status_event(
-        managed_job=managed_job,
-        actor=actor,
-        event_type=EVENT_PHYSICAL_DISPATCH,
-        summary="Job physically dispatched.",
-        metadata={
-            "status": managed_job.status,
-            "authorisation_evidence": _authorisation_evidence,
-            "handover_code_present": bool(code),
-        },
-    )
+    # Recorded once: if the dispatch-only action already recorded it, this
+    # legacy step must not duplicate the audit event.
+    if _first_physical_dispatch:
+        record_job_status_event(
+            managed_job=managed_job,
+            actor=actor,
+            event_type=EVENT_PHYSICAL_DISPATCH,
+            summary="Job physically dispatched.",
+            metadata={
+                "status": managed_job.status,
+                "authorisation_evidence": _authorisation_evidence,
+                "handover_code_present": bool(code),
+            },
+        )
     from jobs.order_events import record_order_event
 
     actor_id = getattr(actor, "id", None)
@@ -206,11 +221,138 @@ def mark_managed_job_delivered(*, managed_job: ManagedJob, actor=None, note: str
     return managed_job
 
 
+@transaction.atomic
+def record_managed_job_physical_dispatch(*, managed_job: ManagedJob, actor=None, note: str = "", handover_code=None) -> ManagedJob:
+    """Record physical dispatch only — the finished parcel was handed over.
+
+    This is the Job Ticket dispatch-only action. Unlike
+    ``mark_managed_job_delivered`` it does NOT mark the job delivered and
+    does not complete anything: status and ``delivered_at`` are unchanged,
+    and the buyer still completes the job by entering the handover code
+    (``confirm_managed_job_completed`` accepts the job once physical
+    dispatch is recorded).
+
+    Authority: with a manager on the job, dispatch requires the manager's
+    QC approval / dispatch authorisation evidence (see
+    ``_manager_dispatch_authorisation``); the evidence is written to the
+    append-only audit trail. The handover code travels with the parcel: a
+    caller-supplied code wins, an existing code is reused, otherwise the
+    server generates one — its value is never written to audit metadata.
+
+    Idempotent: recording dispatch twice (or after the legacy
+    mark-dispatched step already dispatched the job) returns the job
+    unchanged and never changes the recorded handover code.
+    """
+    if managed_job.physical_dispatched_at or managed_job.status in {
+        ManagedJobStatus.DELIVERED,
+        ManagedJobStatus.COMPLETED,
+        ManagedJobStatus.CANCELLED,
+        ManagedJobStatus.DISPUTED,
+    }:
+        return managed_job
+    if managed_job.status not in {
+        ManagedJobStatus.IN_PRODUCTION,
+        ManagedJobStatus.FINISHING,
+        ManagedJobStatus.READY,
+    }:
+        raise ValueError(
+            f"Cannot record dispatch from '{managed_job.status}'. Allowed states: in_production, finishing, ready "
+            "(the quality check must be approved first)."
+        )
+    _dispatch_authorised, _authorisation_evidence = _manager_dispatch_authorisation(
+        managed_job, _active_assignment(managed_job)
+    )
+    if managed_job.broker_id and not _dispatch_authorised:
+        raise ValueError("The print manager has to approve the quality check before this job can be sent.")
+
+    now = timezone.now()
+    managed_job.physical_dispatched_at = now
+    managed_job.physical_dispatched_by = actor if getattr(actor, "pk", None) else None
+    update_fields = ["physical_dispatched_at", "physical_dispatched_by", "updated_at"]
+    if str(handover_code or "").strip():
+        managed_job.handover_code = validate_new_handover_code(handover_code)
+    elif not managed_job.handover_code:
+        managed_job.handover_code = generate_handover_code()
+    # else: a code is already recorded with the parcel — keep it and its
+    # original stamps; only stamp below when this call sets the code.
+    if managed_job.handover_code and (
+        str(handover_code or "").strip() or not managed_job.handover_code_set_at
+    ):
+        managed_job.handover_code_set_at = now
+        managed_job.handover_code_set_by = managed_job.physical_dispatched_by
+        managed_job.handover_failed_attempts = 0
+        update_fields += [
+            "handover_code",
+            "handover_code_set_at",
+            "handover_code_set_by",
+            "handover_failed_attempts",
+        ]
+    if note:
+        managed_job.operational_snapshot = {
+            **managed_job.operational_snapshot,
+            "dispatch_note": note,
+            "physical_dispatched_at": now.isoformat(),
+        }
+        update_fields.append("operational_snapshot")
+    managed_job.save(update_fields=update_fields)
+
+    # Physical dispatch is its own attributable fact, distinct from the
+    # manager's QC approval/dispatch authorisation and from delivery. The
+    # handover code value is never written to the audit trail.
+    record_job_status_event(
+        managed_job=managed_job,
+        actor=actor,
+        event_type=EVENT_PHYSICAL_DISPATCH,
+        summary="Job physically dispatched.",
+        metadata={
+            "status": managed_job.status,
+            "authorisation_evidence": _authorisation_evidence,
+            "handover_code_present": bool(managed_job.handover_code),
+            "physical_dispatched_at": now.isoformat(),
+            "note": note,
+        },
+    )
+    from jobs.order_events import record_order_event
+
+    actor_id = getattr(actor, "id", None)
+    actor_role = (
+        "printer"
+        if actor_id and managed_job.assigned_shop_id and managed_job.assigned_shop.owner_id == actor_id
+        else "manager"
+        if actor_id and managed_job.broker_id == actor_id
+        else "system"
+    )
+    record_order_event(
+        event_type="dispatched",
+        actor=actor,
+        actor_role=actor_role,
+        managed_job=managed_job,
+        recipient_roles=("buyer",),
+        payload={"status": managed_job.status, "physical_dispatched_at": now.isoformat()},
+    )
+    # No "delivered" fan-out here: dispatch is not delivery, and the buyer
+    # receipt confirmation (with its notification) stays a separate step.
+    from notifications.fanout import resolve_actions
+
+    resolve_actions(managed_job, ["record_dispatch"], user=actor)
+    return managed_job
+
+
+def _receipt_confirmable(managed_job: ManagedJob) -> bool:
+    """True when the buyer may confirm receipt: legacy-delivered, or ready
+    with physical dispatch recorded via the dispatch-only action."""
+    return managed_job.status == ManagedJobStatus.DELIVERED or (
+        managed_job.status == ManagedJobStatus.READY
+        and managed_job.physical_dispatched_at is not None
+    )
+
+
 def confirm_managed_job_completed(*, managed_job: ManagedJob, actor=None, note: str = "", handover_code=None) -> ManagedJob:
     """The buyer (or ops on the buyer's behalf) confirms receipt: "I received it".
 
     Allowed owners: OPS_ACTOR, CLIENT_ACTOR. Precondition status: delivered
-    (the printer has marked it dispatched); completed is an idempotent no-op.
+    (the legacy mark-dispatched step), or ready with physical dispatch
+    recorded (the dispatch-only action); completed is an idempotent no-op.
     The handover code recorded at dispatch must be entered (Prompt 7). A wrong
     code is counted and the job stays delivered; after MAX_FAILED_ATTEMPTS the
     code is locked. A job dispatched before handover codes existed (no code on
@@ -222,10 +364,10 @@ def confirm_managed_job_completed(*, managed_job: ManagedJob, actor=None, note: 
     """
     if managed_job.status == ManagedJobStatus.COMPLETED:
         return managed_job
-    if managed_job.status != ManagedJobStatus.DELIVERED:
+    if not _receipt_confirmable(managed_job):
         raise ValueError(
             f"Cannot confirm completion from '{managed_job.status}'. Allowed states: delivered "
-            "(the printer must mark it dispatched first)."
+            "(dispatch must be recorded first)."
         )
 
     error = None
@@ -233,8 +375,8 @@ def confirm_managed_job_completed(*, managed_job: ManagedJob, actor=None, note: 
         managed_job = ManagedJob.objects.select_for_update(of=("self",)).get(pk=managed_job.pk)
         if managed_job.status == ManagedJobStatus.COMPLETED:
             return managed_job
-        if managed_job.status != ManagedJobStatus.DELIVERED:
-            raise ValueError(f"Cannot confirm completion from '{managed_job.status}'. Allowed states: delivered.")
+        if not _receipt_confirmable(managed_job):
+            raise ValueError(f"Cannot confirm completion from '{managed_job.status}'. Allowed states: delivered, or ready after physical dispatch.")
         if managed_job.handover_code:
             if managed_job.handover_failed_attempts >= MAX_FAILED_ATTEMPTS:
                 raise HandoverCodeError(

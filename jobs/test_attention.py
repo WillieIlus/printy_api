@@ -230,7 +230,7 @@ class AttentionTests(Stage1BActionBase):
             ("payment_art_claim", "buyer", False, None, {"artwork_workflow": {"source": "manager_holds", "claim_state": "claimed"}}),
             ("payment_dispatch", "manager", True, "dispatch_job", artwork_accepted),
             ("payment_dispatch", "buyer", False, None, artwork_accepted),
-            ("ready", "manager", True, "coordinate_delivery", artwork_accepted),
+            ("ready", "manager", True, "record_dispatch", artwork_accepted),
             ("ready", "printer", False, None, artwork_accepted),
             ("delivered", "buyer", True, "confirm_delivery", artwork_accepted),
             ("completed", "buyer", False, None, artwork_accepted),
@@ -331,16 +331,16 @@ class AttentionTests(Stage1BActionBase):
         self.assertEqual(step["next_action"]["label"], "Printing done")
         self.assertEqual(attention["primary_code"], "advance_production")
 
-    def test_printer_ready_for_dispatch_attention_is_mark_dispatched(self):
+    def test_printer_ready_for_dispatch_attention_is_record_dispatch(self):
         job, assignment = self.make_qc_job()
         self.complete_printer_stage(job, "quality_check", "completed", "Quality check")
         progress = build_printer_progress(assignment)
         self.assertEqual(progress["next_action"]["stage_key"], "ready_for_dispatch")
         step, attention = self._job_attention(job, "printer")
-        self.assertEqual(step["next_action"]["key"], "mark_dispatched")
+        self.assertEqual(step["next_action"]["key"], "record_dispatch")
         self.assertEqual(step["next_action"]["label"], "Mark dispatched")
         self.assertTrue(attention["needs_you"])
-        self.assertEqual(attention["primary_code"], "mark_dispatched")
+        self.assertEqual(attention["primary_code"], "record_dispatch")
         self.assertEqual(attention["reasons"][0]["target"], f"/app/printer/jobs/{assignment.id}")
 
     def test_printer_acknowledge_artwork_and_proof_upload_details(self):

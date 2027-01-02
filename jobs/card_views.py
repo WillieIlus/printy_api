@@ -29,6 +29,7 @@ from jobs.handover import HANDOVER_COMPLETE_MESSAGE, HandoverCodeError
 from jobs.delivery_services import (
     confirm_managed_job_completed,
     mark_managed_job_delivered,
+    record_managed_job_physical_dispatch,
 )
 from jobs.models import ManagedJob
 from jobs.printer_workflow import (
@@ -207,7 +208,21 @@ def _perform_next_action(*, job: ManagedJob, request, code: str, note: str) -> b
         )
         return True
 
+    if code == "record_dispatch":
+        # Dispatch-only: records the parcel handover (and its handover code)
+        # without marking the job delivered; buyer receipt stays separate.
+        record_managed_job_physical_dispatch(
+            managed_job=job,
+            actor=user,
+            note=note,
+            handover_code=str(request.data.get("handover_code") or ""),
+        )
+        return True
+
     if code in {"coordinate_delivery", "mark_dispatched"}:
+        # Legacy combined step: records dispatch AND marks delivered. Still
+        # accepted for older callers (see the dispatch-family check in the
+        # view); new surfaces use record_dispatch.
         mark_managed_job_delivered(
             managed_job=job,
             actor=user,
@@ -305,7 +320,13 @@ class ManagedJobNextActionView(APIView):
         step = resolve_next_step(job, resolver_role)
         current_code = str((step.get("next_action") or {}).get("key") or "none")
 
-        if code != current_code:
+        # Dispatch-family equivalence: the resolver now offers the
+        # dispatch-only `record_dispatch`, but older callers still send the
+        # legacy combined codes (and vice versa). Any family member is a
+        # valid performance of the current dispatch step — the handler runs
+        # exactly the service the caller asked for, each evidence-gated.
+        _dispatch_family = {"record_dispatch", "mark_dispatched", "coordinate_delivery"}
+        if code != current_code and not (code in _dispatch_family and current_code in _dispatch_family):
             if _recent_action(job=job, code=code, user=request.user):
                 return Response(
                     {

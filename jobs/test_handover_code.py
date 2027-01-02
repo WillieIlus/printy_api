@@ -95,7 +95,10 @@ class MarkDispatchedNeedsHandoverCodeTests(HandoverBase):
                               ("quality_check", "completed")):
             self.complete_printer_stage(job, stage, action)
         step = resolve_next_step(job, "printer")
-        self.assertEqual(step["next_action"]["key"], "mark_dispatched")
+        # The resolver now offers the dispatch-only action; the legacy
+        # combined code below is still accepted by the endpoint (dispatch
+        # family) and performs the legacy delivered step.
+        self.assertEqual(step["next_action"]["key"], "record_dispatch")
         self.assertFalse(step["next_action"]["params"].get("requires_handover_code"))
 
         ok = self.post_action(user=self.printer, role="production", job=job, code="mark_dispatched")

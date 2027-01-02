@@ -370,6 +370,8 @@ def _derive_stage_timestamps(
     elif stage_key == "delivery":
         if entered_at is None:
             entered_at = (
+                _dt(getattr(job, "physical_dispatched_at", None)) if job is not None else None
+            ) or (
                 _printer_stage_time(printer_progress or {}, "ready_for_dispatch", "started_at")
                 or ready_at
                 or dispatched_at
