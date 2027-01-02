@@ -116,8 +116,21 @@ def create_request_for_client(
             ],
         },
     )
-    quote_request.request_reference = f"QR-{timezone.now():%Y%m%d}-{quote_request.id:04d}"
+    # Canonical Job Ticket reference is JT-...; the legacy QR-... value this
+    # path used to store is preserved as an alias so already-issued QR links
+    # keep resolving to the same ticket (migration 0016 contract).
+    from quotes.models import JobTicketReferenceAlias
+    from quotes.ticket_references import build_ticket_reference
+
+    legacy_reference = f"QR-{timezone.now():%Y%m%d}-{quote_request.id:04d}"
+    quote_request.request_reference = build_ticket_reference(
+        quote_request.id, when=quote_request.created_at
+    )
     quote_request.save(update_fields=["request_reference", "updated_at"])
+    JobTicketReferenceAlias.objects.get_or_create(
+        reference_key=legacy_reference.upper(),
+        defaults={"quote_request": quote_request, "reference": legacy_reference},
+    )
 
     logger.info(
         "manager_created_client_request manager_id=%s quote_request_id=%s client_user_id=%s",

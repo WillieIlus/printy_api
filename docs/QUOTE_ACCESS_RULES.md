@@ -2,6 +2,10 @@
 
 Clear permission rules to prevent quote data leaking across shops/customers.
 
+> **Scope:** sections 1–6 describe the legacy marketplace permission classes
+> and querysets. The newer JT ticket endpoint has its own access contract in
+> section 7; it must not be implemented by broadening the legacy buyer querysets.
+
 ---
 
 ## 1. Customers
@@ -72,3 +76,26 @@ Clear permission rules to prevent quote data leaking across shops/customers.
 | **Customer job visibility** | Added `GET /jobs/?as_customer=1` for customers to see jobs from their accepted quotes. |
 | **Job write actions** | Customers can only read jobs; create/update/delete/processes restricted to shop owner. |
 | **ProductionOrderWriteSerializer** | `_get_shop_from_request` now verifies ownership when creating jobs without `quote`. |
+
+---
+
+## 7. Job Ticket endpoint (current guest contract)
+
+`GET /api/tickets/<reference>/` is a separate read-only projection, not an
+extension of the legacy creator-only quote-request queryset.
+
+- Authenticated staff, managers, buyers, printers and admins use the existing
+  role predicates in `api/ticket_views.py`; an authenticated stranger gets
+  403 for a known ticket.
+- A signed-out caller may read only a guest-created request (no `created_by`,
+  `on_behalf_of`, or `created_by_manager` account link) after supplying the
+  stored `phone` or `email` query parameter. Local and international phone
+  forms are accepted. The response uses the buyer projection with `user=None`.
+- Unknown references, missing/wrong contacts, and anonymous attempts to read
+  account-backed tickets all return the same generic 404. A public reference
+  alone never grants access.
+- Ticket lookups are rate-limited per trusted IP and per reference.
+
+The account-scoped `for_buyer`, `for_buyer_or_seller`, and item querysets in
+`core/querysets.py` intentionally remain account-only. Guest ticket access is
+enforced by the endpoint's contact check, not by making those querysets public.

@@ -8,6 +8,7 @@ from decimal import Decimal
 
 from django.apps import apps as django_apps
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -24,7 +25,7 @@ from jobs.delivery_services import (
     _manager_dispatch_authorisation,
     mark_managed_job_delivered,
 )
-from jobs.models import JobAssignment, JobStatusEvent, ManagedJob
+from jobs.models import JobAssignment, JobStatusEvent, ManagedJob, OrderEvent
 from jobs.printer_workflow import (
     PrinterWorkflowError,
     approve_quality_check,
@@ -70,6 +71,9 @@ class TicketReferenceResolutionTests(TestCase):
         self.assertTrue(reference.startswith("JT-"), reference)
         self.assertTrue(reference.endswith(f"-{request.pk:04d}"), reference)
         self.assertEqual(request.ticket_id, reference)
+        # The blank-create path persists the reference, not just the property.
+        self.assertTrue(request.request_reference.startswith("JT-"))
+        self.assertEqual(resolve_job_ticket_request(request.request_reference).pk, request.pk)
         resolved = resolve_job_ticket_request(reference)
         self.assertIsNotNone(resolved)
         self.assertEqual(resolved.pk, request.pk)
@@ -102,6 +106,13 @@ class TicketReferenceResolutionTests(TestCase):
         request = _make_request(reference="")
         self.assertEqual(resolve_job_ticket_request(f"QR-{request.pk}").pk, request.pk)
         self.assertEqual(resolve_job_ticket_request(f"JT-{request.pk}").pk, request.pk)
+        self.assertEqual(resolve_job_ticket_request(str(request.pk)).pk, request.pk)
+        job = ManagedJob.objects.create(
+            title="Ticket reference job",
+            source_quote_request=request,
+            managed_reference="MJ-TICKET-REF-TEST",
+        )
+        self.assertEqual(resolve_job_ticket_request(job.managed_reference).pk, request.pk)
         self.assertIsNone(resolve_job_ticket_request(""))
         self.assertIsNone(resolve_job_ticket_request(None))
         self.assertIsNone(resolve_job_ticket_request("JT-999999"))
@@ -437,7 +448,8 @@ class JobTicketEndpointTests(TestCase):
 
     def test_unknown_anonymous_and_stranger_are_refused(self):
         self.assertEqual(self._get("JT-999999", user=self.buyer).status_code, 404)
-        self.assertEqual(self._get(self.ticket_reference, user=None).status_code, 401)
+        # Account-backed tickets never fall back to anonymous contact access.
+        self.assertEqual(self._get(self.ticket_reference, user=None).status_code, 404)
         self.assertEqual(self._get(self.ticket_reference, user=self.stranger).status_code, 403)
         # A public reference alone is not a credential for anyone else either.
         self.assertEqual(self._get("QR-20260101-4242", user=self.stranger).status_code, 403)
@@ -556,6 +568,172 @@ class JobTicketEndpointTests(TestCase):
             self.assertEqual(response.status_code, 200, response.content)
             self.assertNotIn("ZZ9SECRET", response.content.decode())
         self.assertEqual(job.handover_code, "ZZ9SECRET")
+
+
+@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
+class GuestJobTicketEndpointTests(TestCase):
+    """Contact-verified guests must not be locked out of their own ticket."""
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.api = APIClient()
+        self.manager = User.objects.create_user(
+            email="guest-ticket-manager@example.com",
+            password="pass",
+            role=User.Role.PARTNER,
+            name="Guest Ticket Manager",
+        )
+        self.printer = User.objects.create_user(
+            email="guest-ticket-printer@example.com",
+            password="pass",
+            role=User.Role.PRODUCTION,
+            name="Guest Ticket Printer",
+        )
+        self.stranger = User.objects.create_user(
+            email="guest-ticket-stranger@example.com",
+            password="pass",
+            role=User.Role.CLIENT,
+        )
+        self.shop = Shop.objects.create(
+            owner=self.printer,
+            name="Secret Guest Shop",
+            slug="secret-guest-shop",
+            is_active=True,
+        )
+        self.request = _make_request(
+            created_by=None,
+            manager=self.manager,
+            shop=self.shop,
+        )
+        self.request.customer_email = "guest-buyer@example.com"
+        self.request.customer_phone = "0712345678"
+        self.request.request_reference = build_ticket_reference(
+            self.request.pk, self.request.created_at
+        )
+        self.request.save(update_fields=["customer_email", "customer_phone", "request_reference", "updated_at"])
+        self.ticket_reference = self.request.request_reference
+        self.legacy_reference = "QR-20260102-4242"
+        JobTicketReferenceAlias.objects.create(
+            quote_request=self.request, reference=self.legacy_reference
+        )
+
+    def _get(self, reference=None, *, user=None, **params):
+        self.api.force_authenticate(user=user)
+        reference = reference or self.ticket_reference
+        return self.api.get(f"/api/tickets/{reference}/", params)
+
+    def test_guest_can_read_by_phone_email_and_preserved_reference(self):
+        for params in (
+            {"phone": "0712345678"},
+            {"phone": "+254712345678"},
+            {"email": "GUEST-BUYER@example.com"},
+        ):
+            with self.subTest(params=params):
+                response = self._get(user=None, **params)
+                self.assertEqual(response.status_code, 200, response.content)
+                self.assertEqual(response.json()["viewer_role"], "buyer")
+                self.assertEqual(response.json()["ticket_reference"], self.ticket_reference)
+                self.assertNotIn(self.shop.name, response.content.decode())
+
+        by_alias = self._get(self.legacy_reference, phone="0712345678")
+        self.assertEqual(by_alias.status_code, 200, by_alias.content)
+        self.assertEqual(by_alias.json()["quote_request_id"], self.request.pk)
+        by_bare_id = self._get(str(self.request.pk), phone="0712345678")
+        self.assertEqual(by_bare_id.status_code, 200, by_bare_id.content)
+
+    def test_anonymous_failures_are_generic_and_do_not_probe_references(self):
+        account_request = _make_request(created_by=self.manager)
+        account_request.customer_phone = "0712345678"
+        account_request.save(update_fields=["customer_phone", "updated_at"])
+        probes = [
+            self._get(),
+            self._get(phone="0700000000"),
+            self._get(email="wrong@example.com"),
+            self._get("JT-999999", phone="0712345678"),
+            self._get(account_request.ticket_reference, phone="0712345678"),
+        ]
+        for response in probes:
+            self.assertEqual(response.status_code, 404, response.content)
+            self.assertEqual(response.json(), {"detail": "Job ticket not found."})
+
+    def test_authenticated_roles_and_stranger_403_are_preserved(self):
+        manager = self._get(user=self.manager)
+        self.assertEqual(manager.status_code, 200, manager.content)
+        self.assertEqual(manager.json()["viewer_role"], "manager")
+
+        printer = self._get(user=self.printer)
+        self.assertEqual(printer.status_code, 200, printer.content)
+        self.assertEqual(printer.json()["viewer_role"], "printer")
+
+        # A contact in the query string must not turn an authenticated
+        # stranger into the guest buyer.
+        stranger = self._get(user=self.stranger, phone="0712345678")
+        self.assertEqual(stranger.status_code, 403, stranger.content)
+
+    def test_ticket_lookup_is_throttled(self):
+        from django.conf import settings
+
+        framework = dict(settings.REST_FRAMEWORK)
+        rates = dict(framework.get("DEFAULT_THROTTLE_RATES") or {})
+        rates.update(ticket_lookup_ip="1/min", ticket_lookup_reference="1/min")
+        framework["DEFAULT_THROTTLE_RATES"] = rates
+        with override_settings(REST_FRAMEWORK=framework):
+            first = self._get(phone="0712345678")
+            second = self._get("JT-999999", phone="0712345678")
+        self.assertEqual(first.status_code, 200, first.content)
+        self.assertEqual(second.status_code, 429, second.content)
+
+    def test_guest_job_projection_is_safe_without_an_account_user(self):
+        quote = Quote.objects.create(
+            quote_request=self.request,
+            shop=self.shop,
+            created_by=self.manager,
+            status=QuoteOfferStatus.ACCEPTED,
+            accepted_at=timezone.now(),
+            total=Decimal("1800.00"),
+        )
+        job = ManagedJob.objects.create(
+            title="Guest job",
+            source_quote_request=self.request,
+            source_quote=quote,
+            client=None,
+            broker=self.manager,
+            assigned_shop=self.shop,
+            created_by=None,
+            status=ManagedJobStatus.DELIVERED,
+            payment_status=ManagedJobPaymentStatus.CONFIRMED,
+            accepted_at=timezone.now(),
+            handover_code="GUESTSECRET",
+        )
+        QuoteRequestMessage.objects.create(
+            quote_request=self.request,
+            managed_job=job,
+            sender=self.manager,
+            recipient=None,
+            sender_role=QuoteRequestMessage.SenderRole.MANAGER,
+            recipient_role=QuoteRequestMessage.RecipientRole.CLIENT,
+            visibility=QuoteRequestMessage.JobVisibility.CLIENT_MANAGER,
+            body="Guest job update",
+        )
+        OrderEvent.objects.create(
+            quote_request=self.request,
+            managed_job=job,
+            actor=self.manager,
+            actor_role="manager",
+            event_type=OrderEvent.QUOTE_SENT,
+            payload={"note": "Guest timeline update"},
+        )
+
+        response = self._get(phone="0712345678")
+        self.assertEqual(response.status_code, 200, response.content)
+        payload = response.json()
+        self.assertEqual(payload["viewer_role"], "buyer")
+        self.assertEqual(payload["job_id"], job.pk)
+        self.assertIn("Guest job update", response.content.decode())
+        self.assertIn("Guest timeline update", response.content.decode())
+        self.assertNotIn(self.shop.name, response.content.decode())
+        self.assertNotIn("GUESTSECRET", response.content.decode())
 
 
 @override_settings(EMAIL_OUTBOX_SEND_ASYNC=False)

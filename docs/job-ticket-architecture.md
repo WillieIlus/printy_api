@@ -17,9 +17,11 @@ resolving to exactly the same ticket forever. One deterministic resolver
 (`jobs/canonical_job.py`) decides which `ManagedJob` belongs to a ticket.
 Customers see exactly five stages — Quote, Payment, Artwork, Production,
 Delivery — with finishing/QC as Production overlays. A new read-only,
-authenticated, role-projected endpoint `GET /api/tickets/<reference>/`
-accepts JT or legacy QR references and federates the existing thread,
-timeline, quote and card projections without copying or creating anything.
+role-projected endpoint `GET /api/tickets/<reference>/` accepts JT, legacy QR,
+MJ and intake-id references. Authenticated parties use their account roles;
+contact-verified guests use the buyer projection. The endpoint federates the
+existing thread, timeline, quote and card projections without copying or
+creating anything.
 
 ## 2. Entity / event / message map (what connects to the ticket, through what)
 
@@ -52,13 +54,18 @@ preserved because the same rows are read.
 
 ### Generation (new tickets)
 
-All five `QuoteRequest` creation sites now mint `JT-...` via the existing
+The explicit `QuoteRequest` creation sites mint `JT-...` via the existing
 `_build_reference("JT", id)` helper (date + zero-padded id — unique by PK):
 
 - `quotes/services_workflow.py` (authenticated intake, manager broadcast intake)
 - `quotes/builder_service.py` (single-item builder)
 - `quotes/direct_shop_submission.py` (direct-shop public intake)
 - `quotes/partner_services.py` (partner/manager-direct quote)
+- `clients/services/managed_clients.py` (manager-created client request, with its old QR value preserved as an alias)
+
+As a final invariant, `QuoteRequest.save()` backfills a blank reference after
+the row has a PK. This covers legacy/custom creation paths such as the customer
+create serializer without changing any non-blank canonical or legacy value.
 
 `Quote` references (`Q-...`) and draft references are unchanged.
 `ManagedJob.managed_reference` (`MJ-...`) is unchanged; request-less jobs
@@ -71,8 +78,10 @@ keep the MJ fallback exactly as before.
 1. Stored `request_reference` exact (case-insensitive) hit — covers canonical
    JT rows and not-yet-migrated QR rows.
 2. Alias table hit on the upper-cased key — covers every migrated QR.
-3. Id fallback: `JT-<id>` / `QR-<id>` bare form, and the full dated form
-   (trailing segment = id; the Law 10.1 fallback shape, either prefix).
+3. `MJ-...` managed-job reference, resolved through its `source_quote_request`.
+4. Id fallback: `JT-<id>` / `QR-<id>` bare form, and the full dated form
+   (trailing segment = id; the Law 10.1 fallback shape, either prefix), plus
+   the bare numeric intake id returned at creation.
 
 `public_reference_for_request()` derives the canonical JT for display
 without writing (stored JT wins as-is; blank/legacy stored values derive
@@ -167,9 +176,11 @@ while artwork is `current` (truth wins over position, preserved from
 
 ## 6. Ticket endpoint (`api/ticket_views.py`)
 
-`GET /api/tickets/<reference>/` — reference may be canonical `JT-...` or any
-legacy `QR-...` alias. Authenticated (`IsAuthenticated`); unknown reference
-→ 404; no access → 403. Payload:
+`GET /api/tickets/<reference>/` — reference may be canonical `JT-...`, any
+legacy `QR-...` alias, an `MJ-...` job reference, or the bare intake id.
+Unknown references return 404. Authenticated strangers receive 403 for a
+known ticket; anonymous callers receive the same generic 404 for unknown
+references, missing/wrong contacts, and account-backed tickets. Payload:
 
 - `ticket` — `build_ticket` over the canonical job (or the request pre-job),
   five stages (§5).
@@ -197,8 +208,16 @@ admin; assigned/creating manager, job broker, or manager-calculator manager
 any quote shop owner, or assigned shop owner → printer. Manager precedes
 buyer (a partner who created a request on behalf of a client sees the
 manager projection). No admin serializers are reused; every section comes
-from the existing role-aware projections. Public references are identifiers,
-not credentials: anonymous gets 401, strangers 403.
+from the existing role-aware projections.
+
+`AllowAny` is intentional only at the routing/permission layer: a reference
+is still not a credential. For an anonymous caller, the ticket must have no
+`created_by`, `on_behalf_of`, or `created_by_manager` account link, and the
+query string must contain the stored phone or email (local and international
+phone forms are accepted). A successful guest receives the buyer projection
+with `user=None`; account-backed tickets never use this fallback. Signed-in
+strangers remain 403 even if they supply a matching contact. Lookups are
+throttled per trusted client IP (`60/min`) and per reference (`30/min`).
 
 ## 7. Role-visibility matrix (ticket payload)
 
@@ -213,6 +232,10 @@ not credentials: anonymous gets 401, strangers 403.
 | Payments in thread | own payment state (existing card projection) | ✔ | ✘ (no payment info, printer card rule) | ✔ |
 | Handover code | ✘ stripped (receipt via tracked-jobs payload) | ✘ stripped | ✘ stripped | ✘ stripped |
 | Timeline actor identity | role labels only | ✔ | role labels only | ✔ |
+
+A contact-verified guest uses the **Buyer** column, with no account user in
+the projection; the same shop-identity, pricing, contact, thread-audience and
+handover-secret restrictions apply.
 
 ## 8. Dispatch / QC authority model (formalised audit chain)
 
@@ -253,8 +276,9 @@ there is no manager gate. Behaviour of existing flows is unchanged;
 existing delivery/QC suites pass unmodified.
 
 Parcel safety: JT/QR may be printed on parcels; it resolves only through
-the authenticated ticket endpoint or the contact-checked track endpoints.
-The private handover PIN/OTP is never printed or exposed on ticket payloads.
+the role/contact-checked ticket endpoint or the contact-checked track
+endpoints. The private handover PIN/OTP is never printed or exposed on ticket
+payloads.
 
 ## 9. Changed files
 

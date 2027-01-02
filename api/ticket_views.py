@@ -6,12 +6,24 @@ connects the whole journey through existing FKs: the canonical
 conversation before and after payment), order events, files and payments are
 federated read-only — viewing never creates, copies or moves records.
 
-Authenticated and role-projected. The public JT/QR reference is an
-identifier, not a credential: possession of it grants nothing by itself, and
-the payload never exposes delivery secrets (handover PIN/OTP), buyer
-contacts to non-buyers, shop identity/pricing to buyers, or manager margin.
-Admin serializers are never reused here; every section is built by the
-existing role-aware projections.
+Role-projected. The public JT/QR reference is an identifier, not a
+credential: possession of it grants nothing by itself, and the payload never
+exposes delivery secrets (handover PIN/OTP), buyer contacts to non-buyers,
+shop identity/pricing to buyers, or manager margin. Admin serializers are
+never reused here; every section is built by the existing role-aware
+projections.
+
+Signed-in parties use their account (buyer/manager/printer/admin). A
+non-signed-in guest who created the ticket without an account
+(``POST /api/quote-requests/guest-by-phone/`` — the phone was already
+OTP-verified at submission) views it with the buyer projection by passing
+``?phone=<number on the ticket>`` (or ``?email=``), mirroring the Law 7.7 /
+Law 11 signed-out track lookup. Guest access is limited to guest-created
+tickets (``created_by`` is null); account holders must sign in. Unknown
+references, missing/wrong contacts and non-guest tickets for signed-out
+callers all return the same generic 404 so the endpoint cannot be used to
+probe which references exist, and lookups are throttled per IP and per
+reference.
 """
 
 from __future__ import annotations
@@ -22,9 +34,11 @@ from django.core.exceptions import ObjectDoesNotExist
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from api.throttling import TicketLookupIPThrottle, TicketLookupReferenceThrottle
 
 from accounts.services.client_visibility import (
     client_user_for_quote_request,
@@ -365,32 +379,86 @@ def build_job_ticket_payload(*, quote_request, job, viewer_role: str, user) -> d
     }
 
 
-class JobTicketView(APIView):
-    """GET /api/tickets/<reference>/ — reference may be JT-... or legacy QR-...."""
+def _significant_phone(value) -> str:
+    """Return the comparable digits for local/international Kenyan numbers."""
+    digits = "".join(character for character in str(value or "") if character.isdigit())
+    return digits[-9:] if len(digits) >= 9 else ""
 
-    permission_classes = [IsAuthenticated]
+
+def _guest_contact_matches(*, request, quote_request) -> bool:
+    """Check the contact stored on a genuinely guest-created ticket.
+
+    Account-linked requests never use this fallback, even when the caller
+    knows their contact details. Phone comparison accepts the local and
+    international forms used by the existing signed-out tracking endpoints.
+    """
+    if any(
+        getattr(quote_request, field, None) is not None
+        for field in ("created_by_id", "on_behalf_of_id", "created_by_manager_id")
+    ):
+        return False
+
+    provided_email = str(request.query_params.get("email") or "").strip().lower()
+    stored_email = str(quote_request.customer_email or "").strip().lower()
+    if provided_email and stored_email and provided_email == stored_email:
+        return True
+
+    provided_phone = str(request.query_params.get("phone") or "").strip()
+    significant = _significant_phone(provided_phone)
+    if not significant:
+        return False
+    stored_phone = _significant_phone(quote_request.customer_phone)
+    return bool(stored_phone and significant == stored_phone)
+
+
+class JobTicketView(APIView):
+    """GET /api/tickets/<reference>/ — JT, legacy QR, or a job reference.
+
+    Authenticated parties keep their existing role-based access. Anonymous
+    callers can read only a guest-created ticket after supplying its stored
+    phone or email; every anonymous failure is the same generic 404.
+    """
+
+    permission_classes = [AllowAny]
+    throttle_classes = [TicketLookupIPThrottle, TicketLookupReferenceThrottle]
+
+    @staticmethod
+    def _not_found():
+        return Response(
+            {"detail": "Job ticket not found."},
+            status=status.HTTP_404_NOT_FOUND,
+        )
 
     def get(self, request, reference):
         quote_request = resolve_job_ticket_request(reference)
         if quote_request is None:
-            return Response(
-                {"detail": "Job ticket not found."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return self._not_found()
         job = canonical_managed_job_for_request(quote_request)
-        viewer_role = ticket_viewer_role(
-            user=request.user, quote_request=quote_request, job=job
-        )
-        if viewer_role is None:
-            return Response(
-                {"detail": "Not authorized."},
-                status=status.HTTP_403_FORBIDDEN,
+        user = getattr(request, "user", None)
+        authenticated = bool(user is not None and getattr(user, "is_authenticated", False))
+
+        if authenticated:
+            viewer_role = ticket_viewer_role(
+                user=user, quote_request=quote_request, job=job
             )
+            if viewer_role is None:
+                return Response(
+                    {"detail": "Not authorized."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+        else:
+            if not _guest_contact_matches(request=request, quote_request=quote_request):
+                return self._not_found()
+            viewer_role = "buyer"
+            # Projections accept a nullable viewer. Do not pass AnonymousUser
+            # through account-only code paths for a contact-verified guest.
+            user = None
+
         return Response(
             build_job_ticket_payload(
                 quote_request=quote_request,
                 job=job,
                 viewer_role=viewer_role,
-                user=request.user,
+                user=user,
             )
         )

@@ -57,6 +57,10 @@ class IntakeSessionKeyDedupeTestCase(TestCase):
         self.assertEqual(second.status_code, 200, second.content)
         self.assertTrue(second.json()["already_submitted"])
         self.assertEqual(second.json()["intake_id"], first.json()["intake_id"])
+        self.assertTrue(first.json()["ticket_reference"].startswith("JT-"))
+        self.assertEqual(second.json()["ticket_reference"], first.json()["ticket_reference"])
+        stored = QuoteRequest.objects.get(pk=first.json()["intake_id"])
+        self.assertEqual(stored.request_reference, first.json()["ticket_reference"])
         self.assertEqual(QuoteRequest.objects.filter(created_by=self.buyer).count(), 1)
 
     def test_different_session_keys_create_separate_requests(self):
