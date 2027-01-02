@@ -31,8 +31,11 @@ class ProductScopedQuerySet(models.QuerySet):
 
 
 class QuoteRequestQuerySet(models.QuerySet):
-    """
-    Queryset for QuoteRequest - filter by buyer (own) or shop (seller).
+    """Account-scoped QuoteRequest filters for the legacy quote endpoints.
+
+    Anonymous guest Job Ticket access is deliberately handled by
+    ``api.ticket_views.JobTicketView`` with a contact check; these methods do
+    not broaden account ownership rules to make public references credentials.
     """
 
     def for_buyer(self, user):
@@ -67,9 +70,7 @@ class QuoteRequestQuerySet(models.QuerySet):
 
 
 class QuoteItemQuerySet(models.QuerySet):
-    """
-    Queryset for QuoteItem - filter via quote_request.
-    """
+    """Account-scoped item filters; guest ticket reads use the ticket view."""
 
     def for_buyer(self, user):
         """Filter to items on quote requests owned by the buyer."""

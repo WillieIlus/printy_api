@@ -67,6 +67,43 @@ class TrackLookupCodeThrottle(TrustedIdentMixin, SimpleRateThrottle):
         }
 
 
+class TicketLookupIPThrottle(TrustedIdentMixin, SimpleRateThrottle):
+    """Job Ticket: rate-limit ticket lookups per client IP.
+
+    The ticket endpoint now also serves signed-out guests (phone-verified),
+    so — like the Law 7.7 track lookup — it must not be usable to enumerate
+    sequential JT references.
+    """
+
+    scope = "ticket_lookup_ip"
+
+    def get_cache_key(self, request, view):
+        ident = f"ip:{self.get_ident(request)}"
+        return self.cache_format % {
+            "scope": self.scope,
+            "ident": ident,
+        }
+
+
+class TicketLookupReferenceThrottle(TrustedIdentMixin, SimpleRateThrottle):
+    """Job Ticket: rate-limit ticket lookups per looked-up reference."""
+
+    scope = "ticket_lookup_reference"
+
+    def get_cache_key(self, request, view):
+        reference = ""
+        kwargs = getattr(view, "kwargs", None) or {}
+        if isinstance(kwargs, dict):
+            reference = str(kwargs.get("reference") or "")
+        if not reference:
+            reference = str(request.query_params.get("reference") or "")
+        ident = f"reference:{reference.strip().lower()}"
+        return self.cache_format % {
+            "scope": self.scope,
+            "ident": ident,
+        }
+
+
 class _ManageAssignmentThrottle(TrustedIdentMixin, SimpleRateThrottle):
     """Shared user/IP keyed throttle for manager choice endpoints."""
 

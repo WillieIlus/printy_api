@@ -344,6 +344,31 @@ class QuoteRequest(TimeStampedModel):
     def __str__(self):
         return f"Request #{self.id} - {self.customer_name} ({self.status})"
 
+    def save(self, *args, **kwargs):
+        """Persist, then guarantee a stored canonical ``JT-...`` reference.
+
+        Every creation path must leave a resolvable stored reference: the
+        ticket endpoint, admin search and the public track resolver all read
+        ``request_reference``, and a blank stored value (e.g. a draft created
+        through ``QuoteRequestCustomerCreateSerializer``) made a freshly
+        created ticket unfindable by its stored reference. The reference
+        derives from the row id + creation date, so it is unique by PK and
+        idempotent. A non-blank stored value (canonical ``JT-...`` or a
+        preserved legacy ``QR-...``) is never overwritten here.
+        """
+        super().save(*args, **kwargs)
+        if self.pk and not str(self.request_reference or "").strip():
+            from quotes.ticket_references import build_ticket_reference
+
+            self.request_reference = build_ticket_reference(
+                self.pk, when=self.created_at
+            )
+            # Queryset update: bypasses save() (no recursion) and persists
+            # even when the caller saved with a narrow ``update_fields``.
+            type(self).objects.filter(pk=self.pk).update(
+                request_reference=self.request_reference
+            )
+
     @property
     def manager_selection_mode(self):
         snapshot = self.request_snapshot if isinstance(self.request_snapshot, dict) else {}

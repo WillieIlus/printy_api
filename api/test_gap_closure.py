@@ -13,6 +13,7 @@ from jobs.choices import ManagedJobPaymentStatus, ManagedJobStatus
 from jobs.models import ManagedJob
 from quotes.choices import QuoteOfferStatus, QuoteStatus
 from quotes.models import Quote, QuoteRequest, QuoteRequestMessage, QuoteShareLink
+from quotes.ticket_references import resolve_job_ticket_request
 from shops.models import Shop
 
 User = get_user_model()
@@ -58,6 +59,10 @@ class GapClosureTests(TestCase):
         details = {"product_type": "business_card", "quantity": 250, "finished_size": "90x55mm"}
         qr, *_ = create_request_for_client(manager=self.manager, name="Walk In", phone="0712345678",
                                            contact_permitted=True, details=details)
+        self.assertTrue(qr.request_reference.startswith("JT-"))
+        self.assertTrue(qr.legacy_references)
+        self.assertTrue(qr.legacy_references[0].startswith("QR-"))
+        self.assertEqual(resolve_job_ticket_request(qr.legacy_references[0]).pk, qr.pk)
         # Also covers rows written before calculator_inputs was stored.
         for drop in (False, True):
             if drop:

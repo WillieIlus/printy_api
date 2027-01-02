@@ -1368,9 +1368,18 @@ class GuestQuoteByPhoneView(APIView):
 
         manager = getattr(quote_request, "assigned_manager", None)
         expected = quote_request.expected_manager_response_by
+        # Canonical Job Ticket reference (JT-...): the guest uses this exact
+        # value with GET /api/tickets/<reference>/?phone=<their number>.
+        ticket_reference = (
+            getattr(quote_request, "ticket_reference", "")
+            or quote_request.request_reference
+            or ""
+        )
         return {
             "intake_id": quote_request.id,
-            "intake_reference": quote_request.request_reference,
+            "intake_reference": ticket_reference,
+            "ticket_reference": ticket_reference,
+            "ticket_id": ticket_reference,
             "manager_name": (
                 getattr(manager, "name", "") or getattr(manager, "email", "") or "Printy"
             ),
@@ -1467,7 +1476,8 @@ class GuestQuoteByPhoneView(APIView):
             send_client_message(
                 recipient=phone,
                 message=(
-                    f"Printy received your quote request {quote_request.request_reference}. "
+                    "Printy received your quote request "
+                    f"{getattr(quote_request, 'ticket_reference', '') or quote_request.request_reference}. "
                     "Your print manager will reply with a quotation by SMS."
                 ),
             )
@@ -1931,10 +1941,17 @@ class IntakeSubmitView(APIView):
             )
             if existing_request is not None:
                 manager = existing_request.assigned_manager
+                existing_ticket_reference = (
+                    getattr(existing_request, "ticket_reference", "")
+                    or existing_request.request_reference
+                    or ""
+                )
                 return Response(
                     {
                         "intake_id": existing_request.id,
-                        "intake_reference": existing_request.request_reference,
+                        "intake_reference": existing_ticket_reference,
+                        "ticket_reference": existing_ticket_reference,
+                        "ticket_id": existing_ticket_reference,
                         "manager_name": (
                             getattr(manager, "name", "")
                             or getattr(manager, "email", "")
@@ -1993,9 +2010,23 @@ class IntakeSubmitView(APIView):
         expected = quote_request.expected_manager_response_by
         from quotes.manager_response import awaiting_manager_match
 
+        # The 201 response MUST carry the Job Ticket reference: without it
+        # the frontend has no identifier to fetch the just-created ticket
+        # with (GET /api/tickets/<reference>/), which surfaced as
+        # "Job ticket not found" immediately after creation. The
+        # already-submitted (200) branch above always returned it; the 201
+        # branch did not.
+        ticket_reference = (
+            getattr(quote_request, "ticket_reference", "")
+            or quote_request.request_reference
+            or ""
+        )
         return Response(
             {
                 "intake_id": quote_request.id,
+                "intake_reference": ticket_reference,
+                "ticket_reference": ticket_reference,
+                "ticket_id": ticket_reference,
                 "manager_name": manager_name,
                 # Real enforced deadline when a manager was assigned one;
                 # None in the matching queue (no promise made).

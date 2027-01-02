@@ -5,9 +5,9 @@ name: "Job Ticket"). Its stored ``request_reference`` field holds the canonical
 ``JT-...`` value; every previously issued ``QR-...`` value is preserved in
 ``quotes.models.JobTicketReferenceAlias`` and keeps resolving to the same
 ticket. References are identifiers, not credentials: possession of one never
-grants access by itself (the ticket endpoint is authenticated and
-role-projected; the public track endpoints still require the phone/contact
-checks that already exist).
+grants access by itself. The ticket endpoint requires an authenticated role or
+a contact-verified guest fallback, and the public track endpoints retain their
+own phone/contact checks.
 """
 
 from __future__ import annotations
@@ -110,13 +110,18 @@ def ticket_aliases_for_request(quote_request: Any | None) -> list[str]:
 
 
 def resolve_job_ticket_request(reference: Any):
-    """Resolve a canonical ``JT-...`` or legacy ``QR-...`` reference to its ticket.
+    """Resolve a ticket reference to its ``QuoteRequest`` ticket root.
 
     Deterministic order: (1) stored canonical/legacy value on the row itself,
-    (2) preserved alias table, (3) id fallback for ``JT-<id>``/``QR-<id>`` and
-    the full dated forms (trailing segment = id; the Law 10.1 fallback shape,
-    accepted for either prefix). Returns ``None`` when nothing matches.
-    Resolution is read-only and never creates records.
+    (2) preserved alias table, (3) managed-job reference (``MJ-...``) via its
+    ``source_quote_request`` (Law 10.1: one identity — a parcel/job code must
+    never point at a ticket the ticket endpoint rejects), (4) id fallback for
+    ``JT-<id>``/``QR-<id>`` and the full dated forms (trailing segment = id;
+    the Law 10.1 fallback shape, accepted for either prefix), (5) bare
+    numeric ticket id (the ``intake_id`` returned at creation). Returns
+    ``None`` when nothing matches. Resolution is read-only and never creates
+    records. References are identifiers, not credentials: callers must still
+    enforce authentication/role or phone-contact checks.
     """
     canonical = normalize_ticket_reference(reference)
     if not canonical:
@@ -132,10 +137,27 @@ def resolve_job_ticket_request(reference: Any):
     )
     if alias is not None and alias.quote_request_id:
         return alias.quote_request
+    if canonical.startswith("MJ-"):
+        from jobs.models import ManagedJob
+
+        job = (
+            ManagedJob.objects.filter(managed_reference__iexact=canonical)
+            .select_related("source_quote_request")
+            .order_by("-id")
+            .first()
+        )
+        if job is not None and job.source_quote_request_id:
+            return queryset.filter(pk=job.source_quote_request_id).first()
+        return None
     match = _TICKET_ID_FALLBACK.fullmatch(canonical)
     if match:
         try:
             return queryset.filter(pk=int(match.group(1))).first()
+        except (TypeError, ValueError):
+            return None
+    if canonical.isdigit():
+        try:
+            return queryset.filter(pk=int(canonical)).first()
         except (TypeError, ValueError):
             return None
     return None

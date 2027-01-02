@@ -197,6 +197,10 @@ REST_FRAMEWORK = {
         # per looked-up code so the endpoint cannot be used to enumerate codes.
         "track_lookup_ip": "60/min",
         "track_lookup_code": "30/min",
+        # Job Ticket: same enumeration guard for the ticket endpoint, which
+        # also serves phone-verified signed-out guests.
+        "ticket_lookup_ip": "60/min",
+        "ticket_lookup_reference": "30/min",
         # Law 10.4/10.6: the public client-link surface is rate-limited.
         "client_link_view": "60/hour",
         "client_otp_request": "5/hour",
